@@ -408,3 +408,17 @@ export function avisosCampana(tareas, hoy){
   });
   return out;
 }
+
+/* ---------- apuntar en un segundo ----------
+   El título de lo apuntado: la primera línea, sin «Momo, apunta…» delante, y como mucho 90 letras.
+   Las únicas etiquetas que puede poner el panel al apuntar: el buzón y, si Jota lo elige, el producto. */
+export function tituloDeApunte(texto){
+  let t = String(texto || '').trim().split('\n')[0].trim();
+  t = t.replace(/^(?:oye\s*,?\s*)?(?:momo\s*,?\s*)?(?:ap[uú]nta(?:me)?|anota(?:me)?|recu[eé]rdame)\s*(?:que\s+)?[:,]?\s*/i, '');
+  t = t.replace(/^\[[^\]]*\]\s*/, ''); /* un «[fecha]» delante lo pondría una sesión, no el buzón */
+  t = t.charAt(0).toUpperCase() + t.slice(1);
+  return t.length > 90 ? t.slice(0, 89).replace(/\s+\S*$/, '') + '…' : t;
+}
+export function etiquetasApunte(producto){
+  return [ETQ.buzon].concat(IDS.includes(producto) ? [producto] : []);
+}

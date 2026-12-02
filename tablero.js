@@ -3,7 +3,7 @@
      no deja hablar con nadie más).
    - Una lista que no se pudo traer entera es un error, nunca una lista a medias (regla 3: como
      `scripts/gh-paginas.sh` del centro). */
-import { REPO, DUENO, NOMBRE_REPO, TAREA_APARATOS, TAREA_VISTOS } from './modelo.js';
+import { REPO, DUENO, NOMBRE_REPO, TAREA_APARATOS, TAREA_VISTOS, etiquetasApunte } from './modelo.js';
 
 const API = 'https://api.github.com';
 
@@ -120,6 +120,16 @@ export function crearTablero(llave){
       if (campos.labels != null) b.labels = campos.labels.map(String);
       return pedir(base + '/issues/' + (+n), { method:'PATCH', body:b });
     },
+    /* Apuntar algo en el buzón: una tarea nueva solo con `📥 buzon` (y su producto, si se elige).
+       Lo comprueba también guardas.mjs: el panel no crea tareas con otras etiquetas. */
+    apuntar:(titulo, texto, producto) => {
+      const t = String(titulo || '').trim();
+      if (!t) return Promise.reject(new ErrorTablero('datos', 'No hay nada que apuntar.'));
+      return pedir(base + '/issues', { method:'POST', body:{ title:t.slice(0, 200), body:String(texto || ''), labels:etiquetasApunte(producto) } });
+    },
+    /* «Deshacer» de lo apuntado: se cierra como «no planeada» con una nota (esta llave no puede borrar). */
+    cerrarSinHacer:(n, nota) => pedir(base + '/issues/' + (+n) + '/comments', { method:'POST', body:{ body:String(nota) } })
+      .then(() => pedir(base + '/issues/' + (+n), { method:'PATCH', body:{ state:'closed', state_reason:'not_planned' } })),
     /* La lista de aparatos que reciben avisos (una tarea cerrada, ver modelo.js). Es la ÚNICA tarea
        cuyo texto cambia el panel: el número va fijo aquí, no se le puede pasar otro. */
     aparatos:() => pedir(base + '/issues/' + TAREA_APARATOS),

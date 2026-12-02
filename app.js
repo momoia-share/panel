@@ -4,7 +4,7 @@
    se escribe en el tablero de verdad (tablero.js). */
 import { PRODUCTOS, URL_TABLERO, MESES, MESES_L, ETQ, tareaDeIssue, parseFecha as leerFecha, fmtCorta as escribirFecha,
   tituloConFecha, etiquetasConUrgencia, etiquetasConFecha, leerFoco, leerCajon, fichaDe, letrasDe, origen, contestada,
-  conMarca, md, esc, partirTitulo, fechaFicha, resumenUltimo, leerVistos, conVistos, avisosCampana, TAREA_APARATOS, TAREA_VISTOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato } from './modelo.js';
+  conMarca, md, esc, partirTitulo, fechaFicha, resumenUltimo, tituloDeApunte, leerVistos, conVistos, avisosCampana, TAREA_APARATOS, TAREA_VISTOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato } from './modelo.js';
 import { crearTablero, llaveValida } from './tablero.js';
 
 /* Dentro de otra página no se abre: nadie puede enmarcar el panel y hacer que Jota pulse sin ver. */
@@ -817,6 +817,63 @@ function aparatoHTML(){
 
 
 
+/* ================= apuntar en un segundo (Jota, 2-dic) =================
+   Un botón (y «apunta …» en el buscador, o el dictado) y lo apuntado entra en el tablero como una
+   tarea con `📥 buzon`: la primera sesión del día la clasifica (arranque.mjs la enseña). Lo de
+   Jota va con <!-- panel -->: es suyo, una instrucción. «Deshacer» la cierra como «no planeada»
+   (GitHub no deja borrar tareas con esta llave) y lo dice en un comentario. */
+var AP_N = { abierta:false, oyendo:null, prod:null };
+function hayVoz(){ return !!(window.SpeechRecognition || window.webkitSpeechRecognition); }
+function abrirApuntar(texto){
+  if (!TAB){ tostada('<b>Primero conecta el panel.</b>', { gesto:'falta' }); return; }
+  if (!$('#buscador').hidden) $('#buscador').hidden = true;
+  var c = $('#apuntar'); AP_N.abierta = true; AP_N.prod = null;
+  c.innerHTML = '<div class="velo" data-cerrar-apuntar></div><div class="apuntar-caja" role="dialog" aria-modal="true" aria-labelledby="apuntar-tit">' +
+    '<div class="apuntar-cab">' + momo('var(--lima)', 46, { id:'momo-apuntar' }) + '<h2 id="apuntar-tit" class="titular">¿Qué apunto?</h2><button class="btn btn-chico" type="button" data-cerrar-apuntar aria-label="Cerrar">Esc</button></div>' +
+    '<label class="oculto" for="apuntar-texto">Lo que quieres apuntar</label>' +
+    '<textarea id="apuntar-texto" class="caja-texto" maxlength="4000" rows="3" placeholder="«Llamar a Molina por lo del CRM»…">' + esc(texto || '') + '</textarea>' +
+    '<div class="apuntar-prods" role="group" aria-label="De qué es (si lo sabes)">' + PRODUCTOS.map(function(p){ return '<button type="button" class="chip-prod" data-apuntar-prod="' + p.id + '" aria-pressed="false" style="--c:' + colorP(p.id) + '"><span class="punto-color" style="--c:' + colorP(p.id) + '"></span>' + esc(p.nombre) + '</button>'; }).join('') + '</div>' +
+    '<div class="apuntar-pie">' + (hayVoz() ? '<button class="btn" type="button" id="apuntar-voz" aria-pressed="false">🎙️ Dictar</button>' : '<span class="th-nota" style="margin:0;border:0;padding:0">Para dictar, usa el micrófono del teclado.</span>') +
+    '<span class="espacio"></span><button class="btn btn-lima" type="button" id="apuntar-ok">Apuntar en el buzón</button></div>' +
+    '<p class="th-nota">Entra en el tablero como «📥 buzón». La primera sesión del día lo ordena: si es un cambio lo hace, si es una tarea la clasifica.</p></div>';
+  c.hidden = false; document.documentElement.classList.add('con-capa');
+  var t = $('#apuntar-texto'); t.focus(); t.setSelectionRange(t.value.length, t.value.length);
+}
+function cerrarApuntar(){ pararVoz(); var c = $('#apuntar'); c.hidden = true; c.innerHTML = ''; AP_N.abierta = false; if ($('#capa-seccion').hidden && $('#capa-tarea').hidden) document.documentElement.classList.remove('con-capa'); }
+function pararVoz(){ if (AP_N.oyendo){ try { AP_N.oyendo.stop(); } catch (_) {} AP_N.oyendo = null; } } // callado: parar algo que ya paró no importa
+function dictar(btn){
+  if (AP_N.oyendo){ pararVoz(); return; }
+  var R = window.SpeechRecognition || window.webkitSpeechRecognition, r = new R(), t = $('#apuntar-texto'), base = t.value ? t.value.replace(/\s*$/, ' ') : '';
+  r.lang = 'es-ES'; r.interimResults = true; r.continuous = false;
+  r.onresult = function(e){ var s = ''; for (var i = 0; i < e.results.length; i++) s += e.results[i][0].transcript; t.value = base + s; };
+  r.onerror = function(e){ tostada('<b>No te he oído.</b> ' + esc(e.error === 'not-allowed' ? 'Este aparato no deja usar el micrófono aquí: usa el del teclado.' : 'Prueba otra vez o escríbelo.'), { gesto:'falta' }); };
+  r.onend = function(){ AP_N.oyendo = null; if (btn.isConnected){ btn.setAttribute('aria-pressed', 'false'); btn.classList.remove('oyendo'); } };
+  try { r.start(); AP_N.oyendo = r; btn.setAttribute('aria-pressed', 'true'); btn.classList.add('oyendo'); gesto($('#momo-apuntar'), 'parpadea'); }
+  catch (e){ tostada('<b>No puedo dictar aquí.</b> Usa el micrófono del teclado.', { gesto:'falta' }); }
+}
+async function apuntar(btn){
+  var t = $('#apuntar-texto'), txt = (t && t.value || '').trim();
+  if (!txt){ t.focus(); return; }
+  pararVoz(); ocupando(btn, true);
+  var titulo = tituloDeApunte(txt);
+  if (!titulo){ t.focus(); return; }
+  var cuerpo = txt + '\n\n_Lo apuntó Jota desde el panel._';
+  var nueva;
+  try { nueva = await TAB.apuntar(titulo, conMarca(cuerpo), AP_N.prod); }
+  catch (e){ ocupando(btn, false); avisoError(e, 'No se ha apuntado'); return; }
+  ocupando(btn, false);
+  gesto($('#momo-apuntar'), 'hecho');
+  ISSUES.set(nueva.number, recortar(nueva));
+  await espera(MOV() ? 350 : 0);
+  cerrarApuntar();
+  tostada('<b>Apuntado en el buzón</b> (' + nueva.number + '). La primera sesión lo ordena.', { gesto:'hecho', deshacer:function(){ deshacerApunte(nueva.number); } });
+  refrescar();
+}
+async function deshacerApunte(nn){
+  try { await TAB.cerrarSinHacer(nn, conMarca('Lo apunté sin querer: no hay que hacer nada.')); ISSUES.delete(nn); tostada('<b>Quitado del buzón.</b> Queda cerrada como «no hacer».', { gesto:'contenta' }); refrescar(); }
+  catch (e){ avisoError(e, 'No se ha podido quitar'); }
+}
+
 /* ================= la campana (Jota, 2-dic: «las notificaciones son un caos») =================
    Solo suenan tres cosas: lo que te toca (y no has contestado), algo roto (la tarea 🩺 de la
    vigilancia) y lo que vence hoy o mañana. Lo demás va al «resumen del día», sin número rojo.
@@ -1580,6 +1637,12 @@ function intencion(q){
 function buscar(qq){
   var q = norm(qq).trim(), palabras = q.replace(/[¿?¡!.,]/g, ' ').split(/\s+/).filter(Boolean), res = [];
   var it = qq.trim() ? intencion(q) : null;
+  /* «apunta …», «anota …», «recuérdame …»: lo primero, apuntarlo en el buzón. */
+  if (/^\s*(?:oye\s*,?\s*)?(?:momo\s*,?\s*)?(?:ap[uú]nta|anota|recu[eé]rdame)/i.test(qq)){
+    var lo = qq.trim();
+    res.push({ g:'Momo dice', momo:'Lo apunto en el buzón: «' + esc(tituloDeApunte(lo) || '…') + '».', t:'Apuntarlo', d:'buzón', ico:'sube', hacer:function(){ abrirApuntar(lo.replace(/^\s*(?:oye\s*,?\s*)?(?:momo\s*,?\s*)?(?:ap[uú]nta(?:me)?|anota(?:me)?|recu[eé]rdame)\s*(?:que\s+)?[:,]?\s*/i, '')); } });
+    it = null;
+  }
   if (it) res.push({ g:'Momo dice', momo:it.txt, t:it.et, d:'', hacer:function(){ ir(it.ir); } });
   function casa(txt){ var k = norm(txt); return palabras.every(function(w){ return k.indexOf(w) >= 0; }); }
   if (!palabras.length){
@@ -1648,6 +1711,11 @@ document.addEventListener('click', function(e){
   if (e.target.closest('[data-recargar]') || e.target.closest('#foto')){ cargar(); return; }
   if (e.target.closest('[data-desconectar]')){ desconectar(); return; }
   if ((el = e.target.closest('[data-avisos]'))){ avisos(el.dataset.avisos, el); return; }
+  if (e.target.closest('#btn-apuntar') || e.target.closest('#fab-apuntar')){ abrirApuntar(''); return; }
+  if (e.target.closest('[data-cerrar-apuntar]')){ cerrarApuntar(); return; }
+  if ((el = e.target.closest('#apuntar-voz'))){ dictar(el); return; }
+  if ((el = e.target.closest('#apuntar-ok'))){ apuntar(el); return; }
+  if ((el = e.target.closest('[data-apuntar-prod]'))){ var pr = el.dataset.apuntarProd; AP_N.prod = AP_N.prod === pr ? null : pr; $$('[data-apuntar-prod]').forEach(function(b){ b.setAttribute('aria-pressed', String(b.dataset.apuntarProd === AP_N.prod)); }); return; }
   if ((el = e.target.closest('[data-visto]'))){ marcarVisto(el.dataset.visto.split(' ').filter(Boolean)); return; }
   if ((el = e.target.closest('[data-visto-al-abrir]'))){ marcarVisto([el.dataset.vistoAlAbrir]); abrirTarea(+el.dataset.abrir, el); return; }
   if ((el = e.target.closest('[data-releer]'))){ cargarDetalle(+el.dataset.releer, true); pintarDetalle(+el.dataset.releer); return; }
@@ -1691,6 +1759,7 @@ document.addEventListener('keydown', function(e){
   var k = (e.key || '').toLowerCase();
   if ((e.metaKey || e.ctrlKey) && k === 'k'){ e.preventDefault(); if ($('#buscador').hidden) abrirBuscador(); else cerrarBuscador(); return; }
   if (e.key === 'Escape'){
+    if (AP_N.abierta){ e.preventDefault(); cerrarApuntar(); return; }
     if (!$('#buscador').hidden){ e.preventDefault(); cerrarBuscador(); return; }
     if (MENU){ cerrarMenu(); return; }
     var c = $('#carta-top'); if (c && c.classList.contains('decidiendo')){ c.classList.remove('decidiendo'); return; }
@@ -1698,7 +1767,9 @@ document.addEventListener('keydown', function(e){
     return;
   }
   var t = e.target, escribe = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
-  if (escribe || e.metaKey || e.ctrlKey || e.altKey || !$('#buscador').hidden) return;
+  if (AP_N.abierta && e.key === 'Enter' && (e.metaKey || e.ctrlKey)){ e.preventDefault(); apuntar($('#apuntar-ok')); return; }
+  if (escribe || e.metaKey || e.ctrlKey || e.altKey || !$('#buscador').hidden || AP_N.abierta) return;
+  if (k === 'n'){ e.preventDefault(); abrirApuntar(''); return; }
   if (k === '/'){ e.preventDefault(); abrirBuscador(); return; }
   /* «No lo sé» escribe en el tablero: solo con el botón, nunca con una tecla (ni repetida). */
   if (ruta.sec === 'decisiones' && ruta.tarea == null && (k === '1' || k === '2')){ e.preventDefault(); if (!e.repeat) accionMazo({ 1:'ahora', 2:'lunes' }[k]); return; }

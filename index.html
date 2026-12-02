@@ -37,6 +37,9 @@
       <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
       <span class="txt">Busca o pregúntale a Momo…</span><kbd id="kbd-k">⌘K</kbd>
     </button>
+    <button class="btn-icono btn-apuntar" id="btn-apuntar" aria-label="Apuntar algo en el buzón (N)" title="Apuntar algo (N)">
+      <svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
     <button class="btn-icono" id="btn-avisos" aria-label="Avisos">
       <svg class="ico" viewBox="0 0 24 24"><path d="M6 9a6 6 0 1 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9Z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
       <span class="insignia mono" id="insignia-avisos" hidden></span>
@@ -101,9 +104,11 @@
       <button class="btn btn-chico" id="cerrar-buscador" aria-label="Cerrar el buscador">Esc</button>
     </div>
     <div class="paleta-res" id="buscar-res" role="listbox" aria-label="Resultados"></div>
-    <div class="paleta-pie"><span>↑↓ moverte</span><span>↵ abrir</span><span>H hoy · F foco · D decidir · A avisos · C fechas</span><span>Esc atrás</span></div>
+    <div class="paleta-pie"><span>↑↓ moverte</span><span>↵ abrir</span><span>H hoy · F foco · D decidir · A avisos · C fechas · N apuntar</span><span>Esc atrás</span></div>
   </div>
 </div>
+<div class="capa apuntar" id="apuntar" hidden></div>
+<button class="fab-apuntar" id="fab-apuntar" type="button" aria-label="Apuntar algo en el buzón"><svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
 <div class="tostadas" id="tostadas" aria-live="polite"></div>
 
 <section class="llave" id="llave" hidden role="dialog" aria-modal="true" aria-labelledby="llave-titulo">
