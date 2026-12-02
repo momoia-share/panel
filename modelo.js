@@ -516,8 +516,12 @@ const RE_RECADO = /<!--\s*hoja-recado:([a-z0-9-]{1,40})\s+(\{[^\n]*\})\s*-->/;
 export function estadoHoja(comentarios){
   const out = {};
   (comentarios || []).forEach(c => {
-    const o = origen(c); if (o !== 'panel' && o !== 'persona') return;
-    const m = String(c.body || '').match(RE_RECADO); if (!m) return;
+    /* Solo lo que dejó el panel (lo que marca Jota), y la última marca del comentario. */
+    if (origen(c) !== 'panel') return;
+    const autor = c.user ? c.user.login : c.author ? c.author.login : null;
+    if (autor && autor !== JOTA) return;
+    const todas = Array.from(String(c.body || '').matchAll(new RegExp(RE_RECADO.source, 'g'))); if (!todas.length) return;
+    const m = todas[todas.length - 1];
     let j; try { j = JSON.parse(m[2]); } catch (_) { return; }
     out[m[1]] = { hecho:!!(j && j.hecho), nota:txtH(j && j.nota, 2000), cuando:c.created_at || c.createdAt || null };
   });
@@ -526,11 +530,13 @@ export function estadoHoja(comentarios){
 export function comentarioRecado(item, hecho, nota){
   const n = String(nota || '').trim().slice(0, 2000);
   const j = JSON.stringify({ hecho:!!hecho, nota:n }).replace(/-->/g, '--\\u003e');
-  return (hecho ? '✅ **Hecho** (hoja): ' : '⬜ **Sin hacer todavía** (hoja): ') + item.titulo + (n ? '\n\n> ' + n.replace(/\n/g, '\n> ') : '') + '\n\n<!-- hoja-recado:' + item.id + ' ' + j + ' -->';
+  const sinMarcas = t => String(t).replace(/<!--|-->/g, '');
+  return (hecho ? '✅ **Hecho** (hoja): ' : '⬜ **Sin hacer todavía** (hoja): ') + sinMarcas(item.titulo) + (n ? '\n\n> ' + sinMarcas(n).replace(/\n/g, '\n> ') : '') + '\n\n<!-- hoja-recado:' + item.id + ' ' + j + ' -->';
 }
 export function textoHoja(h){
-  const legible = h.bloques.map(b => '### ' + b.titulo + (b.tiempo ? ' · ' + b.tiempo : '') + '\n' + b.items.map(i => '- [ ] **' + i.titulo + '**' + (i.tiempo ? ' (' + i.tiempo + ')' : '') + (i.tareas.length ? ' — ' + i.tareas.map(n => '#' + n).join(' ') : '')).join('\n')).join('\n\n');
-  return '**La hoja de Jota:** lo que le toca hacer, en orden. Se marca desde el panel (las casillas y notas llegan como comentarios suyos). Nunca una contraseña, una llave ni nombres de trabajadores.\n\n' + legible + '\n\n<!-- hoja ' + JSON.stringify(h).replace(/-->/g, '--\\u003e') + ' -->\n';
+  /* Lista sin casillas: en GitHub se podrían marcar y nadie lo leería. Se marca en el panel. */
+  const legible = h.bloques.map(b => '### ' + b.titulo + (b.tiempo ? ' · ' + b.tiempo : '') + '\n' + b.items.map(i => '- **' + i.titulo + '**' + (i.tiempo ? ' (' + i.tiempo + ')' : '') + (i.tareas.length ? ' — ' + i.tareas.map(n => '#' + n).join(' ') : '')).join('\n')).join('\n\n');
+  return '**La hoja de Jota:** lo que le toca hacer, en orden. **Se marca solo desde el panel** (las casillas y notas llegan como comentarios suyos). Nunca una contraseña, una llave ni nombres de trabajadores.\n\n' + legible + '\n\n<!-- hoja ' + JSON.stringify(h).replace(/-->/g, '--\\u003e') + ' -->\n';
 }
 
 /* ---------- ¿avanzamos o se acumula? ----------

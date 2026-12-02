@@ -564,7 +564,8 @@ function datosTarjeta(id){
     var hi = tareaHoja(), hh = hi ? leerHoja(hi.body) : null, tot = 0; if (hh) hh.bloques.forEach(function(b){ tot += b.items.length; });
     var hechosH = hh && HJ.n === hi.number && HJ.estado ? hh.bloques.reduce(function(a, b){ return a + b.items.filter(function(x){ return HJ.estado[x.id] && HJ.estado[x.id].hecho; }).length; }, 0) : null;
     r.num = hh ? (hechosH == null ? null : tot - hechosH) : 0; r.unidad = '';
-    r.mas = hh ? esc(hh.titulo) + (hechosH == null ? '' : ' · ' + hechosH + ' de ' + tot + ' hechos') : 'No hay hoja abierta';
+    r.mas = hh ? esc(hh.titulo) + (hechosH == null ? '' : ' · ' + hechosH + ' de ' + tot + ' hechos') : (hi ? 'Hay una hoja que no sé leer' : 'No hay hoja abierta');
+    if (hi && !hh) r.num = null;
     r.pi = hh ? 'Lo que te toca hacer' : 'La prepara el centro'; r.pd = hh ? 'quedan' : '';
   }
   if (id === 'sesiones'){
@@ -1143,7 +1144,7 @@ function seccionSEO(r){
    La hoja vive en una tarea del tablero (scripts/hoja.mjs). Cada casilla o nota que Jota guarda es un
    comentario suyo en esa tarea; el último de cada recado manda. Así vale en todos sus aparatos y las
    sesiones lo leen. */
-var HJ = { n:null, estado:null, error:null, cuando:0, guardando:{}, notas:{} };
+var HJ = { n:null, estado:null, error:null, cuando:0, guardando:{}, notas:{}, recien:{}, pendiente:false };
 function tareaHoja(){
   var l = []; ISSUES.forEach(function(i){ if (String(i.title || '').indexOf(TITULO_HOJA) === 0) l.push(i); });
   return l.sort(function(a, b){ return b.number - a.number; })[0] || null;
@@ -1151,9 +1152,21 @@ function tareaHoja(){
 async function leerHojaPanel(forzar){
   var i = tareaHoja(); if (!i || !TAB) return;
   if (!forzar && HJ.n === i.number && HJ.estado && Date.now() - HJ.cuando < 60000) return;
-  try { var cs = await TAB.comentarios(i.number); HJ.n = i.number; HJ.estado = estadoHoja(cs); HJ.error = null; HJ.cuando = Date.now(); }
-  catch (e){ HJ.error = e.message || 'error'; }
-  if (ruta.sec === 'hoja') refrescarSeccion(); pintarPila();
+  var empezo = Date.now();
+  try {
+    var cs = await TAB.comentarios(i.number), nuevo = estadoHoja(cs);
+    /* Lo guardado aquí mientras se leía manda sobre esta lectura (que salió antes). */
+    Object.keys(HJ.recien).forEach(function(id){ if (HJ.recien[id].cuando > empezo) nuevo[id] = HJ.recien[id].e; else delete HJ.recien[id]; });
+    HJ.n = i.number; HJ.estado = nuevo; HJ.error = null; HJ.cuando = Date.now();
+  } catch (e){ HJ.error = e.message || 'error'; }
+  pintarHoja(); pintarPila();
+}
+/* Si Jota está escribiendo una nota, no se repinta (se cerraría el teclado): se hace al salir. */
+function pintarHoja(){
+  if (ruta.sec !== 'hoja') return;
+  var a = document.activeElement;
+  if (a && a.matches && a.matches('[data-hoja-nota]')){ HJ.pendiente = true; return; }
+  HJ.pendiente = false; refrescarSeccion();
 }
 function seccionHoja(r){
   var i = tareaHoja(), h = i ? leerHoja(i.body) : null;
@@ -1191,19 +1204,28 @@ function seccionHoja(r){
 }
 function itemHoja(id){ var i = tareaHoja(), h = i ? leerHoja(i.body) : null, x = null; if (h) h.bloques.forEach(function(b){ b.items.forEach(function(it){ if (it.id === id) x = it; }); }); return { i:i, x:x }; }
 async function guardarRecado(id, cambiarHecho){
-  var r = itemHoja(id); if (!r.x || !TAB || HJ.guardando[id] || !HJ.estado) return;
+  var r = itemHoja(id); if (!r.x || !TAB || HJ.guardando[id]) return;
+  if (!HJ.estado){
+    /* Sin saber lo que ya está marcado, guardar podría borrar lo de otro aparato: se dice. */
+    tostada('<b>Todavía no puedo guardar:</b> no he podido leer lo que ya marcaste' + (HJ.error ? ' (' + esc(HJ.error) + ')' : '') + '. Lo que has escrito sigue aquí; prueba otra vez en un momento.', { gesto:'falta' });
+    leerHojaPanel(true); return;
+  }
   var e = HJ.estado[id] || {}, hecho = cambiarHecho ? !e.hecho : !!e.hecho;
-  var ta = $('#nota-' + id), nota = ta ? ta.value.trim() : (e.nota || '');
-  if (/github_pat_|ghp_|sk-ant-|sbp_|password|contraseña\s*[:=]/i.test(nota)){ tostada('<b>Eso parece una llave o una contraseña:</b> no lo guardo. Díselo a Claude en el chat.', { gesto:'falta' }); return; }
-  HJ.guardando[id] = 1; HJ.notas[id] = ta ? ta.value : HJ.notas[id]; refrescarSeccion();
+  /* La nota: lo que Jota haya escrito aquí; si no ha tocado el cuadro, la que hay en el tablero. */
+  var nota = (HJ.notas[id] != null ? HJ.notas[id] : (e.nota || '')).trim();
+  if (!cambiarHecho && nota === (e.nota || '')){ tostada('<b>Sin cambios</b> en la nota.', { gesto:'contenta' }); return; }
+  if (/github_pat_|ghp_|gho_|sk-ant-|sbp_|eyJ[A-Za-z0-9_-]{20,}/.test(nota)){ tostada('<b>Eso parece una llave:</b> no lo guardo. Díselo a Claude en el chat.', { gesto:'falta' }); return; }
+  if (/contrase[ñn]a|password|passwd|\bclave\b|\bpin\b|token/i.test(nota) && !confirm('La nota habla de una contraseña o una clave. Se publica en el tablero: ¿seguro que no lleva ninguna? (Si la lleva, díselo a Claude en el chat.)')) return;
+  HJ.guardando[id] = 1; refrescarSeccion();
   try {
     var c = await TAB.comentar(r.i.number, conMarca(comentarioRecado(r.x, hecho, nota)));
     HJ.estado[id] = { hecho:hecho, nota:nota, cuando:c.created_at || new Date().toISOString() };
+    HJ.recien[id] = { e:HJ.estado[id], cuando:Date.now() };
     delete HJ.notas[id];
     if (cambiarHecho && hecho){ var cs = $('#recado-' + id + ' .rc-casilla'); if (cs) gesto($('#momo-portada'), 'hecho'); }
     tostada(cambiarHecho ? (hecho ? '<b>Hecho.</b> Apuntado en la hoja.' : '<b>Desmarcado.</b>') : '<b>Nota guardada</b> en la hoja.', { gesto:hecho ? 'hecho' : 'contenta' });
   } catch (err){ avisoError(err, 'No se ha guardado'); }
-  finally { delete HJ.guardando[id]; refrescarSeccion(); pintarPila(); }
+  finally { delete HJ.guardando[id]; pintarHoja(); pintarPila(); }
 }
 
 /* ================= «Hazla ya» y los agentes (Jota, 2-dic) =================
@@ -1716,8 +1738,7 @@ function pintarSeccion(id){
 }
 function refrescarSeccion(o){
   var h = $('#hoja'); if (!h) return;
-  /* Las notas de la hoja que se están escribiendo no se pierden al repintar. */
-  $$('[data-hoja-nota]').forEach(function(t){ if (t.value !== ((HJ.estado && HJ.estado[t.dataset.hojaNota]) || {}).nota) HJ.notas[t.dataset.hojaNota] = t.value; });
+  /* Las notas de la hoja que Jota escribe se guardan al teclear (evento input), no aquí. */
   if ($('#agente-dicho')) AGN.dicho = $('#agente-dicho').value;
   var id = h.dataset.sec, s = construirSeccion(id), cuerpo = $('#hoja-cuerpo');
   cuerpo.innerHTML = s.cuerpo;
@@ -2215,6 +2236,10 @@ document.addEventListener('click', function(e){
   if (e.target.closest('[data-cerrar-buscador]') || e.target.closest('#cerrar-buscador')){ cerrarBuscador(); return; }
 });
 document.addEventListener('keydown', function(e){ if (e.target && e.target.id === 'llave-entrada' && e.key === 'Enter'){ e.preventDefault(); conectar(); } });
+/* Lo que Jota escribe en una nota de la hoja se guarda como borrador al teclear; al salir del cuadro,
+   si llegó algo mientras escribía, se repinta. */
+document.addEventListener('input', function(e){ var t = e.target; if (t && t.dataset && t.dataset.hojaNota) HJ.notas[t.dataset.hojaNota] = t.value; });
+document.addEventListener('focusout', function(e){ var t = e.target; if (t && t.dataset && t.dataset.hojaNota && HJ.pendiente) setTimeout(function(){ if (!(document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-hoja-nota]'))) pintarHoja(); }, 150); });
 $('#buscar-entrada').addEventListener('input', function(){ BUS.sel = 0; pintarBusqueda(); });
 $('#buscar-entrada').addEventListener('keydown', function(e){
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp'){
@@ -2439,7 +2464,7 @@ function desconectar(){
   })();
   try { localStorage.removeItem(CLAVE_LLAVE); localStorage.removeItem(CLAVE_CACHE); } catch (_) {}
   E.conectada = null; E.aparato = null; guardar(); GEN++;
-  SES.estado = null; SES.error = null;
+  SES.estado = null; SES.error = null; HJ.estado = null; HJ.notas = {}; HJ.recien = {}; HJ.n = null;
   clearTimeout(VIS.t); VIS.estado = null; VIS.error = null; VIS.pendientes = new Set(); VIS.fallos = 0;
   TAB = null; ISSUES = new Map(); CERRADAS = new Map(); HECHAS_AQUI = new Map(); DET = new Map(); LEIDO = null;
   try { history.replaceState(null, '', '#inicio'); } catch (_) {}
