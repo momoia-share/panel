@@ -4,7 +4,7 @@
    se escribe en el tablero de verdad (tablero.js). */
 import { PRODUCTOS, URL_TABLERO, MESES, MESES_L, ETQ, tareaDeIssue, parseFecha as leerFecha, fmtCorta as escribirFecha,
   tituloConFecha, etiquetasConUrgencia, etiquetasConFecha, leerFoco, leerCajon, fichaDe, letrasDe, origen, contestada,
-  conMarca, md, esc, enLinea, semanasAtras, serieSemanas, partirTitulo, fechaFicha, resumenUltimo, tituloDeApunte, TITULO_HOJA, leerHoja, estadoHoja, comentarioRecado, RUTINA_HAZLA, TAREA_SESIONES, leerEstadoSesiones, enlaceSesion, etiquetasConHazla, etiquetasSinHazla, textoHazla, textoAgente, agenteDe, leerVistos, conVistos, avisosCampana, TAREA_APARATOS, TAREA_VISTOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato } from './modelo.js';
+  conMarca, md, esc, enLinea, semanasAtras, serieSemanas, TAREA_SEO, leerInformeSEO, partirTitulo, fechaFicha, resumenUltimo, tituloDeApunte, TITULO_HOJA, leerHoja, estadoHoja, comentarioRecado, RUTINA_HAZLA, TAREA_SESIONES, leerEstadoSesiones, enlaceSesion, etiquetasConHazla, etiquetasSinHazla, textoHazla, textoAgente, agenteDe, leerVistos, conVistos, avisosCampana, TAREA_APARATOS, TAREA_VISTOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato } from './modelo.js';
 import { crearTablero, llaveValida } from './tablero.js';
 import { AGENTES, PUEDE } from './agentes.js';
 
@@ -347,12 +347,13 @@ var SECC = {
   fechas:{ nombre:'Fechas', c:'var(--hueco)', s:'var(--texto)', ico:'cal' },
   ideas:{ nombre:'Ideas', c:'var(--papel)', s:'var(--texto)', ico:'bombilla' },
   agentes:{ nombre:'Agentes', c:'var(--tinta)', s:'var(--fondo)', ico:'sube' },
+  seo:{ nombre:'Google', c:'var(--hueco)', s:'var(--texto)', ico:'buscar' },
   avance:{ nombre:'¿Avanzamos?', c:'var(--papel)', s:'var(--texto)', ico:'sube' },
   hoja:{ nombre:'La hoja', c:'var(--lima)', s:'var(--sobre-lima)', ico:'check' },
   sesiones:{ nombre:'Sesiones de IA', c:'var(--hueco)', s:'var(--texto)', ico:'libro' },
   avisos:{ nombre:'Avisos', c:'var(--hueco)', s:'var(--texto)', ico:'campana' }
 };
-var ORDEN_PILA = ['hoy','hoja','foco','avance','decisiones','sesiones','agentes','fechas','producto-momocheck','producto-momotpv','producto-momofactu','producto-momodoc','producto-negocio','producto-personal','ideas','avisos'];
+var ORDEN_PILA = ['hoy','hoja','foco','avance','decisiones','sesiones','agentes','fechas','producto-momocheck','producto-momotpv','producto-momofactu','producto-momodoc','producto-negocio','producto-personal','seo','ideas','avisos'];
 function infoSec(id){
   if (id.indexOf('producto-') === 0){ var p = PROD[id.slice(9)]; return { nombre:p.nombre, c:colorP(p.id), s:'var(--s-' + p.id + ')', p:p }; }
   return SECC[id];
@@ -547,6 +548,12 @@ function datosTarjeta(id){
   if (id === 'decisiones'){ var dp = decisionesPendientes(); r.num = dp.length; r.mas = dp[0] ? 'Arriba del mazo: ' + esc(dp[0].t) : 'Mazo vacío.'; r.pi = 'Una a una'; r.pd = 'Teclas 1 · 2'; }
   if (id === 'fechas'){ var fut = porFecha(ab.filter(function(t){ return t.f && !t.f.sinDia && dias(t) >= 0; })); r.num = ab.filter(function(t){ return t.f; }).length; r.mas = fut[0] ? 'Lo próximo, ' + fmtCorta(fut[0].f.d) + ': ' + esc(fut[0].t) : ''; r.pi = 'Calendario'; r.pd = fut.filter(function(t){ return dias(t) < 7; }).length + ' esta semana'; }
   if (id === 'ideas'){ var ni = 0, nc = 0; D.productos.forEach(function(p){ ni += ideasDe(p.id).length + cajonDe(p.id).length; if (D.cajones[p.id]) nc += D.cajones[p.id].length; }); r.num = ni; r.mas = 'El cajón de cada producto. Lo que no empuja el foco espera aquí.'; r.pi = nc + (nc === 1 ? ' cajón' : ' cajones'); r.pd = 'Pasar al foco'; }
+  if (id === 'seo'){
+    var sl = SEOP.informes, su = sl && sl.length ? sl[sl.length - 1] : null, sw = su && su.periodos['7'] ? su.periodos['7'].webs.filter(function(w){ return w.total; }) : [];
+    r.num = su ? sw.reduce(function(a, w){ return a + (w.total.impr || 0); }, 0) : null;
+    r.mas = su ? sw.map(function(w){ return esc(w.web) + ': ' + w.total.impr + ' veces, ' + w.total.clics + ' clics'; }).join(' · ') || 'Aún sin búsquedas' : (SEOP.error ? 'No he podido leer los informes' : 'Cómo nos encuentran en Google');
+    r.pi = 'Veces que salimos'; r.pd = su ? 'informe del ' + fmtCorta(deIso(su.fecha)) : '';
+  }
   if (id === 'avance'){
     var fa = AVN.filas, an = fa ? fa[fa.length - 2] : null;
     r.num = fa ? fa[fa.length - 1].abiertas : null; r.unidad = '';
@@ -785,6 +792,8 @@ function construirSeccion(id){
         (todo > 6 ? '<button class="btn btn-chico" type="button" data-cajon="' + p.id + '" style="justify-self:start">' + (abierto ? 'Recoger' : 'Ver las ' + todo) + '</button>' : '') + '</div></section>';
     }).join('') + '</div>';
     r.cuentas = cuenta(tot, 'ideas guardadas', 'i1');
+  } else if (id === 'seo'){
+    seccionSEO(r);
   } else if (id === 'avance'){
     seccionAvance(r);
   } else if (id === 'hoja'){
@@ -1059,6 +1068,74 @@ function seccionAvance(r){
     '<section class="grupo"><div class="grupo-cab"><h2>' + esc(SECC.foco.nombre) + '</h2><span class="nota">Quedan ' + diasQuedanMes() + ' días</span></div>' + foco + '</section>' + tabla +
     '<p class="th-nota">«Salen» son las cerradas; «hechas», las cerradas como hechas (sin las de «no hacer»). Lo cuenta el buscador de GitHub' + (AVN.cuando ? ', ' + esc(haceTxt(new Date(AVN.cuando).toISOString())) : '') + '.</p>';
   r.despues = function(){ leerAvance(); };
+  return r;
+}
+
+
+/* ================= SEO: cómo nos encuentra la gente en Google (Jota, 2-dic) =================
+   Lee los informes que el programa `seo-semanal.yml` deja cada semana en la tarea #721 (Search
+   Console). Lo que no hay, «—» y el motivo. */
+var SEOP = { informes:null, error:null, cuando:0, leyendo:false };
+async function leerSEO(forzar){
+  if (!TAB || SEOP.leyendo || (!forzar && SEOP.informes && Date.now() - SEOP.cuando < 600000)) return;
+  SEOP.leyendo = true;
+  try {
+    var cs = await TAB.comentarios(TAREA_SEO);
+    SEOP.informes = cs.map(function(c){ return leerInformeSEO(c.body); }).filter(Boolean).sort(function(a, b){ return a.fecha < b.fecha ? -1 : 1; });
+    SEOP.error = null; SEOP.cuando = Date.now();
+  } catch (e){ SEOP.error = e.message || 'error'; }
+  SEOP.leyendo = false;
+  if (ruta.sec === 'seo') refrescarSeccion();
+  pintarPila();
+}
+function q(v, suf){ return v == null ? '—' : String(v).replace('.', ',') + (suf || ''); }
+function cambioTxt(a, b, menosEsMejor){
+  if (a == null || b == null) return '';
+  var d = Math.round((a - b) * 10) / 10; if (!d) return '<span class="seo-cambio">igual</span>';
+  var bueno = menosEsMejor ? d < 0 : d > 0;
+  return '<span class="seo-cambio ' + (bueno ? 'bien' : 'mal') + '">' + (d > 0 ? '▲ ' : '▼ ') + String(Math.abs(d)).replace('.', ',') + '</span>';
+}
+function lineaSEO(serie){
+  var W = 300, H = 70, vals = serie.map(function(x){ return x.v; });
+  if (serie.length < 2) return '<p class="th-nota" style="border:0;padding:0;margin:6px 0 0">Con un solo informe no hay curva: sale a partir del segundo.</p>';
+  var mx = Math.max.apply(null, vals.concat([1])), paso = (W - 10) / (serie.length - 1);
+  var pts = serie.map(function(x, i){ return [5 + i * paso, 6 + (H - 20) * (1 - x.v / mx)]; });
+  return '<svg class="grafica seo-linea" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Impresiones por semana">' +
+    '<path d="' + pts.map(function(p, i){ return (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join(' ') + '" class="g-linea"/>' +
+    pts.map(function(p, i){ return '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="3.5" class="g-punto"><title>' + serie[i].v + ' impresiones · ' + esc(serie[i].f) + '</title></circle>'; }).join('') +
+    '<text x="5" y="' + (H - 2) + '" class="g-eje">' + esc(serie[0].f) + '</text><text x="' + (W - 5) + '" y="' + (H - 2) + '" class="g-eje" text-anchor="end">' + esc(serie[serie.length - 1].f) + '</text></svg>';
+}
+function seccionSEO(r){
+  r.titulo = 'Google';
+  r.sub = 'Cómo nos encuentra la gente en Google: qué busca, qué páginas salen y cómo cambia de una semana a otra.';
+  var l = SEOP.informes;
+  if (!l){ r.cuerpo = SEOP.error ? '<div class="vacio">' + momo('var(--lima)', 44, { vivo:false, estado:'falta' }) + '<span>No he podido leer los informes: ' + esc(SEOP.error) + '</span></div>' : '<p class="th-nota cargando">Leyendo los informes de Google…</p>'; r.despues = function(){ leerSEO(); }; return r; }
+  if (!l.length){ r.cuerpo = '<div class="vacio">' + momo('var(--lima)', 44, { vivo:false, estado:'falta' }) + '<span>Todavía no hay ningún informe en la tarea ' + TAREA_SEO + '.</span></div>'; return r; }
+  var ult = l[l.length - 1], prev = l.length > 1 ? l[l.length - 2] : null, p7 = ult.periodos['7'] || { webs:[] }, pp = prev && prev.periodos['7'];
+  var dias = Math.round((HOY - deIso(ult.fecha)) / DIA);
+  var viejo = dias > 8 ? '<p class="hoja-aviso"><b>El último informe es del ' + esc(fmtCorta(deIso(ult.fecha))) + '.</b> El programa que lo hace corre en GitHub y no ha vuelto a correr (en noviembre se acabaron los minutos, tarea 597). Lo de después, «—».</p>' : '';
+  var webs = p7.webs.map(function(w){
+    var w28 = ((ult.periodos['28'] || {}).webs || []).filter(function(x){ return x.web === w.web; })[0];
+    var wp = pp ? pp.webs.filter(function(x){ return x.web === w.web; })[0] : null;
+    var serie = l.map(function(inf){ var x = ((inf.periodos['7'] || {}).webs || []).filter(function(y){ return y.web === w.web; })[0]; return x && x.total ? { v:x.total.impr, f:fmtCorta(deIso(inf.fecha)) } : null; }).filter(Boolean);
+    var t = w.total, tp = wp && wp.total;
+    var cifras = w.sinDatos ? '<p class="th-nota" style="border:0;padding:0">Google aún no tiene búsquedas de esta web en esta semana.</p>' :
+      '<div class="seo-cifras">' +
+        '<div><b>' + q(t && t.clics) + '</b><span>clics ' + cambioTxt(t && t.clics, tp && tp.clics) + '</span></div>' +
+        '<div><b>' + q(t && t.impr) + '</b><span>veces que salió ' + cambioTxt(t && t.impr, tp && tp.impr) + '</span></div>' +
+        '<div><b>' + q(t && t.pos) + '</b><span>puesto medio ' + cambioTxt(t && t.pos, tp && tp.pos, true) + '</span></div>' +
+        '<div><b>' + q(t && t.ctr, ' %') + '</b><span>de cada 100 que la ven, entran</span></div></div>';
+    var busq = (w28 && w28.busquedas.length ? w28.busquedas : w.busquedas).slice().sort(function(a, b){ return b.impr - a.impr; }).slice(0, 8);
+    var mx = Math.max.apply(null, busq.map(function(x){ return x.impr; }).concat([1]));
+    var pags = (w28 && w28.paginas.length ? w28.paginas : w.paginas).slice().sort(function(a, b){ return b.impr - a.impr; }).slice(0, 6);
+    return '<section class="grupo seo-web"><div class="grupo-cab"><h2>' + esc(w.web) + '</h2><span class="nota">Última semana: del ' + esc(fmtCorta(deIso(p7.desde || ult.fecha))) + ' al ' + esc(fmtCorta(deIso(p7.hasta || ult.fecha))) + '</span></div>' + cifras +
+      (w.sinDatos ? '' : lineaSEO(serie)) +
+      (busq.length ? '<h3 class="seo-h">Qué busca la gente <small>(últimos 28 días)</small></h3><div class="seo-lista">' + busq.map(function(x){ return '<div class="seo-fila"><span class="seo-q">«' + esc(x.q) + '»</span><span class="seo-barra"><i style="width:' + Math.max(4, Math.round(x.impr / mx * 100)) + '%"></i></span><span class="seo-n">' + x.impr + ' · puesto ' + q(x.pos) + (x.clics ? ' · ' + x.clics + (x.clics === 1 ? ' clic' : ' clics') : '') + '</span></div>'; }).join('') + '</div>' : '') +
+      (pags.length ? '<h3 class="seo-h">Qué páginas salen</h3><div class="filas">' + pags.map(function(x){ return '<div class="fila"><span class="f-t"><a href="' + esc(x.url) + '" target="_blank" rel="noopener noreferrer">' + esc(x.url.replace(/^https:\/\//, '')) + '</a></span><span class="f-der"><span class="chip">' + x.impr + ' veces · puesto ' + q(x.pos) + '</span></span></div>'; }).join('') + '</div>' : '') + '</section>';
+  }).join('');
+  r.cuentas = cuenta(l.length, 'informes', 's1');
+  r.cuerpo = viejo + webs + '<p class="th-nota">Lo saca cada semana el programa de Search Console (tarea <a href="' + TABLERO(TAREA_SEO) + '" target="_blank" rel="noopener noreferrer">' + TAREA_SEO + '</a>). Google va unos 3 días por detrás. Informe del ' + esc(fmtCorta(deIso(ult.fecha))) + '.</p>';
+  r.despues = function(){ leerSEO(); };
   return r;
 }
 
@@ -2266,7 +2343,7 @@ async function cargar(){
     pintarTodo();
     if (primeraVez) aparecer();
     pintarFoto('ok');
-    leerVistosPanel(); leerSesionesPanel(true); leerHojaPanel(true); leerAvance();
+    leerVistosPanel(); leerSesionesPanel(true); leerHojaPanel(true); leerAvance(); leerSEO();
   } catch (e){
     if (gen !== GEN) return;
     clearTimeout(RESERVA); acabarLectura();

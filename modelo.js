@@ -569,3 +569,48 @@ export function serieSemanas(semanas, datos, abiertasHoy){
   }
   return filas;
 }
+
+/* ---------- SEO: los informes de cada semana (tarea #721) ----------
+   Los deja el programa `seo-semanal.yml` del tablero como comentarios «**📈 Google, dd-mm-aaaa**»
+   con la salida de `scripts/seo.mjs` del centro. Aquí solo se leen. */
+export const TAREA_SEO = 721;
+const numES = s => { const v = Number(String(s).replace(/\./g, '').replace(',', '.')); return isFinite(v) ? v : null; };
+const RE_FILA = /^\s*([\d.]+)\s+clics\s+·\s+([\d.]+)\s+impr\.\s+·\s+CTR\s+([\d,]+)\s+%\s+·\s+pos\.\s+([\d,]+)\s+·\s+(.+?)\s*$/;
+export function leerInformeSEO(body){
+  const b = String(body || '');
+  const f = b.match(/📈 Google,\s*(\d{2})-(\d{2})-(\d{4})/);
+  if (!f) return null;
+  const out = { fecha:f[3] + '-' + f[2] + '-' + f[1], periodos:{} };
+  b.split(/^###\s+/m).slice(1).forEach(sec => {
+    const dias = (sec.match(/^Últimos\s+(\d+)\s+días/) || [])[1]; if (!dias) return;
+    const rango = sec.match(/del\s+(\d{4}-\d{2}-\d{2})\s+al\s+(\d{4}-\d{2}-\d{2})/);
+    const webs = [];
+    sec.split(/^■\s+/m).slice(1).forEach(w => {
+      const lineas = w.split('\n'), web = lineas[0].replace(/\s*\(permiso:[^)]*\)\s*$/, '').trim().replace(/^sc-domain:/, '').replace(/^https?:\/\//, '').replace(/\/$/, '');
+      const s = { web:web.slice(0, 80), total:null, sinDatos:false, busquedas:[], paginas:[] };
+      let modo = null;
+      lineas.slice(1).forEach(l => {
+        const t = l.match(/^\s*total:\s*(.*)$/);
+        if (t){
+          if (/sin datos/i.test(t[1])) s.sinDatos = true;
+          const m = t[1].match(/([\d.]+)\s+clics\s+·\s+([\d.]+)\s+impr\.\s+·\s+CTR\s+([\d,]+)\s+%\s+·\s+pos\.\s+([\d,]+)/);
+          if (m) s.total = { clics:numES(m[1]), impr:numES(m[2]), ctr:numES(m[3]), pos:numES(m[4]) };
+          return;
+        }
+        if (/^\s*búsquedas que la enseñan/.test(l)){ modo = 'busquedas'; return; }
+        if (/^\s*páginas que salen/.test(l)){ modo = 'paginas'; return; }
+        if (/^\s*sitemaps:/.test(l)){ modo = null; return; }
+        const r = modo && l.match(RE_FILA);
+        if (r){
+          const fila = { clics:numES(r[1]), impr:numES(r[2]), ctr:numES(r[3]), pos:numES(r[4]) };
+          if (modo === 'busquedas') fila.q = r[5].replace(/^«|»$/g, '').slice(0, 120);
+          else { const u = r[5].trim(); if (!/^https:\/\/[^\s"<>]+$/.test(u)) return; fila.url = u.slice(0, 300); }
+          s[modo].push(fila);
+        }
+      });
+      webs.push(s);
+    });
+    out.periodos[dias] = { desde:rango ? rango[1] : null, hasta:rango ? rango[2] : null, webs };
+  });
+  return Object.keys(out.periodos).length ? out : null;
+}
