@@ -181,13 +181,15 @@ var CUERPO = 'M12 5H32L50 23L68 5H88Q95 5 95 12V88Q95 95 88 95H12Q5 95 5 88V12Q5
 function momo(color, tam, o){
   o = o || {};
   var vivo = o.vivo !== false && MOV();
-  return '<span class="momo ' + (vivo ? 'vivo ' : '') + (o.estado || '') + '"' + (/falta/.test(o.estado || '') ? ' data-falta="1"' : '') + (o.id ? ' id="' + o.id + '"' : '') + ' style="width:' + tam + 'px;height:' + tam + 'px" aria-hidden="true">' +
+  return '<span class="momo ' + (vivo ? 'vivo ' : '') + (o.toca ? 'toca ' : '') + (o.estado || '') + '"' + (/falta/.test(o.estado || '') ? ' data-falta="1"' : '') + (o.id ? ' id="' + o.id + '"' : '') + ' style="width:' + tam + 'px;height:' + tam + 'px" aria-hidden="true">' +
   '<svg viewBox="-8 -16 126 126" focusable="false"><g class="m-todo">' +
   '<path d="' + CUERPO + '" transform="translate(8 8)" fill="var(--momo-sombra)" stroke="var(--momo-sombra)" stroke-width="8" stroke-linejoin="round"/>' +
   '<path d="' + CUERPO + '" fill="' + color + '" stroke="var(--momo-tinta)" stroke-width="8" stroke-linejoin="round"/>' +
   '<g class="m-ojos"><g class="m-ojos2"><rect class="m-ojo" x="29" y="42" width="13" height="21" rx="6.5" fill="var(--momo-tinta)"/><rect class="m-ojo" x="58" y="42" width="13" height="21" rx="6.5" fill="var(--momo-tinta)"/></g></g>' +
   '<g class="m-arcos" fill="none" stroke="var(--momo-tinta)" stroke-width="7" stroke-linecap="round"><path d="M28 59Q35.5 41 43 59"/><path d="M57 59Q64.5 41 72 59"/></g>' +
-  '</g><g class="m-polvo" fill="var(--momo-tinta)"><circle cx="4" cy="102" r="4" style="--px:-10px"/><circle cx="16" cy="105" r="3" style="--px:-5px"/><circle cx="94" cy="105" r="3" style="--px:5px"/><circle cx="106" cy="102" r="4" style="--px:10px"/></g>' +
+  '<g class="m-mano"><path d="M93 66Q104 60 108 47" fill="none" stroke="var(--momo-tinta)" stroke-width="7" stroke-linecap="round"/><circle cx="109" cy="41" r="8" fill="' + color + '" stroke="var(--momo-tinta)" stroke-width="6"/></g>' +
+  '</g><g class="m-zz" fill="var(--texto)" font-family="JetBrains Mono, ui-monospace, monospace" font-weight="800"><text x="86" y="14" font-size="16">z</text><text x="96" y="2" font-size="20">z</text><text x="106" y="-10" font-size="24">z</text></g>' +
+  '<g class="m-polvo" fill="var(--momo-tinta)"><circle cx="4" cy="102" r="4" style="--px:-10px"/><circle cx="16" cy="105" r="3" style="--px:-5px"/><circle cx="94" cy="105" r="3" style="--px:5px"/><circle cx="106" cy="102" r="4" style="--px:10px"/></g>' +
   '<g class="m-peg m-ok"><circle cx="94" cy="4" r="16" fill="var(--ok)" stroke="var(--momo-tinta)" stroke-width="6"/><path d="M86.5 4.5l5 5 9.5-10" fill="none" stroke="var(--momo-tinta)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></g>' +
   '<g class="m-peg m-falta"><circle cx="94" cy="4" r="16" fill="var(--falta)" stroke="var(--momo-tinta)" stroke-width="6"/><path d="M94 -4.5v9" stroke="var(--momo-tinta)" stroke-width="6" stroke-linecap="round"/><circle cx="94" cy="12" r="3.4" fill="var(--momo-tinta)"/></g>' +
   '</svg></span>';
@@ -197,6 +199,7 @@ function gesto(el, g){
   var m = el.classList && el.classList.contains('momo') ? el : el.querySelector && el.querySelector('.momo');
   if (!m) return;
   var fijaFalta = m.dataset.falta === '1';
+  if (m.classList.contains('dormido')){ m.classList.remove('dormido'); clearTimeout(m._td); m._td = setTimeout(momoDeNoche, 4000); }
   function saltar(){ if (!MOV()) return; m.classList.remove('salta'); void m.getBoundingClientRect(); m.classList.add('salta'); clearTimeout(m._ts); m._ts = setTimeout(function(){ m.classList.remove('salta'); }, 900); }
   clearTimeout(m._tg);
   if (g === 'hecho'){
@@ -459,7 +462,7 @@ function empezarLectura(total){
     '<div class="lect-txt"><b>' + esc(saludo()) + ', Jota.</b><span>Leyendo el tablero<span class="lect-cuenta" aria-hidden="true"></span>…</span></div>' +
     '<div class="lect-barra" aria-hidden="true"><i class="' + (total ? '' : 'indef') + '"></i></div>';
   chat.appendChild(el);
-  if (narrador) narrador.classList.add('leyendo');
+  if (narrador){ narrador.classList.add('leyendo'); narrador.classList.remove('dormido'); }
   LECTURA = { el:el, total:total || 0 };
 }
 function avanceLectura(n){
@@ -478,6 +481,7 @@ function pintarInsignia(){
 function acabarLectura(){
   if (!LECTURA) return;
   if (narrador) narrador.classList.remove('leyendo');
+  momoDeNoche();
   $('#inicio').classList.remove('leyendo');
   LECTURA = null;
 }
@@ -623,6 +627,72 @@ function pintarPila(){
   pintarMazo();
 }
 
+/* ================= Momo, más vivo (Jota, 2-dic: «añade algún Momo más y anímalo de varias formas»; #743) =================
+   - Te sigue con los ojos: hacia el ratón en el Mac y hacia donde tocas en el móvil.
+   - Si lo tocas, reacciona, cada vez de una forma: salta, da una vuelta, guiña, se ríe o se sorprende.
+   - De 22 a 7, el Momo del parte duerme (ojos cerrados y unas «z»); al tocarlo, se despierta un momento.
+   - Al final de cada sección asoma uno pequeño, del color de la sección, y saluda con la mano.
+   - En el mazo del móvil, uno mira hacia donde deslizas y salta al cambiar de mazo.
+   Todo con transform y solo si no está «Reducir movimiento» (MOV). */
+var MIRADA = { x:0, y:0, pend:false, t:0 };
+function mirarA(x, y){
+  MIRADA.x = x; MIRADA.y = y;
+  if (MIRADA.pend || !MOV()) return;
+  MIRADA.pend = true;
+  requestAnimationFrame(function(){
+    MIRADA.pend = false;
+    /* Solo los de la capa que se ve (la tarea, la sección o la portada), y primero se mide todo y
+       después se escribe: así no se recalcula la página por cada Momo. */
+    var capa = $('#tarea-hoja') || $('#hoja') || $('#inicio'), ms = capa ? $$('.momo.vivo', capa).filter(function(m){ return !m.classList.contains('dormido'); }) : [];
+    var medidas = ms.map(function(m){ return m.getBoundingClientRect(); });
+    ms.forEach(function(m, i){
+      var r = medidas[i]; if (!r.width || r.bottom < 0 || r.top > innerHeight) return;
+      var dx = MIRADA.x - (r.left + r.width / 2), dy = MIRADA.y - (r.top + r.height / 2), d = Math.hypot(dx, dy) || 1, k = Math.min(1, d / 260);
+      var o = m.querySelector('.m-ojos2'); if (!o) return;
+      o.style.setProperty('--ox', (dx / d * 5 * k).toFixed(2) + 'px'); o.style.setProperty('--oy', (dy / d * 4 * k).toFixed(2) + 'px');
+    });
+  });
+}
+function ojosAlFrente(){ $$('.momo .m-ojos2').forEach(function(o){ o.style.removeProperty('--ox'); o.style.removeProperty('--oy'); }); }
+document.addEventListener('pointermove', function(e){ if (e.pointerType === 'mouse') mirarA(e.clientX, e.clientY); }, { passive:true });
+document.addEventListener('pointerdown', function(e){ mirarA(e.clientX, e.clientY); clearTimeout(MIRADA.t); MIRADA.t = setTimeout(ojosAlFrente, 1600); }, { passive:true });
+document.addEventListener('mouseleave', ojosAlFrente);
+var REACCIONES = ['salta', 'gira', 'guina', 'risa', 'sorpresa'];
+function reaccion(m, g){
+  if (!m || !MOV()) return;
+  if (!g){ m._r = ((m._r == null ? -1 : m._r) + 1 + Math.floor(Math.random() * 2)) % REACCIONES.length; g = REACCIONES[m._r]; }
+  REACCIONES.concat(['saluda']).forEach(function(c){ m.classList.remove(c); });
+  void m.getBoundingClientRect();
+  m.classList.add(g);
+  clearTimeout(m._tr); m._tr = setTimeout(function(){ m.classList.remove(g); }, g === 'saluda' ? 1400 : 900);
+}
+document.addEventListener('click', function(e){
+  var m = e.target.closest && e.target.closest('.momo.toca'); if (!m) return;
+  if (m.classList.contains('dormido')){ m.classList.remove('dormido'); reaccion(m, 'sorpresa'); clearTimeout(m._td); m._td = setTimeout(momoDeNoche, 4000); return; }
+  reaccion(m);
+});
+/* El Momo del parte duerme de 22 a 7 (lo mira cada minuto). */
+function momoDeNoche(){
+  var m = $('#narrador'); if (!m) return;
+  var h = new Date().getHours(), noche = h >= 22 || h < 7;
+  m.classList.toggle('dormido', noche && MOV() && !m.classList.contains('leyendo'));
+}
+setInterval(momoDeNoche, 60000);
+/* El del final de cada sección: asoma cuando se llega abajo, con una frase que cambia. */
+var FRASES_FIN = ['Eso es todo por aquí.', 'Hasta aquí. ¡Buen trabajo!', 'Nada más por ahora.', 'Fin. Me quedo vigilando.', 'Ya lo has visto todo.'];
+function momoFin(info){
+  var c = /papel|hueco|fondo|tinta/.test(String(info.c)) ? 'var(--lima)' : info.c;
+  return '<div class="momo-fin" id="momo-fin">' + momo(c, 46, { toca:true }) + '<span>' + esc(FRASES_FIN[Math.floor(Math.random() * FRASES_FIN.length)]) + '</span></div>';
+}
+var OBS_FIN = null;
+function vigilarMomoFin(){
+  var f = $('#momo-fin'); if (!f) return;
+  if (!MOV() || typeof IntersectionObserver !== 'function'){ f.classList.add('asoma'); return; }
+  if (OBS_FIN) OBS_FIN.disconnect();
+  OBS_FIN = new IntersectionObserver(function(es){ es.forEach(function(x){ if (x.isIntersecting && !x.target.classList.contains('asoma')){ x.target.classList.add('asoma'); setTimeout(function(){ reaccion(x.target.querySelector('.momo'), 'saluda'); }, 380); } }); }, { threshold:.6 });
+  OBS_FIN.observe(f);
+}
+
 /* ================= el mazo del móvil (#741) =================
    Jota, 2-dic: «me gusta la C, pero que haya más de un mazo: si paso el mazo hacia arriba cambio
    entre Productos, Negocio… y si lo muevo de izquierda a derecha navego dentro». Tres mazos
@@ -707,6 +777,14 @@ function dibujarMazo(){
   var dA = Math.round(Math.max(0, Math.min(GRUPOS_PILA.length - 1, MZ.M.meta))), g = GRUPOS_PILA[dA], n = g.ids.length;
   var iA = Math.round(Math.max(0, Math.min(n - 1, MZ.C[dA].meta)));
   $$('#mazo-riel button').forEach(function(b, d){ b.classList.toggle('si', d === dA); b.setAttribute('aria-current', d === dA ? 'true' : 'false'); });
+  /* el Momo del mazo mira hacia donde va el movimiento y salta al cambiar de mazo */
+  var mm = $('#mazo-momo .momo');
+  if (mm && MOV()){
+    var o2 = mm.querySelector('.m-ojos2'), vx = MZ.C[dA].v || 0, vy = MZ.M.v || 0;
+    if (o2){ o2.style.setProperty('--ox', Math.max(-5, Math.min(5, -vx * 1.6)).toFixed(2) + 'px'); o2.style.setProperty('--oy', Math.max(-4, Math.min(4, -vy * 2)).toFixed(2) + 'px'); }
+    if (MZ.ultMazo != null && MZ.ultMazo !== dA) reaccion(mm, 'salta');
+  }
+  MZ.ultMazo = dA;
   var pu = $('#mazo-puntos');
   if (pu.dataset.d !== String(dA)){ pu.innerHTML = g.ids.map(function(){ return '<i></i>'; }).join(''); pu.dataset.d = dA; }
   $$('i', pu).forEach(function(x, i){ x.className = i === iA ? 'si' : ''; });
@@ -817,6 +895,7 @@ function iniciarMazo(){
     else if (ev.key === 'ArrowUp'){ ev.preventDefault(); irMazo(d - 1); }
     else if ((ev.key === 'Enter' || ev.key === ' ') && MZ.listo){ ev.preventDefault(); var k = MZ.cartas[d][i]; ir(k.dataset.mazoIr, k); }
   });
+  if ($('#mazo-momo')) $('#mazo-momo').innerHTML = momo('var(--lima)', 30, { toca:true });
   $('#mazo-riel').addEventListener('click', function(ev){ var b = ev.target.closest('[data-mazo]'); if (b) irMazo(+b.dataset.mazo); });
   window.addEventListener('resize', function(){ medirMazo(); dibujarMazo(); });
   if (MQ_MAZO && MQ_MAZO.addEventListener) MQ_MAZO.addEventListener('change', function(){ medirMazo(); dibujarMazo(); });
@@ -951,7 +1030,7 @@ function cuenta(v, et, clave){ return '<div class="cuenta"><b data-odo="' + clav
 var SEC_DESPUES = null;
 function construirSeccion(id){
   var c = cuentas(), info = infoSec(id), ab = c.ab, r = { titulo:esc(info.nombre), sub:'', cuentas:'', cuerpo:'', momo:'', despues:null };
-  r.momo = info.p ? momo(colorP(info.p.id), 118, { id:'momo-portada' }) : momo('var(--lima)', 118, { id:'momo-portada' });
+  r.momo = info.p ? momo(colorP(info.p.id), 118, { id:'momo-portada', toca:true }) : momo('var(--lima)', 118, { id:'momo-portada', toca:true });
   if (id === 'hoy'){
     var top = primeras(), usados = {};
     top.forEach(function(t){ usados[t.n] = 1; });
@@ -1000,7 +1079,7 @@ function construirSeccion(id){
     r.titulo = 'Decisiones';
     r.sub = 'Una carta por decisión. Decides ahora, la dejas para el lunes o dices que no lo sabes: las tres valen.';
     r.cuentas = cuenta(dp.length, 'en el mazo', 'd1') + cuenta(DEC_SABIDO ? TT.filter(function(t){ return t.dec && t.dec.tipo === 'decidida'; }).length : null, 'contestadas', 'd2');
-    r.momo = momo('var(--lima)', 118, { id:'momo-portada', estado:dp.length ? '' : 'hecho' });
+    r.momo = momo('var(--lima)', 118, { id:'momo-portada', toca:true, estado:dp.length ? '' : 'hecho' });
     r.cuerpo = (DEC_SABIDO ? '' : '<div class="vacio" style="margin-bottom:20px">' + momo('var(--lima)', 40, { vivo:false, estado:'falta' }) + '<span>No he podido saber cuáles ya contestaste: salen todas en el mazo.</span></div>') + mazoHTML(dp);
   } else if (id === 'fechas'){
     r.titulo = 'Fechas';
@@ -1062,7 +1141,7 @@ function construirSeccion(id){
     var gU = toma(function(t){ return t.urgencia === 'urgente'; }), gM = toma(esMia), gO = toma(function(t){ return t.espera && t.espera !== 'jota'; }),
       gI = toma(function(t){ return t.sinTi; }), gD = toma(function(t){ return t.tipo === 'ideas' || t.urgencia === 'algun-dia'; }), gR = toma(function(){ return true; });
     var urg = gU.length, h7 = D.hechas.filter(function(h){ return h.producto === p.id; }).length;
-    r.momo = momo(colorP(p.id), 118, { id:'momo-portada', estado:urg ? 'falta' : '' });
+    r.momo = momo(colorP(p.id), 118, { id:'momo-portada', toca:true, estado:urg ? 'falta' : '' });
     r.titulo = esc(p.nombre);
     r.sub = esc(p.que) + (p.web ? ' · <a href="https://' + esc(p.web) + '" target="_blank" rel="noopener noreferrer">' + esc(p.web) + '</a>' : '');
     r.cuentas = cuenta(mias.length, 'abiertas', 'p1') + cuenta(urg, 'urgentes', 'p2') + cuenta(mias.filter(esMia).length, 'te tocan', 'p3') + cuenta(h7, 'hechas en 7 días', 'p4');
@@ -1310,17 +1389,29 @@ function seccionSalud(r){
   var mc = e.momocheck, errHTML = '';
   if (mc){
     errHTML = '<div class="salud-err"><b>Errores en las pantallas de MomoCheck (7 días):</b> ' + (mc.errores.length ? '' : 'ninguno.') + '</div>' +
-      (mc.errores.length ? '<div class="filas">' + mc.errores.map(function(x){ return '<div class="fila"><span class="f-t"><b>' + esc(x.empresa) + '</b>' + (x.n ? ' · ' + x.n + (x.n === 1 ? ' vez' : ' veces') : '') + (x.ultimo ? ', la última ' + esc(haceTxt(x.ultimo)) : '') + '</span></div>'; }).join('') + '</div>' +
+      (mc.errores.length ? '<div class="filas">' + mc.errores.map(function(x){ return '<div class="fila salud-ambar"><span class="f-t"><b>' + esc(x.empresa) + '</b>' + (x.n ? ' · ' + x.n + (x.n === 1 ? ' vez' : ' veces') : '') + (x.ultimo ? ', la última ' + esc(haceTxt(x.ultimo)) : '') + '</span></div>'; }).join('') + '</div>' +
         '<p class="th-nota">Para verlos enteros y vaciarlos: en MomoCheck, entra como superadmin y abre la pestaña «Salud».</p>' : '');
   }
   var cuerpo = PRODUCTOS.filter(function(p){ return p.id !== 'personal'; }).map(function(p){
-    var l = lineasDe(e, p.id).sort(function(a, b){ return ORDEN_EST[a.estado] - ORDEN_EST[b.estado]; });
-    var s = semaforo(l), malos = l.filter(function(x){ return x.estado === 'rojo' || x.estado === 'ambar'; }), resto = l.filter(function(x){ return x.estado === 'ok' || x.estado === 'info'; });
+    var l = lineasDe(e, p.id), s = semaforo(l);
     var fila = function(x){ return '<div class="fila salud-' + x.estado + '"><span class="salud-punto" aria-hidden="true"></span><span class="f-t">' + esc(x.texto) + '</span></div>'; };
+    /* Los del Cuidador vienen como «Empresa · 20 € · fichan 3 de 4» y justo debajo «Empresa: lo que pasa»:
+       se juntan en una ficha por cliente EN SU ORDEN (antes de ordenar por color: si no, el detalle de un
+       cliente podía caer en la ficha de otro con el mismo nombre tapado), con su peor color. */
+    var grupos = [], cab = null;
+    l.forEach(function(x){
+      var m = x.fuente === 'clientes' && x.texto.match(/^([^:·]{2,80}?) · (.+)$/), d = cab && x.fuente === 'clientes' && x.texto.indexOf(cab.nombre + ': ') === 0;
+      if (m){ cab = { nombre:m[1], meta:m[2], estado:x.estado, items:[] }; grupos.push(cab); }
+      else if (d){ cab.items.push(x.texto.slice(cab.nombre.length + 2)); if (ORDEN_EST[x.estado] < ORDEN_EST[cab.estado]) cab.estado = x.estado; }
+      else { cab = null; grupos.push(x); }
+    });
+    var pinta = function(c){ return c.items ? '<div class="fila salud-cli salud-' + c.estado + '"><span class="f-t"><span class="sc-cab"><b>' + esc(c.nombre) + '</b><span class="sc-meta">' + esc(c.meta) + '</span></span>' + (c.items.length ? '<ul>' + c.items.map(function(t){ return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>' : '') + '</span></div>' : fila(c); };
+    var orden = function(a, b){ return ORDEN_EST[a.estado] - ORDEN_EST[b.estado]; };
+    var malos = grupos.filter(function(x){ return x.estado === 'rojo' || x.estado === 'ambar'; }).sort(orden), resto = grupos.filter(function(x){ return x.estado === 'ok' || x.estado === 'info'; }).sort(orden);
     return '<section class="grupo salud-prod" style="--c:' + colorP(p.id) + '"><div class="grupo-cab"><span class="punto-color" style="--c:' + colorP(p.id) + '"></span><h2>' + esc(p.nombre) + '</h2><span class="chip salud-chip-' + s + '">' + (SEM_TXT[s] || '— Sin nada mirado') + '</span></div>' +
-      (malos.length ? '<div class="filas">' + malos.map(fila).join('') + '</div>' : '') +
+      (malos.length ? '<div class="filas">' + malos.map(pinta).join('') + '</div>' : '') +
       (p.id === 'momocheck' ? errHTML : '') +
-      (resto.length ? '<details class="plegado"><summary><b>Lo que va bien y los datos</b><span class="cnt mono">' + resto.length + '</span></summary><div class="filas">' + resto.map(fila).join('') + '</div></details>' : '') + '</section>';
+      (resto.length ? '<details class="plegado"><summary><b>Lo que va bien y los datos</b><span class="cnt mono">' + resto.length + '</span></summary><div class="filas">' + resto.map(pinta).join('') + '</div></details>' : '') + '</section>';
   }).join('');
   r.cuerpo = (viejo ? '<p class="hoja-aviso"><b>Esto es de ' + esc(haceTxt(e.leido)) + '.</b> El Mac lo mira cada dos horas, de 7 a 22; si está apagado, no lo actualiza.</p>' : '') +
     (e.fallos.length ? '<div class="filas">' + e.fallos.map(function(f){ return '<div class="fila salud-rojo"><span class="salud-punto"></span><span class="f-t"><b>No se pudo mirar:</b> ' + esc(f) + '</span></div>'; }).join('') + '</div>' : '') + cuerpo +
@@ -2082,7 +2173,15 @@ function pintarSeccion(id){
     '<nav class="migas" aria-label="Dónde estás"><button type="button" data-ir="inicio">Agenda</button><span aria-hidden="true">›</span><span class="yo">' + esc(info.nombre) + '</span></nav><span class="espacio"></span>' +
     '<button class="btn-icono" type="button" data-buscar aria-label="Buscar">' + ico('buscar') + '</button></header>' +
     '<div class="portada"><div class="dentro"><span class="momo-port">' + s.momo + '</span><div><h1 class="titular" id="hoja-titulo">' + s.titulo + '</h1><p class="sub">' + s.sub + '</p></div><div class="cuentas" id="hoja-cuentas">' + s.cuentas + '</div></div></div>' +
-    '<div class="hoja-cuerpo"><div class="dentro" id="hoja-cuerpo">' + s.cuerpo + '</div></div></article>';
+    '<div class="hoja-cuerpo"><div class="dentro" id="hoja-cuerpo">' + s.cuerpo + '</div>' + momoFin(info) + '</div></article>';
+  vigilarMomoFin();
+  /* el contenido entra en cascada corta al abrir (no al refrescar); sin «Reducir movimiento» */
+  if (MOV()){
+    var hj = $('#hoja');
+    $$('#hoja-cuerpo > *').forEach(function(el, k){ el.style.setProperty('--n', Math.min(k, 7)); });
+    $$('#hoja-cuentas > *').forEach(function(el, k){ el.style.setProperty('--n', k); });
+    hj.classList.add('estrena'); setTimeout(function(){ hj.classList.remove('estrena'); }, 900);
+  }
   capa.hidden = false;
   document.documentElement.classList.add('con-capa');
   var mp = $('#momo-portada'); if (mp && mp.classList.contains('falta')) mp.dataset.falta = '1';
@@ -2871,7 +2970,7 @@ if (!/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) $('#kbd-
 $('#barra-fecha').textContent = (SEM[HOY.getDay()] + ' ' + pad(HOY.getDate()) + '·' + pad(HOY.getMonth() + 1) + '·' + HOY.getFullYear()).toUpperCase();
 $('#momo-barra').innerHTML = momo('var(--lima)', 34, { vivo:false });
 $('#momo-buscador').innerHTML = momo('var(--lima)', 34, { vivo:false });
-$('#momo-narrador').innerHTML = momo('var(--lima)', 138, { id:'narrador' });
+$('#momo-narrador').innerHTML = momo('var(--lima)', 138, { id:'narrador', toca:true }); momoDeNoche();
 narrador = $('#narrador');
 prepararRio();
 window.addEventListener('resize', function(){ rango(); });
