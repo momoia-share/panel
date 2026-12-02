@@ -3,7 +3,7 @@
      no deja hablar con nadie más).
    - Una lista que no se pudo traer entera es un error, nunca una lista a medias (regla 3: como
      `scripts/gh-paginas.sh` del centro). */
-import { REPO, DUENO, NOMBRE_REPO } from './modelo.js';
+import { REPO, DUENO, NOMBRE_REPO, TAREA_APARATOS } from './modelo.js';
 
 const API = 'https://api.github.com';
 
@@ -30,7 +30,9 @@ export function crearTablero(llave){
           'Authorization':'Bearer ' + llave,
           'X-GitHub-Api-Version':'2022-11-28'
         }, o.body ? { 'Content-Type':'application/json' } : {}),
-        body:o.body ? JSON.stringify(o.body) : undefined
+        body:o.body ? JSON.stringify(o.body) : undefined,
+        /* Una conexión colgada no deja esperando para siempre: a los 30 s es «sin conexión». */
+        signal:typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(30000) : undefined
       });
     } catch (_) {
       throw new ErrorTablero('red', 'No hay conexión con el tablero.');
@@ -112,6 +114,10 @@ export function crearTablero(llave){
       if (campos.labels != null) b.labels = campos.labels.map(String);
       return pedir(base + '/issues/' + (+n), { method:'PATCH', body:b });
     },
+    /* La lista de aparatos que reciben avisos (una tarea cerrada, ver modelo.js). Es la ÚNICA tarea
+       cuyo texto cambia el panel: el número va fijo aquí, no se le puede pasar otro. */
+    aparatos:() => pedir(base + '/issues/' + TAREA_APARATOS),
+    cambiarAparatos:texto => pedir(base + '/issues/' + TAREA_APARATOS, { method:'PATCH', body:{ body:String(texto) } }),
     /* El último comentario de cada tarea con `🗳️ para decidir`, en una sola consulta. */
     ultimosDeDecisiones:async () => {
       const q = 'query($o:String!,$r:String!){repository(owner:$o,name:$r){issues(first:100,states:OPEN,labels:["🗳️ para decidir"]){pageInfo{hasNextPage} nodes{number comments(last:1){nodes{body createdAt author{login}}}}}}}';

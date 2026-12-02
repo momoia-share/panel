@@ -299,3 +299,61 @@ function lista(items, a, b){
   }
   return html + '</' + tag + '>';
 }
+
+/* ---------- avisos al móvil: los aparatos ----------
+   Los aparatos que reciben avisos se apuntan en una tarea CERRADA del tablero (no es una tarea:
+   así no sale en ninguna lista). Cada uno es una línea invisible «<!-- aparato {…} -->» en su
+   texto. El panel solo escribe su propia línea; el Mac (scripts/vigia.mjs) las lee para mandar
+   los avisos y borra las que el aparato ya no quiere. */
+export const TAREA_APARATOS = 727; /* cerrada a propósito: no sale en ninguna lista */
+/* La llave PÚBLICA de los avisos (VAPID). La privada vive solo en el llavero del Mac. */
+export const LLAVE_AVISOS = 'BAL_UW9ptWLxtFz4T3UMfRohEhUomxX9vs91EhSh7UTUl7oj5R1lF5DbvJ1I5Y5yb1_lLbS1uJ29OjwtO7EajOw';
+/* Solo los servicios de avisos de verdad (Apple, Google, Mozilla, Microsoft): una línea que
+   apunte a otro sitio no se usa, para que nadie pueda desviar los avisos a un servidor suyo. */
+/* Solo los servicios de avisos de verdad (Apple, Google, Mozilla, Microsoft): una línea que
+   apunte a otro sitio no se usa, para que nadie pueda desviar los avisos a un servidor suyo.
+   Chrome a veces da direcciones de Google que no son fcm.googleapis.com («jmt17.google.com/fcm/…»). */
+export const SERVICIOS_AVISOS = /^https:\/\/(([a-z0-9-]+\.)*(push\.apple\.com|fcm\.googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com)\/(?!(?:.*\/)?\.{1,2}(?:[\/?#]|$))(?!.*%2e)[A-Za-z0-9._~:\/?#@!$&()*+,;=%-]+|[a-z0-9-]+\.google\.com\/fcm\/send\/[A-Za-z0-9:_-]+)$/i;
+const RE_APARATO = /<!--\s*aparato\s+(\{[^\n]*?\})\s*-->/g;
+export const TEXTO_APARATOS = '**No es una tarea.** Aquí apunta el panel de Jota los aparatos que reciben sus avisos al móvil, y el Mac los lee para mandárselos (lo cuenta el `CLAUDE.md` de `momoia-panel`). Lo escribe el panel solo: no hace falta tocarlo. Quitar una línea es que ese aparato deja de recibir avisos.';
+/* Un aparato tal como se usa: cada campo con su forma, o fuera. Lo que viene del tablero no se fía. */
+function normalAparato(a){
+  if (!a || typeof a !== 'object' || typeof a.id !== 'string' || !/^[a-z0-9]{8,32}$/.test(a.id)) return null;
+  const s = a.sub;
+  if (!s || typeof s !== 'object' || typeof s.endpoint !== 'string' || s.endpoint.length > 1000 || !SERVICIOS_AVISOS.test(s.endpoint)) return null;
+  const k = s.keys;
+  /* p256dh: 65 bytes (87 letras, empieza por 04 → «B»); auth: 16 bytes (22 letras). */
+  if (!k || typeof k.p256dh !== 'string' || !/^B[A-Za-z0-9_-]{86}$/.test(k.p256dh) || typeof k.auth !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(k.auth)) return null;
+  const out = { id:a.id, nombre:(typeof a.nombre === 'string' ? a.nombre : '').replace(/[^\p{L}\p{N} ]/gu, '').slice(0, 30) || 'Aparato',
+    desde:typeof a.desde === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(a.desde) ? a.desde : null,
+    sub:{ endpoint:s.endpoint, keys:{ p256dh:k.p256dh, auth:k.auth } } };
+  if (typeof a.prueba === 'string' && /^[0-9TZ:.-]{10,30}$/.test(a.prueba)) out.prueba = a.prueba;
+  return out;
+}
+/* Los aparatos apuntados, sin repetidos (ni por id ni por dirección: si se repite, vale el último). */
+export function leerAparatos(body){
+  const l = [];
+  String(body || '').replace(RE_APARATO, (_, j) => {
+    let a = null;
+    try { a = normalAparato(JSON.parse(j)); } catch (_) {} // callado: una línea que no es JSON no es un aparato; no se usa
+    if (a) l.push(a);
+    return '';
+  });
+  return l.filter((a, i) => !l.slice(i + 1).some(b => b.id === a.id || b.sub.endpoint === a.sub.endpoint));
+}
+function lineaAparato(a){
+  const j = JSON.stringify(a);
+  if (j.includes('-->') || j.includes('\n')) throw new Error('Esa suscripción no se puede apuntar.');
+  return '<!-- aparato ' + j + ' -->';
+}
+/* El texto con este aparato puesto (o cambiado), sin tocar los demás. */
+export function conAparato(body, a){
+  const n = normalAparato(a);
+  if (!n) throw new Error(a && a.sub && typeof a.sub.endpoint === 'string' && !SERVICIOS_AVISOS.test(a.sub.endpoint) ? 'Esa suscripción no es de un servicio de avisos conocido.' : 'Esa suscripción no tiene la forma esperada.');
+  /* Fuera las líneas de este aparato: por su id y por su dirección (si perdió su id, no queda doble). */
+  const otros = leerAparatos(body).filter(x => x.id !== n.id && x.sub.endpoint !== n.sub.endpoint);
+  return [TEXTO_APARATOS, ''].concat(otros.concat([n]).map(lineaAparato)).join('\n') + '\n';
+}
+export function sinAparato(body, id){
+  return [TEXTO_APARATOS, ''].concat(leerAparatos(body).filter(x => x.id !== id).map(lineaAparato)).join('\n') + '\n';
+}

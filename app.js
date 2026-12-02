@@ -4,7 +4,7 @@
    se escribe en el tablero de verdad (tablero.js). */
 import { PRODUCTOS, URL_TABLERO, MESES, MESES_L, ETQ, tareaDeIssue, parseFecha as leerFecha, fmtCorta as escribirFecha,
   tituloConFecha, etiquetasConUrgencia, etiquetasConFecha, leerFoco, leerCajon, fichaDe, letrasDe, origen, contestada,
-  conMarca, md, esc, partirTitulo, fechaFicha } from './modelo.js';
+  conMarca, md, esc, partirTitulo, fechaFicha, TAREA_APARATOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato } from './modelo.js';
 import { crearTablero, llaveValida } from './tablero.js';
 
 /* Dentro de otra página no se abre: nadie puede enmarcar el panel y hacer que Jota pulse sin ver. */
@@ -53,7 +53,7 @@ var LEIDO = null, DESDE_CACHE = false, TAB = null;
 var HECHAS_DATOS = new Map();
 
 var CLAVE = 'panel-jota-v1', CLAVE_LLAVE = 'panel-jota-llave', CLAVE_CACHE = 'panel-jota-cache';
-var E = { tema:null, lunes:{}, conectada:null };
+var E = { tema:null, lunes:{}, conectada:null, aparato:null };
 try {
   var guardado = JSON.parse(localStorage.getItem(CLAVE) || 'null');
   if (guardado && typeof guardado === 'object'){ for (var k in E){ if (guardado[k] != null) E[k] = guardado[k]; } }
@@ -661,7 +661,8 @@ function construirSeccion(id){
     r.cuerpo = grupo('Con retraso', porFecha(c.tarde), { filas:true, der:function(t){ return '<span class="chip tarde">' + esc(estadoFecha(t).txt) + '</span>'; } }) +
       grupo('Vence en los próximos siete días', porFecha(semana), { filas:true, der:function(t){ return '<span class="chip">' + esc(estadoFecha(t).txt) + '</span>'; } }) +
       grupo('Avisos compartidos entre productos', comp, { filas:true, nota:'Cambios que deben saber las demás sesiones' }) +
-      hechoSemanaHTML() + aparatoHTML();
+      avisosMovilHTML() + hechoSemanaHTML() + aparatoHTML();
+    r.despues = function(){ leerAparatos2(); };
   } else if (info.p){
     var p = info.p, mias = ab.filter(function(t){ return t.producto === p.id; }), used = {};
     function toma(f){ var o = ordenar(mias.filter(function(t){ return !used[t.n] && f(t); })); o.forEach(function(t){ used[t.n] = 1; }); return o; }
@@ -705,7 +706,125 @@ function aparatoHTML(){
   return '<section class="grupo"><div class="grupo-cab"><h2>Este aparato</h2></div><div class="filas">' +
     '<div class="fila"><span class="f-t">Tablero leído ' + esc(textoLeido()) + '</span><span class="f-der"><button class="btn btn-chico" type="button" data-recargar>Leer ahora</button></span></div>' +
     '<div class="fila"><span class="f-t">' + (cd ? 'Si la llave se creó con el botón del panel, caduca hacia el ' + esc(fmtLarga(cd)) + ' de ' + cd.getFullYear() : 'No sé cuándo se conectó este aparato, así que no sé cuándo caduca la llave') + '</span><span class="f-der"><button class="btn btn-chico" type="button" data-desconectar>Desconectar este aparato</button></span></div>' +
-    '</div><p class="th-nota">Desconectar borra la llave y la última lectura de este aparato. El tablero no cambia.</p></section>';
+    '</div><p class="th-nota">Desconectar borra de este aparato la llave, la última lectura y sus avisos. Las tareas no cambian.</p></section>';
+}
+
+
+/* ---------- avisos al móvil ----------
+   El aparato se suscribe aquí (el navegador le da una dirección para recibir avisos) y se apunta
+   en la tarea cerrada de los aparatos (TAREA_APARATOS). Los avisos los manda el Mac de Jota
+   (scripts/vigia.mjs) cada cinco minutos: el panel no tiene la llave para mandarlos. */
+var REG = null, AP = { lista:null, error:null, ocupado:false, gen:0, aviso:null };
+function esIOS(){ return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+function instalada(){ return (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; }
+function nombreAparato(){ var u = navigator.userAgent; return /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) || esIOS() ? 'iPad' : /Android/.test(u) ? 'Android' : /Mac/.test(u) ? 'Mac' : /Windows/.test(u) ? 'Windows' : 'Aparato'; }
+function soporteAvisos(){
+  if (!('serviceWorker' in navigator) || !window.isSecureContext) return 'Este navegador no deja recibir avisos aquí.';
+  if (esIOS() && !instalada()) return 'En el iPhone, los avisos solo llegan si abres el panel desde su icono de la pantalla de inicio (Compartir › Añadir a pantalla de inicio).';
+  if (!('PushManager' in window) || !('Notification' in window)) return 'Este navegador no sabe recibir avisos. En el iPhone hace falta iOS 16.4 o más nuevo.';
+  if (AP.sinSw) return AP.sinSw;
+  if (!REG) return 'Todavía se está preparando: vuelve a abrir esta pantalla en unos segundos.';
+  return null;
+}
+function u8(b64){ var s = atob(b64.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((b64.length + 3) % 4)), a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
+function idNuevo(){ var a = new Uint8Array(9); crypto.getRandomValues(a); return Array.prototype.map.call(a, function(x){ return (x % 36).toString(36); }).join('') + Date.now().toString(36).slice(-4); }
+function avisosMovilHTML(){
+  var no = soporteAvisos(), mio = E.aparato, perm = window.Notification ? Notification.permission : 'default';
+  var fila1;
+  if (mio && window.Notification && perm !== 'granted') fila1 = '<div class="fila"><span class="f-t"><b>A este ' + esc(mio.nombre) + ' ya no le llegan los avisos:</b> ' + (perm === 'denied' ? 'se le quitó el permiso.' : 'no tiene permiso para enseñarlos.') + ' Vuelve a dárselo en ' + (esIOS() ? 'Ajustes › Notificaciones › Agenda' : 'los ajustes del navegador para esta página') + ', o quítalos de aquí.</span><span class="f-der"><button class="btn btn-chico" type="button" data-avisos="quitar">Quitarlos</button></span></div>';
+  else if (mio) fila1 = '<div class="fila"><span class="f-t"><b>Este ' + esc(mio.nombre) + ' recibe avisos</b>' + (/^\d{4}-\d{2}-\d{2}$/.test(mio.desde || '') ? ' desde el ' + esc(fmtCorta(deIso(mio.desde))) : '') + '.</span><span class="f-der"><button class="btn btn-chico" type="button" data-avisos="probar">Mandarme una prueba</button><button class="btn btn-chico" type="button" data-avisos="quitar">Quitarlos</button></span></div>';
+  else if (no) fila1 = '<div class="fila"><span class="f-t">' + esc(no) + '</span></div>';
+  else if (perm === 'denied') fila1 = '<div class="fila"><span class="f-t">Le dijiste que no a los avisos en este aparato. Para cambiarlo: ' + (esIOS() ? 'Ajustes › Notificaciones › Agenda' : 'los ajustes del navegador para esta página') + ', y luego vuelve aquí.</span></div>';
+  else fila1 = '<div class="fila"><span class="f-t">Este aparato todavía no recibe avisos.</span><span class="f-der"><button class="btn btn-chico btn-lima" type="button" data-avisos="activar">Recibir avisos aquí</button></span></div>';
+  var otros = '';
+  if (AP.error) otros = '<p class="th-nota">No he podido leer qué aparatos reciben avisos: ' + esc(AP.error) + '</p>';
+  else if (AP.lista) otros = '<p class="th-nota">' + (AP.lista.length ? 'Reciben avisos: ' + AP.lista.map(function(a){ return esc(a.nombre) + (mio && a.id === mio.id ? ' (este)' : '') + (a.desde ? ' desde el ' + esc(fmtCorta(deIso(a.desde))) : ''); }).join(' · ') + '.' : 'Ningún aparato recibe avisos todavía.') + '</p>';
+  if (AP.aviso) otros += '<p class="th-nota">' + esc(AP.aviso) + '</p>';
+  return '<section class="grupo" id="avisos-movil"><div class="grupo-cab"><h2>Avisos al móvil</h2></div><div class="filas">' + fila1 + '</div>' +
+    '<p class="th-nota">Te aviso cuando algo vence, te toca o se rompe, y por la mañana un parte corto. De 22 a 8, nada. Los manda tu Mac: si está apagado o dormido, no salen.</p>' + otros + '</section>';
+}
+function repintarAvisosMovil(){ var g = $('#avisos-movil'); if (g){ var t = document.createElement('div'); t.innerHTML = avisosMovilHTML(); g.replaceWith(t.firstChild); } }
+async function leerAparatos2(){
+  if (!TAB || AP.ocupado) return;
+  var gen = ++AP.gen;
+  var lista = null, error = null;
+  try { var i = await TAB.aparatos(); lista = leerAparatos(i.body); }
+  catch (e){ error = e.message || 'error'; }
+  if (gen !== AP.gen || AP.ocupado) return; /* una lectura vieja no pisa lo que se acaba de hacer */
+  AP.lista = lista || AP.lista; AP.error = error;
+  if (E.aparato && AP.lista && !AP.lista.some(function(a){ return a.id === E.aparato.id; })){
+    /* Lo quitó el Mac (el aparato ya no aceptaba avisos) o alguien desde el tablero. */
+    E.aparato = null; guardar();
+  }
+  repintarAvisosMovil();
+}
+async function apuntarAparato(cambiar){
+  AP.gen++;
+  var i = await TAB.aparatos(), texto = cambiar(i.body || '');
+  await TAB.cambiarAparatos(texto);
+  var j = await TAB.aparatos(); AP.lista = leerAparatos(j.body); AP.error = null;
+  return AP.lista;
+}
+async function avisos(que, btn){
+  if (AP.ocupado) return;
+  if (que === 'activar'){
+    var no = soporteAvisos(); if (no){ tostada('<b>No se puede aquí.</b> ' + esc(no), { gesto:'falta' }); return; }
+    AP.ocupado = true; ocupando(btn, true);
+    var sub;
+    /* Lo primero, sin esperar a nada: el iPhone solo pregunta si es justo al tocar el botón. */
+    try { sub = await REG.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey:u8(LLAVE_AVISOS) }); }
+    catch (e){
+      AP.ocupado = false; ocupando(btn, false);
+      var den = window.Notification && Notification.permission === 'denied';
+      tostada(den ? '<b>Sin permiso para avisar.</b> Si cambias de idea, actívalo en los ajustes del aparato.' : '<b>No se han podido activar.</b> ' + esc(e && e.message || ''), { gesto:'falta' });
+      repintarAvisosMovil(); return;
+    }
+    var j = sub.toJSON(), yo = { id:(E.aparato && E.aparato.id) || idNuevo(), nombre:nombreAparato(), desde:iso(HOY), sub:{ endpoint:j.endpoint, keys:j.keys }, prueba:new Date().toISOString() };
+    try {
+      var l = await apuntarAparato(function(b){ return conAparato(b, yo); });
+      if (!l.some(function(a){ return a.id === yo.id && a.sub.endpoint === yo.sub.endpoint; })) l = await apuntarAparato(function(b){ return conAparato(b, yo); });
+      if (!l.some(function(a){ return a.id === yo.id; })) throw new Error('No se quedó apuntado en el tablero.');
+      E.aparato = { id:yo.id, nombre:yo.nombre, desde:yo.desde, endpoint:yo.sub.endpoint }; guardar();
+      tostada('<b>Avisos activados.</b> En unos minutos te llega una prueba: la manda tu Mac.', { gesto:'hecho' });
+    } catch (e){
+      try { await sub.unsubscribe(); } catch (_) {} // callado: si no se puede dar de baja, el Mac la quita sola cuando el servicio diga que no vale
+      avisoError(e, 'No se han activado los avisos (si llegó a apuntarse, se quitará solo)');
+    } finally { AP.ocupado = false; ocupando(btn, false); repintarAvisosMovil(); }
+  } else if (que === 'probar' && E.aparato){
+    AP.ocupado = true; ocupando(btn, true);
+    try {
+      var l2 = await apuntarAparato(function(b){ var a = leerAparatos(b).filter(function(x){ return x.id === E.aparato.id; })[0]; if (!a) throw new Error('Este aparato ya no está apuntado. Quita los avisos y vuelve a activarlos.'); a.prueba = new Date().toISOString(); return conAparato(b, a); });
+      tostada('<b>Pedida.</b> Te llega en unos minutos (el Mac mira cada cinco). Si no llega, mira que el Mac esté encendido.', { gesto:'contenta' });
+      AP.lista = l2;
+    } catch (e){ avisoError(e, 'No se ha pedido la prueba'); }
+    finally { AP.ocupado = false; ocupando(btn, false); repintarAvisosMovil(); }
+  } else if (que === 'quitar' && E.aparato){
+    AP.ocupado = true; ocupando(btn, true);
+    var id = E.aparato.id;
+    try {
+      await apuntarAparato(function(b){ return sinAparato(b, id); });
+      try { var s0 = REG && await REG.pushManager.getSubscription(); if (s0) await s0.unsubscribe(); } catch (_) {} // callado: ya no está apuntado en el tablero, así que el Mac no le manda nada
+      E.aparato = null; guardar();
+      tostada('<b>Avisos quitados</b> en este aparato.', { gesto:'contenta' });
+    } catch (e){ avisoError(e, 'No se han quitado'); }
+    finally { AP.ocupado = false; ocupando(btn, false); repintarAvisosMovil(); }
+  }
+}
+/* Si el navegador cambió la dirección de los avisos (pasa a veces), se apunta la nueva. */
+async function revisarSuscripcion(){
+  if (!REG || !E.aparato || !TAB || !REG.pushManager) return;
+  try {
+    var s1 = await REG.pushManager.getSubscription();
+    if (s1 && s1.endpoint === E.aparato.endpoint) return;
+    if (!s1){ if (window.Notification && Notification.permission === 'granted') s1 = await REG.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey:u8(LLAVE_AVISOS) }); else return; }
+    var j = s1.toJSON(), yo = { id:E.aparato.id, nombre:E.aparato.nombre, desde:E.aparato.desde, sub:{ endpoint:j.endpoint, keys:j.keys } };
+    await apuntarAparato(function(b){ return conAparato(b, yo); });
+    E.aparato.endpoint = j.endpoint; guardar(); AP.aviso = null;
+  } catch (e){
+    /* Se intenta otra vez la próxima vez que se abra, y mientras tanto se dice en Avisos. */
+    AP.aviso = 'El navegador cambió la dirección de los avisos de este aparato y no he podido apuntar la nueva (' + (e.message || 'error') + '). Puede que no te lleguen hasta que vuelva a intentarlo.';
+    repintarAvisosMovil();
+  }
 }
 
 /* ---------- foco: marcador mecánico ---------- */
@@ -1335,6 +1454,7 @@ document.addEventListener('click', function(e){
   if ((el = e.target.closest('[data-foco-cajon]'))){ menuFoco(el, el.dataset.focoCajon); return; }
   if (e.target.closest('[data-recargar]') || e.target.closest('#foto')){ cargar(); return; }
   if (e.target.closest('[data-desconectar]')){ desconectar(); return; }
+  if ((el = e.target.closest('[data-avisos]'))){ avisos(el.dataset.avisos, el); return; }
   if ((el = e.target.closest('[data-releer]'))){ cargarDetalle(+el.dataset.releer, true); pintarDetalle(+el.dataset.releer); return; }
   if ((el = e.target.closest('[data-coms-todos]'))){ COMS_TODOS[+el.dataset.comsTodos] = 1; pintarDetalle(+el.dataset.comsTodos); return; }
   if (e.target.closest('#llave-conectar')){ conectar(); return; }
@@ -1437,7 +1557,8 @@ async function cargar(){
     HOY = hoyDia();
     var desde = sumar(HOY, -6);
     var r = await Promise.all([TAB.abiertas(), TAB.cerradasDesde(desde)]);
-    var abiertas = r[0].map(recortar), cerradas = r[1].map(recortar);
+    /* La tarea de los aparatos está cerrada a propósito: no es una tarea hecha. */
+    var abiertas = r[0].map(recortar), cerradas = r[1].filter(function(i){ return i.number !== TAREA_APARATOS; }).map(recortar);
     var porN = new Set(abiertas.map(function(i){ return i.number; })), cerrN = new Set(cerradas.map(function(i){ return i.number; }));
     /* Las tareas del foco que no están abiertas: se mira cómo están, una a una. */
     var focoEst = [];
@@ -1472,7 +1593,7 @@ function pintarError(e){
   burbuja('No he podido leer el tablero. ' + esc(e && e.message || '') + ' <button class="btn btn-chico" type="button" data-recargar>Probar otra vez</button>');
   gesto(narrador, 'falta');
 }
-var NARRADO = false;
+var NARRADO = false, PENDIENTE = null;
 function pintarTodo(){
   calcular();
   if (!PINTADO){
@@ -1483,6 +1604,12 @@ function pintarTodo(){
     var r0 = leerHash();
     if (r0.sec || r0.tarea != null){ saltarVT = true; aplicarRuta(r0); }
   } else refrescar();
+  /* Una tarea pedida (por un aviso) que no estaba en lo leído antes: ahora que se leyó, se abre. */
+  var pend = PENDIENTE || (location.hash || '').slice(1); PENDIENTE = null;
+  var mt = String(pend).match(/^tarea-(\d+)$/);
+  if (mt && ruta.tarea !== +mt[1] && T(+mt[1])){
+    if (pend === (location.hash || '').slice(1)){ saltarVT = true; aplicarRuta({ sec:ruta.sec, tarea:+mt[1] }); } else ir(pend);
+  }
   if (!NARRADO || DESDE_CACHE === false && NARRADO === 'cache'){ NARRADO = DESDE_CACHE ? 'cache' : true; if (!narrando) narrar(); }
 }
 
@@ -1530,8 +1657,19 @@ async function conectar(){
   } finally { CONECTANDO = false; ocupando(b, false); }
 }
 function desconectar(){
+  /* La llave se borra en el acto. Los avisos de este aparato se quitan detrás, sin hacer esperar:
+     del navegador (así el servicio la da por muerta y el Mac la borra aunque falle lo otro) y de
+     la tarea de los aparatos. Si falla algo, se dice. */
+  var tab = TAB, id = E.aparato && E.aparato.id;
+  (async function(){
+    var malTablero = false, malNavegador = false;
+    if (id && tab){ try { var ia = await tab.aparatos(); await tab.cambiarAparatos(sinAparato(ia.body, id)); } catch (_){ malTablero = true; } }
+    if (REG && REG.pushManager){ try { var sb = await REG.pushManager.getSubscription(); if (sb) await sb.unsubscribe(); } catch (_){ malNavegador = true; } }
+    if (malTablero && malNavegador) tostada('<b>No he podido quitar los avisos de este aparato.</b> Puede que te sigan llegando: quítalos en los ajustes del aparato.', { gesto:'falta' });
+    else if (malTablero && id) tostada('<b>No he podido quitar este aparato de la lista de avisos,</b> pero se dio de baja en el navegador: el Mac lo quitará solo.', { gesto:'falta' });
+  })();
   try { localStorage.removeItem(CLAVE_LLAVE); localStorage.removeItem(CLAVE_CACHE); } catch (_) {}
-  E.conectada = null; guardar(); GEN++;
+  E.conectada = null; E.aparato = null; guardar(); GEN++;
   TAB = null; ISSUES = new Map(); CERRADAS = new Map(); HECHAS_AQUI = new Map(); DET = new Map(); LEIDO = null;
   try { history.replaceState(null, '', '#inicio'); } catch (_) {}
   aplicarRuta({ sec:null, tarea:null });
@@ -1565,6 +1703,19 @@ setInterval(function(){ if (document.visibilityState === 'visible' && TAB && LEI
   cargar();
 })();
 
-if ('serviceWorker' in navigator && location.protocol === 'https:'){
-  window.addEventListener('load', function(){ navigator.serviceWorker.register('sw.js').catch(function(){}); });
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')){
+  window.addEventListener('load', function(){
+    navigator.serviceWorker.register('sw.js').then(function(){ return navigator.serviceWorker.ready; })
+      .then(function(r){ REG = r; repintarAvisosMovil(); revisarSuscripcion(); })
+      .catch(function(e){ AP.sinSw = 'Este navegador no ha dejado preparar el panel para avisos (' + (e && e.message || 'error') + ').'; repintarAvisosMovil(); });
+  });
+  /* Al tocar un aviso con el panel ya abierto: ir a donde dice (solo partes del panel). Si es una
+     tarea que aún no está en lo leído (una nueva), se lee el tablero y se abre después. */
+  navigator.serviceWorker.addEventListener('message', function(e){
+    var r = e.data && e.data.ir;
+    if (typeof r !== 'string' || !/^[a-z0-9-]{1,40}$/.test(r)) return;
+    var m = r.match(/^tarea-(\d+)$/);
+    if (m && !TTN.has(+m[1])){ PENDIENTE = r; cargar(); return; }
+    ir(r);
+  });
 }
