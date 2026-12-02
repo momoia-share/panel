@@ -5,7 +5,7 @@
    - Los avisos los manda el Mac de Jota (scripts/vigia.mjs), cifrados para este aparato. Aquí solo
      se enseñan, y al tocarlos se abre el panel donde toca: siempre dentro del propio panel. */
 const CAJA = 'panel-jota-v3';
-const APP = ['./', 'index.html', 'estilo.css', 'app.js', 'modelo.js', 'tablero.js', 'agentes.js', 'manifest.webmanifest',
+const APP = ['./', 'index.html', 'estilo.css', 'app.js', 'modelo.js', 'tablero.js', 'agentes.js', 'docs.js', 'manifest.webmanifest',
   'iconos/momo.svg', 'iconos/momo-180.png', 'iconos/momo-192.png', 'iconos/momo-512.png',
   'fuentes/inter-latin-wght.woff2', 'fuentes/bricolage-grotesque-latin-opsz.woff2', 'fuentes/jetbrains-mono-latin-wght.woff2'];
 

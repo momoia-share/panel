@@ -3,7 +3,7 @@
      no deja hablar con nadie más).
    - Una lista que no se pudo traer entera es un error, nunca una lista a medias (regla 3: como
      `scripts/gh-paginas.sh` del centro). */
-import { REPO, DUENO, NOMBRE_REPO, TAREA_APARATOS, TAREA_VISTOS, TAREA_SESIONES, etiquetasApunte, etiquetasAgente, consultaSemanas } from './modelo.js';
+import { REPO, DUENO, NOMBRE_REPO, TAREA_APARATOS, TAREA_VISTOS, TAREA_SESIONES, TAREA_SALUD, etiquetasApunte, etiquetasAgente, consultaSemanas } from './modelo.js';
 
 const API = 'https://api.github.com';
 
@@ -80,7 +80,9 @@ export function crearTablero(llave){
         todo.push({ number:n.number, title:n.title, body:n.body, state:n.state.toLowerCase(), state_reason:n.stateReason ? String(n.stateReason).toLowerCase() : null, created_at:n.createdAt, updated_at:n.updatedAt, closed_at:n.closedAt, labels:n.labels.nodes,
           ultimo:n.comments && n.comments.nodes ? (n.comments.nodes[0] || null) : undefined,
           /* Cuándo se le puso «espera: jota» por última vez: un comentario de Jota anterior no la contesta. */
-          esperaDesde:n.timelineItems && n.timelineItems.nodes ? (n.timelineItems.nodes.filter(x => x && x.label && x.label.name === 'espera: jota').map(x => x.createdAt).pop() || null) : undefined });
+          esperaDesde:n.timelineItems && n.timelineItems.nodes ? (n.timelineItems.nodes.filter(x => x && x.label && x.label.name === 'espera: jota').map(x => x.createdAt).pop() || null) : undefined,
+          /* Y cuándo pasó a «para decidir»: un comentario de Jota de antes (aunque sea del mismo día que la ficha) no la contesta. */
+          decidirDesde:n.timelineItems && n.timelineItems.nodes ? (n.timelineItems.nodes.filter(x => x && x.label && x.label.name === '🗳️ para decidir').map(x => x.createdAt).pop() || null) : undefined });
       });
       if (alLeer) alLeer(todo.length);
       if (!is.pageInfo.hasNextPage) return todo;
@@ -146,6 +148,8 @@ export function crearTablero(llave){
     },
     /* Cómo están las sesiones de IA (lo escribe el Mac; el panel solo lo lee). */
     sesiones:() => pedir(base + '/issues/' + TAREA_SESIONES),
+    /* La salud de cada producto (la escribe el Mac; el panel solo la lee). */
+    salud:() => pedir(base + '/issues/' + TAREA_SALUD),
     vistos:() => pedir(base + '/issues/' + TAREA_VISTOS),
     cambiarVistos:texto => pedir(base + '/issues/' + TAREA_VISTOS, { method:'PATCH', body:{ body:String(texto) } }),
     /* El último comentario de cada tarea con `🗳️ para decidir`, en una sola consulta. */

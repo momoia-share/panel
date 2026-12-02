@@ -4,9 +4,10 @@
    se escribe en el tablero de verdad (tablero.js). */
 import { PRODUCTOS, URL_TABLERO, MESES, MESES_L, ETQ, tareaDeIssue, parseFecha as leerFecha, fmtCorta as escribirFecha,
   tituloConFecha, etiquetasConUrgencia, etiquetasConFecha, leerFoco, leerCajon, fichaDe, letrasDe, origen, contestada,
-  conMarca, md, esc, enLinea, semanasAtras, serieSemanas, TAREA_SEO, leerInformeSEO, partirTitulo, fechaFicha, resumenUltimo, tituloDeApunte, TITULO_HOJA, leerHoja, estadoHoja, comentarioRecado, RUTINA_HAZLA, TAREA_SESIONES, leerEstadoSesiones, enlaceSesion, etiquetasConHazla, etiquetasSinHazla, textoHazla, textoAgente, agenteDe, leerVistos, conVistos, avisosCampana, TAREA_APARATOS, TAREA_VISTOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato } from './modelo.js';
+  conMarca, md, esc, enLinea, finHazla, semanasAtras, serieSemanas, TAREA_SEO, leerInformeSEO, leerSalud, TAREA_SALUD, ingresosDe, partirTitulo, fechaFicha, resumenUltimo, tituloDeApunte, TITULO_HOJA, leerHoja, estadoHoja, comentarioRecado, RUTINA_HAZLA, TAREA_SESIONES, leerEstadoSesiones, enlaceSesion, etiquetasConHazla, etiquetasSinHazla, textoHazla, textoAgente, agenteDe, leerVistos, conVistos, avisosCampana, TAREA_APARATOS, TAREA_VISTOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato } from './modelo.js';
 import { crearTablero, llaveValida } from './tablero.js';
 import { AGENTES, PUEDE } from './agentes.js';
+import { crearDocs, llaveDocsValida, tipoDoc, ORG } from './docs.js';
 
 /* Dentro de otra página no se abre: nadie puede enmarcar el panel y hacer que Jota pulse sin ver. */
 if (window.top !== window.self){ document.body.textContent = 'El panel no se abre dentro de otra página.'; throw new Error('enmarcado'); }
@@ -55,7 +56,7 @@ var LEIDO = null, DESDE_CACHE = false, TAB = null;
 var HECHAS_DATOS = new Map();
 
 var CLAVE = 'panel-jota-v1', CLAVE_LLAVE = 'panel-jota-llave', CLAVE_CACHE = 'panel-jota-cache';
-var E = { tema:null, lunes:{}, conectada:null, aparato:null };
+var E = { tema:null, lunes:{}, conectada:null, aparato:null, llaveFin:null, docsDesde:null, docsFin:null };
 try {
   var guardado = JSON.parse(localStorage.getItem(CLAVE) || 'null');
   if (guardado && typeof guardado === 'object'){ for (var k in E){ if (guardado[k] != null) E[k] = guardado[k]; } }
@@ -69,7 +70,11 @@ function tareaViva(i, hecha){
   if (b.decidir && !hecha){
     var ud = i.ultimo !== undefined ? i.ultimo : ULTIMO[b.n];
     if (E.lunes[b.n] && E.lunes[b.n] > iso(HOY)) dec = { tipo:'lunes', cuando:E.lunes[b.n] };
-    else if (contestada(ud, fechaFicha(i.body, HOY))) dec = { tipo:'decidida', texto:resumenComentario(ud.body || ud.texto) };
+    else {
+      /* Desde cuándo vale una respuesta: lo más tarde entre el día de la ficha y la hora en que pasó a «para decidir» (#725). */
+      var ff = fechaFicha(i.body, HOY), pd = i.decidirDesde ? new Date(i.decidirDesde) : null, desde = ff && pd ? (pd > ff ? pd : ff) : (pd || ff);
+      if (contestada(ud, desde)) dec = { tipo:'decidida', texto:resumenComentario(ud.body || ud.texto) };
+    }
   } else if (b.espera === 'jota' && !hecha && contestada(i.ultimo, i.esperaDesde ? new Date(i.esperaDesde) : null)){
     /* Jota ya escribió lo suyo: espera a que una sesión lo lea. Vuelve a «te toca» cuando escriba
        Claude (entonces el último comentario ya no es suyo). Sale de leer el tablero: igual en todos
@@ -78,7 +83,7 @@ function tareaViva(i, hecha){
   }
   b.actualizada = diaLocal(i.updated_at) || b.actualizada;
   b.hoja = String(i.title || '').indexOf(TITULO_HOJA) === 0;
-  return Object.assign(b, { f:parseFecha(b.fecha), hecha:!!hecha, dec:dec });
+  return Object.assign(b, { f:leerFecha(b.fecha, HOY, i.created_at), hecha:!!hecha, dec:dec });
 }
 function resumenComentario(body){ var s = String(body || '').replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, ' ').trim(); return s.length > 90 ? s.slice(0, 88) + '…' : s; }
 function calcular(){
@@ -95,9 +100,9 @@ function T(n){ return TTN.get(+n) || null; }
 function dias(t){ return t.f ? Math.round((t.f.d - HOY) / DIA) : null; }
 function esTarde(t){ return !!(t.f && !t.f.sinDia && dias(t) < 0); }
 /* Le toca a Jota: espera a él o es una decisión, y no la ha contestado ya ni se la ha pedido a Claude. */
-function esMia(t){ return (t.espera === 'jota' || t.decidir) && !(t.dec && t.dec.tipo !== 'lunes') && !(t.hazla && RUTINA_HAZLA); }
+function esMia(t){ return (t.espera === 'jota' || t.decidir) && !(t.dec && t.dec.tipo !== 'lunes') && !((t.hazla || t.enMarcha) && RUTINA_HAZLA); }
 /* Los encargos a agentes no son tareas de Jota: salen solo en Agentes. La hoja, solo en la hoja. */
-function abiertas(){ return TT.filter(function(t){ return !t.hecha && t.tipo !== 'foco' && !t.agente && !t.hoja; }); }
+function abiertas(){ return TT.filter(function(t){ return !t.hecha && t.tipo !== 'foco' && !(t.agente && t.espera !== 'jota') && !t.hoja; }); }
 function estadoFecha(t){
   if (!t.f) return null;
   if (t.f.sinDia) return { txt:'En ' + MESES_L[t.f.mes] + ', sin día', tarde:false };
@@ -301,7 +306,9 @@ function chipsDe(t){
   var f = estadoFecha(t); if (f) c.push('<span class="chip ' + (f.tarde ? 'tarde' : '') + '">' + esc(f.txt) + '</span>');
   if (t.espera && t.espera !== 'jota') c.push('<span class="chip">Espera a ' + esc(NOMBRES[t.espera] || t.espera) + '</span>');
   if (t.sinTi) c.push('<span class="chip ia">La IA sola</span>');
-  if (t.hazla) c.push('<span class="chip ia">' + (RUTINA_HAZLA ? 'Claude la hará' : 'Pedida a Claude') + '</span>');
+  if (t.enMarcha) c.push('<span class="chip ia">Claude está en ello</span>');
+  else if (t.hazla) c.push('<span class="chip ia">' + (RUTINA_HAZLA ? 'Claude la hará' : 'Pedida a Claude') + '</span>');
+  if (t.agente && t.espera === 'jota') c.push('<span class="chip tuya">Un agente te pregunta</span>');
   if (t.tipo === 'comprobar') c.push('<span class="chip">Comprobar</span>');
   if (t.talla) c.push('<span class="chip">Talla ' + esc(t.talla) + '</span>');
   if (t.compartido) c.push('<span class="chip">Compartida</span>');
@@ -347,13 +354,16 @@ var SECC = {
   fechas:{ nombre:'Fechas', c:'var(--hueco)', s:'var(--texto)', ico:'cal' },
   ideas:{ nombre:'Ideas', c:'var(--papel)', s:'var(--texto)', ico:'bombilla' },
   agentes:{ nombre:'Agentes', c:'var(--tinta)', s:'var(--fondo)', ico:'sube' },
+  docs:{ nombre:'Documentos', c:'var(--papel)', s:'var(--texto)', ico:'libro' },
+  dinero:{ nombre:'El dinero', c:'var(--papel)', s:'var(--texto)', ico:'carpeta' },
+  salud:{ nombre:'Salud', c:'var(--papel)', s:'var(--texto)', ico:'campana' },
   seo:{ nombre:'Google', c:'var(--hueco)', s:'var(--texto)', ico:'buscar' },
   avance:{ nombre:'¿Avanzamos?', c:'var(--papel)', s:'var(--texto)', ico:'sube' },
   hoja:{ nombre:'La hoja', c:'var(--lima)', s:'var(--sobre-lima)', ico:'check' },
   sesiones:{ nombre:'Sesiones de IA', c:'var(--hueco)', s:'var(--texto)', ico:'libro' },
   avisos:{ nombre:'Avisos', c:'var(--hueco)', s:'var(--texto)', ico:'campana' }
 };
-var ORDEN_PILA = ['hoy','hoja','foco','avance','decisiones','sesiones','agentes','fechas','producto-momocheck','producto-momotpv','producto-momofactu','producto-momodoc','producto-negocio','producto-personal','seo','ideas','avisos'];
+var ORDEN_PILA = ['hoy','hoja','foco','avance','decisiones','sesiones','agentes','fechas','producto-momocheck','producto-momotpv','producto-momofactu','producto-momodoc','producto-negocio','producto-personal','salud','dinero','seo','docs','ideas','avisos'];
 function infoSec(id){
   if (id.indexOf('producto-') === 0){ var p = PROD[id.slice(9)]; return { nombre:p.nombre, c:colorP(p.id), s:'var(--s-' + p.id + ')', p:p }; }
   return SECC[id];
@@ -548,6 +558,24 @@ function datosTarjeta(id){
   if (id === 'decisiones'){ var dp = decisionesPendientes(); r.num = dp.length; r.mas = dp[0] ? 'Arriba del mazo: ' + esc(dp[0].t) : 'Mazo vacío.'; r.pi = 'Una a una'; r.pd = 'Teclas 1 · 2'; }
   if (id === 'fechas'){ var fut = porFecha(ab.filter(function(t){ return t.f && !t.f.sinDia && dias(t) >= 0; })); r.num = ab.filter(function(t){ return t.f; }).length; r.mas = fut[0] ? 'Lo próximo, ' + fmtCorta(fut[0].f.d) + ': ' + esc(fut[0].t) : ''; r.pi = 'Calendario'; r.pd = fut.filter(function(t){ return dias(t) < 7; }).length + ' esta semana'; }
   if (id === 'ideas'){ var ni = 0, nc = 0; D.productos.forEach(function(p){ ni += ideasDe(p.id).length + cajonDe(p.id).length; if (D.cajones[p.id]) nc += D.cajones[p.id].length; }); r.num = ni; r.mas = 'El cajón de cada producto. Lo que no empuja el foco espera aquí.'; r.pi = nc + (nc === 1 ? ' cajón' : ' cajones'); r.pd = 'Pasar al foco'; }
+  if (id === 'docs'){
+    r.num = DOCS.lista ? DOCS.lista.length : null;
+    r.mas = DOCS.cli ? (DOCS.lista ? 'Reglas, informes y documentos de los cinco repositorios' : (DOCS.error ? 'No he podido leer la lista' : DOCS.leyendo ? 'Leyendo la lista…' : 'Ábrela para leer la lista')) : 'Hace falta una segunda llave (solo lectura)';
+    r.pi = 'Con buscador'; r.pd = '';
+  }
+  if (id === 'dinero'){
+    var ig = SAL.estado ? ingresosDe(SAL.estado.lineas) : null;
+    r.num = ig ? ig.total : null; r.unidad = ig ? '€' : '';
+    r.mas = ig ? ig.clientes.length + ' clientes pagan · lo que cuesta, sin apuntar (#165)' : (SAL.error ? 'No sé lo que entra' : 'Leyendo…');
+    r.pi = 'Entra al mes'; r.pd = 'Cuesta: —';
+  }
+  if (id === 'salud'){
+    var se2 = SAL.estado, rj = se2 ? se2.lineas.filter(function(x){ return x.estado === 'rojo'; }).length + se2.fallos.length : null;
+    r.num = rj; r.falta = rj > 0;
+    var viejaS = se2 && minutosDesde(se2.leido) > 180;
+    r.mas = se2 ? (viejaS ? '⚠️ Es de ' + esc(haceTxt(se2.leido)) + ' · ' : '') + PRODUCTOS.filter(function(p){ return p.id !== 'personal'; }).map(function(p){ var s = semaforo(lineasDe(se2, p.id)); return (s === 'rojo' ? '🔴' : s === 'ambar' ? '🟡' : s === 'ok' ? '🟢' : '—') + ' ' + esc(p.nombre); }).join(' · ') : (SAL.error ? 'No sé cómo están: ' + esc(SAL.error) : 'Leyendo lo que dejó el Mac…');
+    r.pi = 'En rojo'; r.pd = se2 ? 'Mac: ' + haceTxt(se2.leido) : '';
+  }
   if (id === 'seo'){
     var sl = SEOP.informes, su = sl && sl.length ? sl[sl.length - 1] : null, sw = su && su.periodos['7'] ? su.periodos['7'].webs.filter(function(w){ return w.total; }) : [];
     r.num = su ? sw.reduce(function(a, w){ return a + (w.total.impr || 0); }, 0) : null;
@@ -793,6 +821,12 @@ function construirSeccion(id){
         (todo > 6 ? '<button class="btn btn-chico" type="button" data-cajon="' + p.id + '" style="justify-self:start">' + (abierto ? 'Recoger' : 'Ver las ' + todo) + '</button>' : '') + '</div></section>';
     }).join('') + '</div>';
     r.cuentas = cuenta(tot, 'ideas guardadas', 'i1');
+  } else if (id === 'docs'){
+    seccionDocs(r);
+  } else if (id === 'dinero'){
+    seccionDinero(r);
+  } else if (id === 'salud'){
+    seccionSalud(r);
   } else if (id === 'seo'){
     seccionSEO(r);
   } else if (id === 'avance'){
@@ -999,11 +1033,11 @@ function seccionSesiones(r){
 var AVN = { filas:null, error:null, cuando:0, leyendo:false };
 var SEMANAS_AV = 10;
 async function leerAvance(forzar){
-  if (!TAB || AVN.leyendo || (!forzar && AVN.filas && Date.now() - AVN.cuando < 600000)) return;
+  if (!TAB || AVN.leyendo || (!forzar && (AVN.filas || AVN.error) && Date.now() - AVN.cuando < (AVN.error ? 60000 : 600000))) return;
   AVN.leyendo = true;
   var sem = semanasAtras(HOY, SEMANAS_AV);
   try { var d = await TAB.semanas(sem); AVN.filas = serieSemanas(sem, d, ISSUES.size); AVN.error = null; AVN.cuando = Date.now(); }
-  catch (e){ AVN.error = e.message || 'error'; }
+  catch (e){ AVN.error = e.message || 'error'; AVN.cuando = Date.now(); }
   AVN.leyendo = false;
   if (ruta.sec === 'avance') refrescarSeccion();
   pintarPila();
@@ -1073,18 +1107,192 @@ function seccionAvance(r){
 }
 
 
+
+/* ================= la salud de cada producto (Jota, 2-dic) =================
+   La escribe el Mac en la tarea cerrada #734 (el Comprobador, el Cuidador y los errores de MomoCheck);
+   el panel solo la lee. Un semáforo por producto; lo que no se pudo mirar, en rojo. */
+var SAL = { estado:null, error:null, cuando:0, leyendo:false };
+async function leerSaludPanel(forzar){
+  /* Freno también si falló (si no, pintar → leer → fallar → pintar sería un bucle sin fin). */
+  if (!TAB || SAL.leyendo || (!forzar && (SAL.estado || SAL.error) && Date.now() - SAL.cuando < (SAL.error ? 60000 : 300000))) return;
+  SAL.leyendo = true;
+  try { var i = await TAB.salud(); var e = leerSalud(i.body); if (!e) throw new Error('El Mac todavía no ha escrito cómo están los productos.'); SAL.estado = e; SAL.error = null; }
+  catch (e){ SAL.error = e.message || 'error'; }
+  SAL.cuando = Date.now();
+  SAL.leyendo = false;
+  if (ruta.sec === 'salud' || ruta.sec === 'dinero') refrescarSeccion();
+  pintarPila();
+}
+var ORDEN_EST = { rojo:0, ambar:1, info:2, ok:3 };
+/* Sin nada mirado, no hay semáforo («—»), nunca un verde. */
+function semaforo(l){ return !l.length ? 'nada' : l.some(function(x){ return x.estado === 'rojo'; }) ? 'rojo' : l.some(function(x){ return x.estado === 'ambar'; }) ? 'ambar' : 'ok'; }
+/* Las líneas de un producto, con los errores de pantalla de MomoCheck como «para mirar». */
+function lineasDe(e, pid){
+  var l = e.lineas.filter(function(x){ return x.producto === pid; });
+  if (pid === 'momocheck' && e.momocheck && e.momocheck.errores.some(function(x){ return x.n > 0; })) l = l.concat([{ estado:'ambar', texto:'Errores en las pantallas esta semana', producto:'momocheck' }]);
+  return l;
+}
+var SEM_TXT = { rojo:'🔴 Algo no va bien', ambar:'🟡 Hay que mirar algo', ok:'🟢 Todo bien' };
+function seccionSalud(r){
+  r.titulo = 'Salud';
+  r.sub = 'Si las webs funcionan, si las tareas automáticas corren, si hay errores y qué clientes dejan de usar la app.';
+  var e = SAL.estado;
+  if (!e){ r.cuerpo = SAL.error ? '<div class="vacio">' + momo('var(--lima)', 44, { vivo:false, estado:'falta' }) + '<span>No sé cómo están: ' + esc(SAL.error) + '</span></div>' : '<p class="th-nota cargando">Leyendo lo que dejó el Mac…</p>'; r.despues = function(){ leerSaludPanel(); }; return r; }
+  var viejo = minutosDesde(e.leido) > 180;
+  var porP = {}; e.lineas.forEach(function(x){ (porP[x.producto] = porP[x.producto] || []).push(x); });
+  var rojos = e.lineas.filter(function(x){ return x.estado === 'rojo'; }).length + e.fallos.length;
+  r.cuentas = cuenta(rojos, 'en rojo', 'sa1') + cuenta(e.lineas.filter(function(x){ return x.estado === 'ambar'; }).length, 'para mirar', 'sa2');
+  var mc = e.momocheck, errHTML = '';
+  if (mc){
+    errHTML = '<div class="salud-err"><b>Errores en las pantallas de MomoCheck (7 días):</b> ' + (mc.errores.length ? '' : 'ninguno.') + '</div>' +
+      (mc.errores.length ? '<div class="filas">' + mc.errores.map(function(x){ return '<div class="fila"><span class="f-t"><b>' + esc(x.empresa) + '</b>' + (x.n ? ' · ' + x.n + (x.n === 1 ? ' vez' : ' veces') : '') + (x.ultimo ? ', la última ' + esc(haceTxt(x.ultimo)) : '') + '</span></div>'; }).join('') + '</div>' +
+        '<p class="th-nota">Para verlos enteros y vaciarlos: en MomoCheck, entra como superadmin y abre la pestaña «Salud».</p>' : '');
+  }
+  var cuerpo = PRODUCTOS.filter(function(p){ return p.id !== 'personal'; }).map(function(p){
+    var l = lineasDe(e, p.id).sort(function(a, b){ return ORDEN_EST[a.estado] - ORDEN_EST[b.estado]; });
+    var s = semaforo(l), malos = l.filter(function(x){ return x.estado === 'rojo' || x.estado === 'ambar'; }), resto = l.filter(function(x){ return x.estado === 'ok' || x.estado === 'info'; });
+    var fila = function(x){ return '<div class="fila salud-' + x.estado + '"><span class="salud-punto" aria-hidden="true"></span><span class="f-t">' + esc(x.texto) + '</span></div>'; };
+    return '<section class="grupo salud-prod" style="--c:' + colorP(p.id) + '"><div class="grupo-cab"><span class="punto-color" style="--c:' + colorP(p.id) + '"></span><h2>' + esc(p.nombre) + '</h2><span class="chip salud-chip-' + s + '">' + (SEM_TXT[s] || '— Sin nada mirado') + '</span></div>' +
+      (malos.length ? '<div class="filas">' + malos.map(fila).join('') + '</div>' : '') +
+      (p.id === 'momocheck' ? errHTML : '') +
+      (resto.length ? '<details class="plegado"><summary><b>Lo que va bien y los datos</b><span class="cnt mono">' + resto.length + '</span></summary><div class="filas">' + resto.map(fila).join('') + '</div></details>' : '') + '</section>';
+  }).join('');
+  r.cuerpo = (viejo ? '<p class="hoja-aviso"><b>Esto es de ' + esc(haceTxt(e.leido)) + '.</b> El Mac lo mira cada dos horas, de 7 a 22; si está apagado, no lo actualiza.</p>' : '') +
+    (e.fallos.length ? '<div class="filas">' + e.fallos.map(function(f){ return '<div class="fila salud-rojo"><span class="salud-punto"></span><span class="f-t"><b>No se pudo mirar:</b> ' + esc(f) + '</span></div>'; }).join('') + '</div>' : '') + cuerpo +
+    (e.quitadas || e.recortadas ? '<p class="th-nota">Faltan ' + (e.quitadas + e.recortadas) + ' líneas en verde que no cabían; lo rojo y lo amarillo está entero.</p>' : '') +
+    '<p class="th-nota">Lo miran el Comprobador y el Cuidador del centro, desde tu Mac' + (e.centro ? ' (su versión ' + esc(e.centro) + ')' : '') + '. Solo empresas y cifras: los clientes sin nombre de empresa salen tapados. Leído ' + esc(haceTxt(e.leido)) + '.</p>';
+  r.despues = function(){ leerSaludPanel(SAL.cuando && Date.now() - SAL.cuando > 60000); };
+  return r;
+}
+
+
+
+/* ================= documentos, informes y reglas (Jota, 2-dic) =================
+   Con una segunda llave (solo leer los repositorios de momoia-share), que vive solo en este aparato.
+   El catálogo es el índice del centro y sus propios .md; cada documento se lee al abrirlo. */
+var CLAVE_LLAVE_DOCS = 'panel-jota-llave-docs';
+var DOCS = { cli:null, lista:null, error:null, leyendo:false, q:'', tipo:'todo', abierto:null, texto:null, errorDoc:null, gen:0, genDoc:0, cuando:0, aviso:null };
+try { var ld = localStorage.getItem(CLAVE_LLAVE_DOCS); if (ld && llaveDocsValida(ld)) DOCS.cli = crearDocs(ld); } catch (_) {} // callado: sin localStorage no hay llave guardada y se pide
+var URL_LLAVE_DOCS = 'https://github.com/settings/personal-access-tokens/new?name=' + encodeURIComponent('Panel de Jota · documentos') +
+  '&description=' + encodeURIComponent('El panel de Jota: leer los documentos de MomoIA (solo lectura).') + '&target_name=momoia-share&expires_in=366&contents=read';
+async function leerDocs(forzar){
+  /* Con freno también al fallar: si no, pintar → leer → fallar → pintar sería un bucle (Fable, 2-dic). */
+  if (!DOCS.cli || DOCS.leyendo || (!forzar && (DOCS.lista || (DOCS.error && Date.now() - DOCS.cuando < 60000)))) return;
+  DOCS.leyendo = true;
+  var gen = DOCS.gen;
+  try {
+    var r = await Promise.all([DOCS.cli.indice(), DOCS.cli.delCentro()]);
+    if (gen !== DOCS.gen) return;
+    DOCS.lista = r[1].concat(r[0]); DOCS.error = null;
+    /* Cotejo con lo que dice el propio índice: lo que no se pudo leer se dice. */
+    var idx = r[0];
+    DOCS.aviso = (idx.total && idx.total !== idx.length ? 'El índice dice que hay ' + idx.total + ' documentos de los productos y he podido leer ' + idx.length + '. ' : '') + (idx.generado ? 'Índice del ' + fmtCorta(deIso(idx.generado)) + '.' : '');
+  } catch (e){ if (gen !== DOCS.gen) return; DOCS.error = e.message || 'error'; if (e.tipo === 'llave'){ DOCS.lista = null; } }
+  finally { if (gen === DOCS.gen){ DOCS.leyendo = false; DOCS.cuando = Date.now(); } }
+  if (ruta.sec === 'docs') refrescarSeccion();
+  pintarPila();
+}
+async function conectarDocs(btn){
+  var i = $('#docs-llave'), v = String((i && i.value) || '').trim();
+  if (!llaveDocsValida(v)){ tostada('<b>Eso no parece una llave.</b> Tiene que empezar por github_pat_.', { gesto:'falta' }); return; }
+  ocupando(btn, true);
+  var c = crearDocs(v);
+  try {
+    var ok = await c.comprobar();
+    try { localStorage.setItem(CLAVE_LLAVE_DOCS, v); E.docsDesde = E.docsFin === v.slice(-6) && E.docsDesde ? E.docsDesde : iso(HOY); E.docsFin = v.slice(-6); guardar(); } catch (_) { tostada('<b>Este aparato no deja guardarla:</b> habrá que pegarla cada vez.', { gesto:'falta' }); } // callado: lo dice la tostada
+    DOCS.gen++; DOCS.cli = c; DOCS.lista = null; DOCS.error = null; i.value = '';
+    tostada('<b>Conectado.</b> Ya puedes leer los documentos aquí.' + (ok.faltan.length ? ' Ojo: no abre ' + esc(ok.faltan.join(', ')) + '; sus documentos no se podrán leer.' : ''), { gesto:ok.faltan.length ? 'falta' : 'hecho' });
+    ocupando(btn, false); refrescarSeccion(); leerDocs(true);
+  } catch (e){ tostada('<b>No ha funcionado:</b> ' + esc(e.message || ''), { gesto:'falta' }); ocupando(btn, false); /* sin repintar: la llave sigue en el cuadro */ }
+}
+function quitarDocs(){ try { localStorage.removeItem(CLAVE_LLAVE_DOCS); } catch (_) {} DOCS.gen++; DOCS.genDoc++; DOCS.cli = null; DOCS.lista = null; DOCS.abierto = null; DOCS.texto = null; DOCS.error = null; DOCS.aviso = null; DOCS.leyendo = false; E.docsDesde = null; E.docsFin = null; guardar(); } // callado: si no se puede borrar, tampoco se pudo guardar
+async function abrirDoc(repo, rutaDoc){
+  var yo = ++DOCS.genDoc;
+  DOCS.abierto = { repo:repo, ruta:rutaDoc }; DOCS.texto = null; DOCS.errorDoc = null; refrescarSeccion();
+  var texto = null, err = null;
+  try { texto = await DOCS.cli.leer(repo, rutaDoc); } catch (e){ err = e.message || 'error'; }
+  /* Si entretanto se abrió otro documento (o se volvió a la lista), esta respuesta ya no vale. */
+  if (yo !== DOCS.genDoc) return;
+  DOCS.texto = texto; DOCS.errorDoc = err;
+  if (ruta.sec === 'docs'){ refrescarSeccion(); var h = $('#hoja'); if (h) h.scrollTop = 0; }
+}
+var TIPOS_DOC = { todo:'Todo', reglas:'Reglas', informes:'Informes', docs:'Documentos' };
+function seccionDocs(r){
+  r.titulo = 'Documentos';
+  r.sub = 'Los documentos, informes y reglas de MomoIA, para leerlos aquí. Busca por título o carpeta.';
+  if (!DOCS.cli){
+    r.cuerpo = '<section class="grupo"><div class="grupo-cab"><h2>Hace falta una segunda llave</h2></div>' +
+      '<p>La llave del panel solo abre el tablero. Para leer los documentos hace falta otra, que solo sirve para <b>leer</b> los repositorios de MomoIA. Se hace una vez en cada aparato.</p>' +
+      '<ol class="llave-pasos"><li><a class="btn btn-lima" href="' + esc(URL_LLAVE_DOCS) + '" target="_blank" rel="noopener noreferrer">Crear la llave de los documentos</a><span>Se abre con casi todo rellenado.</span></li>' +
+      '<li>En <b>Repository access</b>, elige <b>Only select repositories</b> y marca los cinco: <b>momoia, momocheck, momotpv, momodoc y momoia-web</b>.</li>' +
+      '<li>Abajo, <b>Generate token</b>. Si GitHub dice que la organización la tiene que aprobar, apruébala tú en <a href="https://github.com/organizations/momoia-share/settings/personal-access-token-requests" target="_blank" rel="noopener noreferrer">las peticiones de momoia-share</a>.</li>' +
+      '<li><label for="docs-llave">Pégala aquí:</label><div class="llave-fila"><input id="docs-llave" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…"><button class="btn btn-tinta" type="button" id="docs-conectar">Conectar</button></div></li></ol>' +
+      '<p class="th-nota">La llave se queda solo en este aparato. No abre nada más que la lectura de esos cinco repositorios.</p></section>';
+    return r;
+  }
+  if (DOCS.abierto){
+    var a = DOCS.abierto;
+    r.cuerpo = '<div class="doc-barra"><button class="btn btn-chico" type="button" data-doc-volver>' + ico('atras') + 'Volver a la lista</button><span class="mono doc-ruta">' + esc(a.repo + ' / ' + a.ruta) + '</span>' +
+      '<a class="btn btn-chico" href="https://github.com/' + ORG + '/' + esc(a.repo) + '/blob/main/' + esc(a.ruta) + '" target="_blank" rel="noopener noreferrer">En GitHub ' + ico('flecha') + '</a></div>' +
+      (DOCS.errorDoc ? '<div class="vacio">' + momo('var(--lima)', 40, { vivo:false, estado:'falta' }) + '<span>No he podido leerlo: ' + esc(DOCS.errorDoc) + '</span></div>' :
+        DOCS.texto == null ? '<p class="th-nota cargando">Leyendo el documento…</p>' : '<article class="texto-md doc-texto">' + md(DOCS.texto, { sinRefs:true }) + '</article>');
+    return r;
+  }
+  if (!DOCS.lista){ if (!DOCS.error) r.despues = function(){ leerDocs(); }; r.cuerpo = DOCS.error ? '<div class="vacio">' + momo('var(--lima)', 40, { vivo:false, estado:'falta' }) + '<span>No he podido leer la lista: ' + esc(DOCS.error) + ' <button class="btn btn-chico" type="button" data-docs-releer>Probar otra vez</button></span></div><p class="th-nota"><button class="btn btn-chico" type="button" data-docs-quitar>Quitar la llave de los documentos</button></p>' : '<p class="th-nota cargando">Leyendo la lista de documentos…</p>'; return r; }
+  var pal = norm(DOCS.q).split(/\s+/).filter(Boolean);
+  var l = DOCS.lista.filter(function(d){ if (DOCS.tipo !== 'todo' && tipoDoc(d) !== DOCS.tipo) return false; var k = norm(d.titulo + ' ' + d.ruta + ' ' + d.repo); return pal.every(function(w){ return k.indexOf(w) >= 0; }); });
+  var porRepo = {}; l.forEach(function(d){ (porRepo[d.repo] = porRepo[d.repo] || []).push(d); });
+  r.cuentas = cuenta(DOCS.lista.length, 'documentos', 'do1') + cuenta(DOCS.lista.filter(function(d){ return tipoDoc(d) === 'reglas'; }).length, 'de reglas', 'do2');
+  r.cuerpo = '<div class="doc-buscar"><label class="oculto" for="docs-q">Buscar documentos</label><input id="docs-q" type="search" placeholder="Busca: «verifactu», «auditoría», «precios»…" value="' + esc(DOCS.q) + '" autocomplete="off">' +
+    '<div class="seg" role="group" aria-label="Qué enseñar">' + Object.keys(TIPOS_DOC).map(function(k){ return '<button type="button" data-doc-tipo="' + k + '" aria-pressed="' + (DOCS.tipo === k) + '">' + TIPOS_DOC[k] + '</button>'; }).join('') + '</div></div>' +
+    '<div id="docs-lista">' + listaDocsHTML(porRepo, l.length) + '</div>' +
+    '<p class="th-nota">Se leen de GitHub al abrirlos (lo publicado en main). ' + esc(DOCS.aviso || '') + (E.docsDesde ? ' Esta llave caduca hacia el ' + esc(fmtCorta(sumar(deIso(E.docsDesde), 366))) + ' (si se creó con el botón).' : '') + ' <button class="btn btn-chico" type="button" data-docs-quitar>Quitar la llave de los documentos</button></p>';
+  return r;
+}
+var NOMBRE_REPO_DOC = { momoia:'El centro (MomoIA)', momocheck:'MomoCheck', momotpv:'MomoTPV y MomoFactu', momodoc:'MomoDoc', 'momoia-web':'Las webs' };
+function listaDocsHTML(porRepo, total){
+  if (!total) return '<div class="vacio">' + momo('var(--lima)', 40, { vivo:false }) + '<span>Nada con eso.</span></div>';
+  return Object.keys(NOMBRE_REPO_DOC).filter(function(k){ return porRepo[k]; }).map(function(k){
+    var l = porRepo[k], vis = DOCS.q ? l : l.slice(0, 40);
+    return '<section class="grupo"><div class="grupo-cab"><h2>' + esc(NOMBRE_REPO_DOC[k]) + '</h2><span class="cnt mono">' + l.length + '</span></div><div class="filas">' +
+      vis.map(function(d){ return '<div class="fila"><span class="f-t"><button type="button" data-doc-abrir="' + esc(d.repo) + '" data-doc-ruta="' + esc(d.ruta) + '">' + esc(d.titulo) + '</button><span class="ses-hace">' + esc(d.ruta) + (d.fecha ? ' · ' + esc(fmtCorta(deIso(d.fecha))) : '') + '</span></span><span class="f-der"><span class="chip">' + esc(TIPOS_DOC[tipoDoc(d)]) + '</span></span></div>'; }).join('') +
+      (vis.length < l.length ? '<p class="th-nota">Y ' + (l.length - vis.length) + ' más: busca para encontrarlos.</p>' : '') + '</div></section>';
+  }).join('');
+}
+
+/* ================= el dinero (Jota, 2-dic) =================
+   Lo que entra: lo que paga cada cliente, según el Cuidador (en la salud que deja el Mac). Lo que
+   cuesta: no está apuntado en ningún sitio (tarea #165): «—» y el motivo, nunca una cifra inventada. */
+var SERVICIOS = ['Supabase (las bases de datos)', 'Anthropic (la IA de MomoCheck y MomoDoc)', 'El plan de Claude', 'BanaHosting (las webs)', 'Hostinger (los dominios)', 'Google Workspace', 'Resend (los correos)', 'GitHub'];
+function seccionDinero(r){
+  r.titulo = 'El dinero';
+  r.sub = 'Lo que entra cada mes frente a lo que cuesta MomoIA.';
+  var e = SAL.estado, ing = e ? ingresosDe(e.lineas) : null;
+  var entra = !e ? '<p class="th-nota">' + (SAL.error ? 'No sé lo que entra: ' + esc(SAL.error) : 'Leyendo lo que dejó el Mac…') + '</p>'
+    : '<div class="filas">' + ing.clientes.map(function(c){ return '<div class="fila"><span class="punto-color" style="--c:' + colorP(c.producto) + '"></span><span class="f-t">' + esc(c.nombre) + '</span><span class="f-der"><b class="mono">' + String(c.euros).replace('.', ',') + ' €</b></span></div>'; }).join('') + '</div>' +
+      (ing.sinImporte ? '<p class="th-nota">' + ing.sinImporte + ' cliente(s) sin importe en lo que mira el Cuidador: no se cuentan.</p>' : '') +
+      '<p class="th-nota">Al mes, según el Cuidador (lo que tiene puesto cada cliente en su facturación), ' + esc(haceTxt(e.leido)) + '. MomoTPV y MomoDoc aún no tienen clientes que paguen.</p>';
+  var cuesta = '<div class="filas">' + SERVICIOS.map(function(s){ return '<div class="fila"><span class="f-t">' + esc(s) + '</span><span class="f-der"><span class="chip">—</span></span></div>'; }).join('') + '</div>' +
+    '<p class="hoja-aviso"><b>Lo que cuesta no está apuntado en ningún sitio.</b> Los importes solo están en tus cuentas y en el banco; la tarea <a href="' + TABLERO(165) + '" target="_blank" rel="noopener noreferrer">165</a> te pide pasarlos (media hora con el extracto). En cuanto estén, salen aquí.</p>';
+  r.cuentas = cuenta(ing ? ing.total : null, '€ al mes entran', 'di1') + cuenta(null, '€ al mes cuesta', 'di2') + cuenta(null, 'margen', 'di3');
+  r.cuerpo = '<section class="grupo"><div class="grupo-cab"><h2>Lo que entra</h2><span class="cnt mono">' + (ing ? String(ing.total).replace('.', ',') + ' €' : '—') + '</span></div>' + entra + '</section>' +
+    '<section class="grupo"><div class="grupo-cab"><h2>Lo que cuesta</h2><span class="cnt mono">—</span></div>' + cuesta + '</section>';
+  r.despues = function(){ leerSaludPanel(); };
+  return r;
+}
+
 /* ================= SEO: cómo nos encuentra la gente en Google (Jota, 2-dic) =================
    Lee los informes que el programa `seo-semanal.yml` deja cada semana en la tarea #721 (Search
    Console). Lo que no hay, «—» y el motivo. */
 var SEOP = { informes:null, error:null, cuando:0, leyendo:false };
 async function leerSEO(forzar){
-  if (!TAB || SEOP.leyendo || (!forzar && SEOP.informes && Date.now() - SEOP.cuando < 600000)) return;
+  if (!TAB || SEOP.leyendo || (!forzar && (SEOP.informes || SEOP.error) && Date.now() - SEOP.cuando < (SEOP.error ? 60000 : 600000))) return;
   SEOP.leyendo = true;
   try {
     var cs = await TAB.comentarios(TAREA_SEO);
     SEOP.informes = cs.map(function(c){ return leerInformeSEO(c.body); }).filter(Boolean).sort(function(a, b){ return a.fecha < b.fecha ? -1 : 1; });
     SEOP.error = null; SEOP.cuando = Date.now();
-  } catch (e){ SEOP.error = e.message || 'error'; }
+  } catch (e){ SEOP.error = e.message || 'error'; SEOP.cuando = Date.now(); }
   SEOP.leyendo = false;
   if (ruta.sec === 'seo') refrescarSeccion();
   pintarPila();
@@ -1268,7 +1476,7 @@ async function quitarHazla(nn, comId){
 var AGN = { abierto:null, res:new Map() };
 function agentePorId(id){ return AGENTES.filter(function(a){ return a.id === id; })[0] || null; }
 function tareasAgente(){
-  var ab = TT.filter(function(t){ return t.agente && !t.hecha; }).map(function(t){ return { n:t.n, t:t.t, abierta:true, id:agenteDe((ISSUES.get(t.n) || {}).body) }; });
+  var ab = TT.filter(function(t){ return t.agente && !t.hecha; }).map(function(t){ return { n:t.n, t:t.t, abierta:true, enMarcha:t.enMarcha, pregunta:t.espera === 'jota', id:agenteDe((ISSUES.get(t.n) || {}).body) }; });
   var ce = Array.from(CERRADAS.values()).filter(function(i){ return (i.labels || []).indexOf(ETQ.agente) >= 0; }).map(function(i){ return { n:i.number, t:partirTitulo(i.title).resto, abierta:false, cancelado:i.state_reason === 'not_planned', cerrada:diaLocal(i.closed_at), id:agenteDe(i.body) }; });
   return ab.concat(ce).sort(function(a, b){ return b.n - a.n; });
 }
@@ -1287,7 +1495,7 @@ function seccionAgentes(r){
   var lista = hechos.length ? '<div class="filas">' + hechos.map(function(x){
     var res = AGN.res.get(x.n);
     return '<div class="fila agente-res"><span class="f-n">' + x.n + '</span><span class="f-t"><b>' + esc(x.t) + '</b>' +
-      '<span class="ses-sub">' + (x.abierta ? '<span class="chip ia">' + (RUTINA_HAZLA ? 'Esperando a Claude' : 'Esperando a que se ponga la rutina') + '</span>' : x.cancelado ? '<span class="chip">Cancelado</span>' : '<span class="chip">Hecho el ' + esc(fmtCorta(deIso(x.cerrada))) + '</span>') + '</span>' +
+      '<span class="ses-sub">' + (x.abierta ? (x.pregunta ? '<span class="chip tuya">Te pregunta algo</span>' : x.enMarcha ? '<span class="chip ia">Claude está en ello</span>' : '<span class="chip ia">' + (RUTINA_HAZLA ? 'Esperando a Claude' : 'Esperando a que se ponga la rutina') + '</span>') : x.cancelado ? '<span class="chip">Cancelado</span>' : '<span class="chip">Hecho el ' + esc(fmtCorta(deIso(x.cerrada))) + '</span>') + '</span>' +
       (res ? (res.estado === 'cargando' ? '<span class="th-nota cargando">Leyendo…</span>' : res.estado === 'error' ? '<span class="th-nota">No se pudo leer: ' + esc(res.error) + '</span>' : res.html ? '<div class="texto-md">' + res.html + '</div>' : '<span class="th-nota">Todavía no hay respuesta de Claude.</span>') : '') +
       '</span><span class="f-der">' + (res && res.estado === 'cargando' ? '' : '<button class="btn btn-chico" type="button" data-agente-ver="' + x.n + '">' + (res ? 'Volver a mirar' : 'Ver lo que dice') + '</button>') + '<a class="btn btn-chico" href="' + TABLERO(x.n) + '" target="_blank" rel="noopener noreferrer" aria-label="Abrir la ' + x.n + ' en el tablero">' + ico('flecha') + '</a></span></div>';
   }).join('') + '</div>' : '<div class="vacio">' + momo('var(--lima)', 40, { vivo:false }) + '<span>Todavía no has lanzado ninguno.</span></div>';
@@ -1318,8 +1526,8 @@ async function cancelarAgente(nn){
 async function verResultado(nn){
   AGN.res.set(nn, { estado:'cargando' }); refrescarSeccion();
   try {
-    var cs = await TAB.comentarios(nn), ult = cs.filter(function(c){ return origen(c) === 'sesion'; }).pop();
-    AGN.res.set(nn, { estado:'ok', html:ult ? md(ult.body) : '' });
+    var cs = await TAB.comentarios(nn), ult = cs.filter(function(c){ return origen(c) === 'sesion'; }).pop(), fin = finHazla(cs);
+    AGN.res.set(nn, { estado:'ok', html:ult ? (fin && fin.texto ? '<p><b>Claude no pudo: ' + esc(fin.texto) + '.</b></p>' : '') + md(ult.body) : '' });
   } catch (e){ AGN.res.set(nn, { estado:'error', error:e.message || 'error' }); }
   if (ruta.sec === 'agentes') refrescarSeccion();
 }
@@ -1738,10 +1946,15 @@ function pintarSeccion(id){
 }
 function refrescarSeccion(o){
   var h = $('#hoja'); if (!h) return;
+  var act = document.activeElement, idAct = act && act.id && h.contains(act) && /^(INPUT|TEXTAREA)$/.test(act.tagName) ? act.id : null, selA = null;
+  if (idAct){ try { selA = [act.selectionStart, act.selectionEnd]; } catch (_) {} } // callado: algunos campos no tienen selección
   /* Las notas de la hoja que Jota escribe se guardan al teclear (evento input), no aquí. */
   if ($('#agente-dicho')) AGN.dicho = $('#agente-dicho').value;
   var id = h.dataset.sec, s = construirSeccion(id), cuerpo = $('#hoja-cuerpo');
+  var valorAct = idAct ? $('#' + idAct).value : null;
   cuerpo.innerHTML = s.cuerpo;
+  /* Lo que se estaba escribiendo sigue igual y con el cursor en su sitio (no se cierra el teclado). */
+  if (idAct){ var nv = $('#' + idAct); if (nv){ if (valorAct != null && nv.value !== valorAct) nv.value = valorAct; nv.focus({ preventScroll:true }); if (selA) try { nv.setSelectionRange(selA[0], selA[1]); } catch (_) {} } } // callado: no todos los campos admiten cursor
   $('#hoja-cuentas').innerHTML = s.cuentas;
   odos(h); tacharHechas(cuerpo);
   if (s.despues) s.despues();
@@ -1776,7 +1989,9 @@ function pintarTarea(nn){
       [[hoy7, 'Mañana'], [lunes, 'El lunes'], [semana, 'En una semana'], [finMes, 'Fin de mes']].map(function(x){ return '<button class="btn btn-chico" type="button" data-aplazar="' + iso(x[0]) + '">' + x[1] + ' <span class="mono" style="opacity:.7">' + fmtCorta(x[0]) + '</span></button>'; }).join('') +
       '<span class="otra-fecha"><label class="oculto" for="th-fecha">Otra fecha</label><input type="date" id="th-fecha" min="' + iso(HOY) + '" max="' + (HOY.getFullYear() + 3) + '-12-31" value="' + (t.f && !t.f.sinDia ? iso(t.f.d) : '') + '"><button class="btn btn-chico" type="button" id="th-fecha-ok">Aplazar a ese día</button></span></div></div>' +
     '<div class="th-bloque"><h3>Urgencia</h3><div class="seg" role="group" aria-label="Urgencia">' + [['urgente','Urgente'],['pronto','Pronto'],['algun-dia','Algún día']].map(function(x){ return '<button type="button" data-urg="' + x[0] + '" aria-pressed="' + (t.urgencia === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div></div>') +
-    (t.hecha || t.tipo === 'foco' || t.tipo === 'ideas' ? '' : '<div class="th-bloque"><h3>Que la haga Claude</h3>' + (t.hazla
+    (t.hecha || t.tipo === 'foco' || t.tipo === 'ideas' || t.agente ? '' : '<div class="th-bloque"><h3>Que la haga Claude</h3>' + (t.enMarcha
+      ? '<div class="th-acciones"><span class="chip ia">Claude está en ello</span></div><p class="th-nota">La está haciendo la rutina «Hazla ya». Cuando acabe, lo dice en la tarea.</p>'
+      : t.hazla
       ? '<div class="th-acciones"><span class="chip ia">Pedido: Claude la hará</span><button class="btn btn-chico" type="button" data-hazla-quitar="' + t.n + '">Ya no</button></div><p class="th-nota">' + (RUTINA_HAZLA ? 'La recoge la rutina «Hazla ya» de Claude en la nube, con las reglas de siempre.' : 'Queda apuntado en la tarea. Todavía no hay quien lo recoja (falta poner la rutina): sigue en lo tuyo.') + '</p>'
       : '<label class="oculto" for="th-hazla">Instrucciones para Claude</label><textarea class="caja-texto" id="th-hazla" maxlength="4000" placeholder="Si quieres, cómo la quieres («hazla así…»). Si no, vacío.">' + esc(BORRADOR_HAZLA[t.n] || '') + '</textarea><div style="margin-top:10px"><button class="btn btn-lima" type="button" id="th-hazla-ok">🚀 Hazla ya</button></div><p class="th-nota">' + (RUTINA_HAZLA ? 'Claude la hace con las reglas de siempre: lo de riesgo (dinero, base de datos, fichajes, claves) no se publica sin tu OK.' : 'Todavía no hay quien lo recoja: falta poner la rutina «Hazla ya». Si lo pides ahora, queda apuntado en la tarea.') + '</p>') + '</div>') +
     (t.hecha ? '' : '<div class="th-bloque"><h3>Escribir en la tarea</h3><label class="oculto" for="th-com">Escribe un comentario</label><textarea class="caja-texto" id="th-com" maxlength="20000" placeholder="Lo que quieras dejar dicho en esta tarea. Las sesiones lo leen como una instrucción tuya.">' + esc(borrador) + '</textarea><div style="margin-top:10px"><button class="btn btn-chico" type="button" id="th-com-guardar">Publicar en la tarea</button></div></div>') +
@@ -1803,8 +2018,11 @@ function detalleHTML(nn){
   if (!x || x.estado === 'cargando') return '<div class="th-bloque"><h3>Lo que pone la tarea</h3><p class="th-nota cargando">Leyendo la tarea en el tablero…</p></div>';
   if (x.estado === 'error') return '<div class="th-bloque"><h3>Lo que pone la tarea</h3><p class="th-nota">No se pudo leer: ' + esc(x.error) + ' <button class="btn btn-chico" type="button" data-releer="' + nn + '">Probar otra vez</button></p></div>';
   var cuerpo = String(x.issue.body || '').trim();
+  var fin = finHazla(x.coms), finHTML = '';
+  if (fin) finHTML = '<div class="th-bloque hazla-fin"><h3>' + (fin.texto ? 'Claude no pudo: ' + esc(fin.texto) : 'Lo que dijo Claude') + '</h3><div class="texto-md">' + md(fin.body) + '</div>' +
+    (fin.texto ? '<p class="th-nota">Puedes volver a pedírselo con «Hazla ya» (con instrucciones si hace falta) o hacerla tú.</p>' : '') + '</div>';
   var lista = x.coms, ocultos = COMS_TODOS[nn] ? 0 : Math.max(0, lista.length - 8);
-  return '<div class="th-bloque"><h3>Lo que pone la tarea</h3>' + (cuerpo ? '<div class="texto-md">' + md(cuerpo) + '</div>' : '<p class="th-nota">La tarea no tiene texto, solo el título.</p>') + '</div>' +
+  return finHTML + '<div class="th-bloque"><h3>Lo que pone la tarea</h3>' + (cuerpo ? '<div class="texto-md">' + md(cuerpo) + '</div>' : '<p class="th-nota">La tarea no tiene texto, solo el título.</p>') + '</div>' +
     '<div class="th-bloque"><h3>Comentarios <span class="mono" style="font-size:13px;opacity:.7">' + lista.length + '</span></h3>' +
     (ocultos ? '<button class="btn btn-chico" type="button" data-coms-todos="' + nn + '">Ver los ' + ocultos + ' más antiguos</button>' : '') +
     (lista.length ? lista.slice(ocultos).map(function(c){ var o = origen(c); return '<div class="comentario de-' + o + '"><div class="cuando">' + esc(quien(c)) + ' · ' + esc(cuandoTxt(c.created_at)) + '</div><div class="texto-md">' + md(c.body) + '</div></div>'; }).join('') : '<p class="th-nota">Sin comentarios.</p>') + '</div>';
@@ -1969,8 +2187,12 @@ async function marcarHecha(nn, btn){
     { gesto:'hecho', deshacer:function(){ deshacerHecha(nn, com && com.id); } });
   setTimeout(refrescar, MOV() ? 850 : 0);
 }
+/* «Deshacer» mientras la tarea aún se está cambiando: espera a que acabe (hasta 20 s) en vez de
+   rendirse (#725). */
+async function esperarLibre(nn){ for (var k = 0; k < 40 && OCUPADO[nn]; k++) await espera(500); return !OCUPADO[nn]; }
 async function deshacerHecha(nn, comId){
-  if (OCUPADO[nn]) return; OCUPADO[nn] = 1;
+  if (!(await esperarLibre(nn))){ tostada('<b>Esa tarea sigue cambiándose.</b> Prueba a deshacer otra vez en un momento.', { gesto:'falta' }); return; }
+  OCUPADO[nn] = 1;
   try {
     var i = await TAB.reabrir(nn), notaQueda = false;
     if (comId){ try { await TAB.borrarComentario(comId); } catch (_){ notaQueda = true; } }
@@ -1995,6 +2217,7 @@ async function cambiarTarea(nn, calcularCambio, btn){
   } finally { delete OCUPADO[nn]; ocupando(btn, false); }
 }
 async function devolver(nn, calcularCambio, que){
+  if (!(await esperarLibre(nn))){ tostada('<b>Esa tarea sigue cambiándose.</b> Prueba a deshacer otra vez en un momento.', { gesto:'falta' }); return; }
   try { var a = await cambiarTarea(nn, calcularCambio, null); if (!a) return; tostada('<b>Deshecho.</b> ' + esc(que), { gesto:'contenta' }); refrescar(); }
   catch (e){ avisoError(e, 'No se ha podido deshacer'); }
 }
@@ -2003,7 +2226,7 @@ async function aplazar(nn, isoF, btn){
   var d = /^\d{4}-\d{2}-\d{2}$/.test(isoF || '') ? deIso(isoF) : null;
   if (!fechaValida(d)){ tostada('<b>Esa fecha no vale.</b> Elige un día de hoy en adelante.', { gesto:'falta' }); return; }
   var antes;
-  try { antes = await cambiarTarea(nn, function(i){ return { title:tituloConFecha(i.title, d, HOY), labels:etiquetasConFecha(nombresEtq(i)) }; }, btn); }
+  try { antes = await cambiarTarea(nn, function(i){ return { title:tituloConFecha(i.title, d, HOY, i.created_at), labels:etiquetasConFecha(nombresEtq(i)) }; }, btn); }
   catch (e){ avisoError(e, 'No se ha aplazado'); return; }
   if (!antes) return;
   var fechaAntes = partirTitulo(antes.title).fecha, teniaFecha = fechaAntes && parseFecha(fechaAntes), teniaEtq = antes.labels.indexOf(ETQ.fecha) >= 0;
@@ -2202,6 +2425,12 @@ document.addEventListener('click', function(e){
   if ((el = e.target.closest('[data-avisos]'))){ avisos(el.dataset.avisos, el); return; }
   if ((el = e.target.closest('[data-hoja-casilla]'))){ guardarRecado(el.dataset.hojaCasilla, true); return; }
   if ((el = e.target.closest('[data-hoja-guardar]'))){ guardarRecado(el.dataset.hojaGuardar, false); return; }
+  if ((el = e.target.closest('#docs-conectar'))){ conectarDocs(el); return; }
+  if (e.target.closest('[data-docs-quitar]')){ quitarDocs(); tostada('<b>Quitada</b> la llave de los documentos de este aparato.', { gesto:'contenta' }); refrescarSeccion(); return; }
+  if (e.target.closest('[data-docs-releer]')){ DOCS.error = null; leerDocs(true); refrescarSeccion(); return; }
+  if ((el = e.target.closest('[data-doc-abrir]'))){ abrirDoc(el.dataset.docAbrir, el.dataset.docRuta); return; }
+  if (e.target.closest('[data-doc-volver]')){ DOCS.genDoc++; DOCS.abierto = null; DOCS.texto = null; refrescarSeccion(); return; }
+  if ((el = e.target.closest('[data-doc-tipo]'))){ DOCS.tipo = el.dataset.docTipo; refrescarSeccion(); return; }
   if (e.target.closest('[data-avance-releer]')){ leerAvance(true); return; }
   if (e.target.closest('[data-hoja-releer]')){ leerHojaPanel(true); return; }
   if ((el = e.target.closest('[data-hoja-copiar]'))){ var rh = itemHoja(el.dataset.hojaCopiar); if (rh.x){ var bt = el; (navigator.clipboard ? navigator.clipboard.writeText(rh.x.msg) : Promise.reject()).then(function(){ bt.textContent = 'Copiado'; }, function(){ var pre = bt.previousElementSibling, rg = document.createRange(); rg.selectNodeContents(pre); var sl = getSelection(); sl.removeAllRanges(); sl.addRange(rg); bt.textContent = 'Seleccionado: cópialo'; }); setTimeout(function(){ bt.textContent = 'Copiar el texto'; }, 2500); } return; }
@@ -2239,6 +2468,14 @@ document.addEventListener('keydown', function(e){ if (e.target && e.target.id ==
 /* Lo que Jota escribe en una nota de la hoja se guarda como borrador al teclear; al salir del cuadro,
    si llegó algo mientras escribía, se repinta. */
 document.addEventListener('input', function(e){ var t = e.target; if (t && t.dataset && t.dataset.hojaNota) HJ.notas[t.dataset.hojaNota] = t.value; });
+/* El buscador de documentos filtra la lista sin repintar la página (no se pierde el teclado). */
+document.addEventListener('input', function(e){
+  if (!e.target || e.target.id !== 'docs-q' || !DOCS.lista) return;
+  DOCS.q = e.target.value;
+  var pal = norm(DOCS.q).split(/\s+/).filter(Boolean), porRepo = {}, n = 0;
+  DOCS.lista.forEach(function(d){ if (DOCS.tipo !== 'todo' && tipoDoc(d) !== DOCS.tipo) return; var k = norm(d.titulo + ' ' + d.ruta + ' ' + d.repo); if (pal.every(function(w){ return k.indexOf(w) >= 0; })){ (porRepo[d.repo] = porRepo[d.repo] || []).push(d); n++; } });
+  var cont = $('#docs-lista'); if (cont) cont.innerHTML = listaDocsHTML(porRepo, n);
+});
 document.addEventListener('focusout', function(e){ var t = e.target; if (t && t.dataset && t.dataset.hojaNota && HJ.pendiente) setTimeout(function(){ if (!(document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-hoja-nota]'))) pintarHoja(); }, 150); });
 $('#buscar-entrada').addEventListener('input', function(){ BUS.sel = 0; pintarBusqueda(); });
 $('#buscar-entrada').addEventListener('keydown', function(e){
@@ -2285,9 +2522,9 @@ document.addEventListener('keydown', function(e){
    cajones y las fichas de decisión); el de las demás se lee al abrirlas. */
 function recortar(i){
   var l = nombresEtq(i), conTexto = l.indexOf(ETQ.foco) >= 0 || l.indexOf(ETQ.ideas) >= 0 || l.indexOf(ETQ.decidir) >= 0 || i.title === TITULO_ROJO || l.indexOf(ETQ.agente) >= 0 || String(i.title || '').indexOf(TITULO_HOJA) === 0;
-  return { number:i.number, title:i.title, labels:l, state:i.state, state_reason:i.state_reason || null, updated_at:i.updated_at, closed_at:i.closed_at || null, body:conTexto ? (i.body || '') : '',
+  return { number:i.number, title:i.title, labels:l, state:i.state, state_reason:i.state_reason || null, created_at:i.created_at || null, updated_at:i.updated_at, closed_at:i.closed_at || null, body:conTexto ? (i.body || '') : '',
     ultimo:i.ultimo === undefined ? undefined : (l.indexOf(ETQ.decidir) >= 0 || l.indexOf('espera: jota') >= 0 ? resumenUltimo(i.ultimo) : null),
-    esperaDesde:i.esperaDesde || null };
+    esperaDesde:i.esperaDesde || null, decidirDesde:i.decidirDesde || null };
 }
 function textoLeido(){
   if (!LEIDO) return 'todavía no';
@@ -2340,7 +2577,7 @@ async function cargar(){
     var desde = sumar(HOY, -6);
     var r = await Promise.all([TAB.abiertas(function(n){ if (gen === GEN) avanceLectura(n); }), TAB.cerradasDesde(desde)]);
     /* Las tareas de los aparatos y de lo visto están cerradas a propósito: no son tareas hechas. */
-    var abiertas = r[0].map(recortar), cerradas = r[1].filter(function(i){ return i.number !== TAREA_APARATOS && i.number !== TAREA_VISTOS && i.number !== TAREA_SESIONES; }).map(recortar);
+    var abiertas = r[0].map(recortar), cerradas = r[1].filter(function(i){ return [TAREA_APARATOS, TAREA_VISTOS, TAREA_SESIONES, TAREA_SALUD].indexOf(i.number) < 0; }).map(recortar);
     var porN = new Set(abiertas.map(function(i){ return i.number; })), cerrN = new Set(cerradas.map(function(i){ return i.number; }));
     /* Las tareas del foco que no están abiertas: se mira cómo están, una a una. */
     var focoEst = [];
@@ -2368,7 +2605,7 @@ async function cargar(){
     pintarTodo();
     if (primeraVez) aparecer();
     pintarFoto('ok');
-    leerVistosPanel(); leerSesionesPanel(true); leerHojaPanel(true); leerAvance(); leerSEO();
+    leerVistosPanel(); leerSesionesPanel(true); leerHojaPanel(true); leerAvance(); leerSEO(); leerSaludPanel();
   } catch (e){
     if (gen !== GEN) return;
     clearTimeout(RESERVA); acabarLectura();
@@ -2437,7 +2674,9 @@ async function conectar(){
     await prueba.comprobar();
     var guardada = true;
     try { localStorage.setItem(CLAVE_LLAVE, v); if (localStorage.getItem(CLAVE_LLAVE) !== v) guardada = false; } catch (_) { guardada = false; }
-    E.conectada = iso(HOY); guardar();
+    /* La cuenta de caducidad empieza el día que se pega una llave NUEVA; pegar la misma no la reinicia (#725). */
+    if (E.llaveFin !== v.slice(-6) || !E.conectada) E.conectada = iso(HOY);
+    E.llaveFin = v.slice(-6); guardar();
     i.value = '';
     TAB = prueba;
     gesto($('#llave-momo'), 'hecho');
@@ -2464,6 +2703,7 @@ function desconectar(){
   })();
   try { localStorage.removeItem(CLAVE_LLAVE); localStorage.removeItem(CLAVE_CACHE); } catch (_) {}
   E.conectada = null; E.aparato = null; guardar(); GEN++;
+  quitarDocs();
   SES.estado = null; SES.error = null; HJ.estado = null; HJ.notas = {}; HJ.recien = {}; HJ.n = null;
   clearTimeout(VIS.t); VIS.estado = null; VIS.error = null; VIS.pendientes = new Set(); VIS.fallos = 0;
   TAB = null; ISSUES = new Map(); CERRADAS = new Map(); HECHAS_AQUI = new Map(); DET = new Map(); LEIDO = null;

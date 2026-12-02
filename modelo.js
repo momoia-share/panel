@@ -22,7 +22,7 @@ const IDS = PRODUCTOS.map(p => p.id);
 export const ETQ = {
   urgente:'🔴 urgente', pronto:'🟠 pronto', 'algun-dia':'🟡 algun dia',
   fecha:'⏰ con fecha', decidir:'🗳️ para decidir', sinTi:'🤖 sin ti', compartido:'⚠️ compartido',
-  ideas:'💡 ideas', foco:'🎯 foco', buzon:'📥 buzon', hazla:'🚀 hazla ya', agente:'🤖 agente'
+  ideas:'💡 ideas', foco:'🎯 foco', buzon:'📥 buzon', hazla:'🚀 hazla ya', enMarcha:'🚀 en marcha', agente:'🤖 agente'
 };
 const URGENCIAS = ['urgente', 'pronto', 'algun-dia'];
 
@@ -57,6 +57,7 @@ export function tareaDeIssue(issue){
     decidir:l.includes(ETQ.decidir),
     sinTi:l.includes(ETQ.sinTi),
     hazla:l.includes(ETQ.hazla),
+    enMarcha:l.includes(ETQ.enMarcha),
     agente:l.includes(ETQ.agente),
     compartido:l.includes(ETQ.compartido),
     talla:talla ? talla.replace(/^talla:\s*/, '') : null,
@@ -79,31 +80,41 @@ function anioNatural(mes, dia, hoy){
   if (c > new Date(y, hoy.getMonth() + 8, hoy.getDate())) return y - 1;
   return y;
 }
-export function parseFecha(s, hoy){
+/* Con `creada` (cuándo se creó la tarea), el año sale de ahí, como el vigía de fechas del tablero:
+   el de su creación, salvo que eso la deje más de 45 días antes de crearla (entonces, el siguiente).
+   Así una tarea atrasada muchos meses no salta al año que viene (#725). */
+function anioDeCreacion(mes, dia, creada){
+  const c = new Date(creada); if (isNaN(c)) return null;
+  const y = c.getFullYear();
+  return new Date(y, mes, dia) < new Date(c.getFullYear(), c.getMonth(), c.getDate() - 45) ? y + 1 : y;
+}
+export function parseFecha(s, hoy, creada){
   if (!s) return null;
   hoy = sinHora(hoy);
   const x = String(s).trim().toLowerCase();
   const im = MESES_L.indexOf(x);
-  if (im >= 0){ const y0 = anioNatural(im, 15, hoy); return { d:new Date(y0, im + 1, 0), sinDia:true, mes:im, y:y0 }; }
+  if (im >= 0){ const y0 = (creada && anioDeCreacion(im, 15, creada)) || anioNatural(im, 15, hoy); return { d:new Date(y0, im + 1, 0), sinDia:true, mes:im, y:y0 }; }
   const m = x.match(/^(\d{1,2})-([a-z]{3})[a-z]*(?:-(\d{4}))?$/);
   if (!m) return null;
   const mi = MESES.indexOf(m[2]); if (mi < 0) return null;
   const dia = +m[1]; if (dia < 1 || dia > 31) return null;
-  const y = m[3] ? +m[3] : anioNatural(mi, dia, hoy);
+  const y = m[3] ? +m[3] : ((creada && anioDeCreacion(mi, dia, creada)) || anioNatural(mi, dia, hoy));
   const d = new Date(y, mi, dia);
   if (d.getMonth() !== mi) return null; /* «31-feb» no es una fecha */
   return { d, sinDia:false };
 }
 /* Lo contrario: una fecha como se escribe en el título. Sin año si se entiende sin él. */
-export function fmtCorta(d, hoy){
-  const natural = anioNatural(d.getMonth(), d.getDate(), sinHora(hoy)) === d.getFullYear();
+export function fmtCorta(d, hoy, creada){
+  /* Sin año solo si se lee igual por las dos reglas (la de hoy y la de la creación de la tarea). */
+  const natural = anioNatural(d.getMonth(), d.getDate(), sinHora(hoy)) === d.getFullYear() &&
+    (!creada || anioDeCreacion(d.getMonth(), d.getDate(), creada) === d.getFullYear());
   return d.getDate() + '-' + MESES[d.getMonth()] + (natural ? '' : '-' + d.getFullYear());
 }
 /* El título con la fecha nueva: cambia la que había o la pone delante. */
-export function tituloConFecha(titulo, d, hoy){
+export function tituloConFecha(titulo, d, hoy, creada){
   const { fecha, resto } = partirTitulo(titulo);
   const base = fecha && !parseFecha(fecha, hoy) ? titulo.trim() : resto; /* «[algo]» que no es fecha se respeta */
-  return '[' + fmtCorta(d, hoy) + '] ' + base;
+  return '[' + fmtCorta(d, hoy, creada) + '] ' + base;
 }
 
 /* ---------- etiquetas ---------- */
@@ -220,7 +231,7 @@ function enlaceSeguro(urlEsc){
   /* urlEsc ya viene escapada; solo http(s) */
   return /^https?:\/\//i.test(urlEsc) ? urlEsc : null;
 }
-export function enLinea(txt){
+export function enLinea(txt, o){
   const trozos = [];
   let s = esc(String(txt == null ? "" : txt).replace(/\u0000/g, "")).replace(/`([^`]+)`/g, (_, c) => { trozos.push('<code>' + c + '</code>'); return '\u0000' + (trozos.length - 1) + '\u0000'; });
   /* Las direcciones nunca llevan trozos ya hechos (\u0000): así un enlace no puede quedar dentro
@@ -239,7 +250,7 @@ export function enLinea(txt){
     const limpia = url.replace(/[.,;:]+$/, ''), cola = url.slice(limpia.length);
     trozos.push('<a href="' + limpia + '" target="_blank" rel="noopener noreferrer">' + limpia + '</a>'); return pre + '\u0000' + (trozos.length - 1) + '\u0000' + cola;
   });
-  s = s.replace(/(^|[^\w&\u0000])#(\d{1,5})\b/g, (m, pre, n) => {
+  if (!(o && o.sinRefs)) s = s.replace(/(^|[^\w&\u0000])#(\d{1,5})\b/g, (m, pre, n) => {
     trozos.push('<a href="' + URL_TABLERO + n + '" target="_blank" rel="noopener noreferrer" data-ref="' + n + '">#' + n + '</a>'); return pre + '\u0000' + (trozos.length - 1) + '\u0000';
   });
   s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/__([^_]+)__/g, '<strong>$1</strong>');
@@ -249,11 +260,13 @@ export function enLinea(txt){
      de un trozo no se vuelve a expandir. */
   return s.replace(/\u0000(\d+)\u0000/g, (_, i) => trozos[+i]);
 }
-export function md(texto){
+/* `o.sinRefs`: los «#31» no se enlazan al tablero (en los documentos de los repos suelen ser PR). */
+export function md(texto, o){
+  const eL = t => enLinea(t, o);
   const lineas = String(texto || '').replace(/\r/g, '').replace(/<!--[\s\S]*?-->/g, '').split('\n');
   const out = [];
   let i = 0, parrafo = [];
-  function cerrarP(){ if (parrafo.length){ out.push('<p>' + parrafo.map(enLinea).join('<br>') + '</p>'); parrafo = []; } }
+  function cerrarP(){ if (parrafo.length){ out.push('<p>' + parrafo.map(eL).join('<br>') + '</p>'); parrafo = []; } }
   while (i < lineas.length){
     const l = lineas[i];
     if (/^\s*```/.test(l)){
@@ -263,16 +276,16 @@ export function md(texto){
     }
     if (!l.trim()){ cerrarP(); i++; continue; }
     const h = l.match(/^(#{1,6})\s+(.*)$/);
-    if (h){ cerrarP(); const nv = Math.min(6, h[1].length + 2); out.push('<h' + nv + '>' + enLinea(h[2].replace(/\s#+$/, '')) + '</h' + nv + '>'); i++; continue; }
+    if (h){ cerrarP(); const nv = Math.min(6, h[1].length + 2); out.push('<h' + nv + '>' + eL(h[2].replace(/\s#+$/, '')) + '</h' + nv + '>'); i++; continue; }
     if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(l)){ cerrarP(); out.push('<hr>'); i++; continue; }
     if (/^\s*>/.test(l)){
       cerrarP(); const q = [];
       while (i < lineas.length && /^\s*>/.test(lineas[i])) q.push(lineas[i++].replace(/^\s*>\s?/, ''));
-      out.push('<blockquote>' + md(q.join('\n')) + '</blockquote>'); continue;
+      out.push('<blockquote>' + md(q.join('\n'), o) + '</blockquote>'); continue;
     }
     if (/^\s*\|.*\|\s*$/.test(l) && i + 1 < lineas.length && /^\s*\|?\s*:?-{2,}/.test(lineas[i + 1])){
       cerrarP();
-      const celdas = x => x.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => enLinea(c.trim()));
+      const celdas = x => x.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => eL(c.trim()));
       const cab = celdas(l); i += 2; const filas = [];
       while (i < lineas.length && /^\s*\|.*\|\s*$/.test(lineas[i])) filas.push(celdas(lineas[i++]));
       out.push('<div class="md-tabla"><table><thead><tr>' + cab.map(c => '<th>' + c + '</th>').join('') + '</tr></thead><tbody>' +
@@ -289,7 +302,7 @@ export function md(texto){
         else items[items.length - 1].txt += ' ' + li.trim();
         i++;
       }
-      out.push(lista(items, 0, items.length));
+      out.push(lista(items, 0, items.length, o));
       continue;
     }
     parrafo.push(l); i++;
@@ -297,7 +310,7 @@ export function md(texto){
   cerrarP();
   return out.join('');
 }
-function lista(items, a, b){
+function lista(items, a, b, o){
   if (a >= b) return '';
   const base = items[a].sangria, tag = items[a].num ? 'ol' : 'ul';
   let html = '<' + tag + '>', k = a;
@@ -305,8 +318,8 @@ function lista(items, a, b){
     const it = items[k]; let j = k + 1;
     while (j < b && items[j].sangria > base) j++;
     const cb = it.txt.match(/^\[( |x|X)\]\s+(.*)$/);
-    const cuerpo = cb ? '<span class="md-casilla' + (cb[1] !== ' ' ? ' marcada' : '') + '" aria-label="' + (cb[1] !== ' ' ? 'hecho' : 'por hacer') + '">' + (cb[1] !== ' ' ? '✓' : '') + '</span> ' + enLinea(cb[2]) : enLinea(it.txt);
-    html += '<li' + (cb ? ' class="md-tarea"' : '') + '>' + cuerpo + lista(items, k + 1, j) + '</li>';
+    const cuerpo = cb ? '<span class="md-casilla' + (cb[1] !== ' ' ? ' marcada' : '') + '" aria-label="' + (cb[1] !== ' ' ? 'hecho' : 'por hacer') + '">' + (cb[1] !== ' ' ? '✓' : '') + '</span> ' + enLinea(cb[2], o) : enLinea(it.txt, o);
+    html += '<li' + (cb ? ' class="md-tarea"' : '') + '>' + cuerpo + lista(items, k + 1, j, o) + '</li>';
     k = j;
   }
   return html + '</' + tag + '>';
@@ -449,6 +462,15 @@ export function textoAgente(ag, dicho, cuando){
     (ag.pide ? '- **' + ag.pide + '** ' + (d || '—') + '\n' : (d ? '- **Lo que añade Jota:** ' + d + '\n' : '')) +
     '- **Qué puede tocar:** ' + (PUEDE_TXT[ag.puede] || 'solo leer') + '.\n\n' +
     'Cuando acabe: el resultado como comentario en esta tarea, en español y con palabras de todos los días (arriba, cinco líneas como mucho; debajo, el detalle), y se cierra. Si necesita una decisión de Jota, se queda abierta con la pregunta.\n\n<!-- agente:' + ag.id + ' -->';
+}
+/* Cómo acabó lo que se pidió a Claude: la marca <!-- hazla-fin: … --> del último comentario de una
+   sesión (la deja la rutina «Hazla ya»). null si no hay. */
+export const FIN_HAZLA = { 'no-se-puede':'No se puede hacer desde la nube', 'sin-marca':'No encontró tu petición (faltaba la nota del panel)', parada:'Se paró a mitad', cortada:'Se cortó antes de acabar' };
+export function finHazla(comentarios){
+  const ses = (comentarios || []).filter(c => origen(c) === 'sesion' && /<!--\s*hazla-fin:/.test(String(c.body || '')));
+  const c = ses[ses.length - 1]; if (!c) return null;
+  const m = String(c.body).match(/<!--\s*hazla-fin:\s*([a-z-]{1,30})\s*-->/);
+  return { tipo:m ? m[1] : 'otro', texto:FIN_HAZLA[m && m[1]] || null, body:c.body, cuando:c.created_at || c.createdAt || null };
 }
 export function agenteDe(body){ const m = String(body || '').match(/<!--\s*agente:([a-z0-9-]{1,30})\s*-->/); return m ? m[1] : null; }
 
@@ -619,4 +641,44 @@ export function leerInformeSEO(body){
     out.periodos[dias] = { desde:rango ? rango[1] : null, hasta:rango ? rango[2] : null, webs };
   });
   return Object.keys(out.periodos).length ? out : null;
+}
+
+/* ---------- la salud de cada producto ----------
+   La escribe el vigía del Mac en la tarea CERRADA #734 (`<!-- salud {…} -->`): las líneas del
+   Comprobador y del Cuidador del centro y los errores de pantalla de MomoCheck. El panel solo la lee. */
+export const TAREA_SALUD = 734;
+const RE_SALUD = /<!--\s*salud\s+(\{[^\n]*\})\s*-->/;
+const ESTADOS_SALUD = ['rojo', 'ambar', 'ok', 'info'];
+export function leerSalud(body){
+  const m = String(body || '').match(RE_SALUD);
+  if (!m) return null;
+  let j; try { j = JSON.parse(m[1]); } catch (_) { return null; }
+  if (!j || typeof j.leido !== 'string' || isNaN(Date.parse(j.leido)) || !Array.isArray(j.lineas)) return null;
+  const t = (s, n) => typeof s === 'string' ? s.slice(0, n) : '';
+  return {
+    leido:j.leido,
+    fallos:(Array.isArray(j.fallos) ? j.fallos : []).map(x => t(x, 240)).filter(Boolean).slice(0, 10),
+    centro:t(j.centro, 12) || null, quitadas:Number.isInteger(j.quitadas) ? j.quitadas : 0, recortadas:Math.max(0, j.lineas.length - 300),
+    lineas:j.lineas.slice(0, 300).filter(x => x && ESTADOS_SALUD.includes(x.estado) && IDS.includes(x.producto)).map(x => ({ fuente:t(x.fuente, 20), seccion:t(x.seccion, 80), estado:x.estado, texto:t(x.texto, 220), producto:x.producto })),
+    momocheck:j.momocheck && Array.isArray(j.momocheck.errores) ? { errores:j.momocheck.errores.slice(0, 11).map(e => ({ empresa:t(e.empresa, 80), n:Number.isInteger(e.n) ? e.n : 0, ultimo:typeof e.ultimo === 'string' && !isNaN(Date.parse(e.ultimo)) ? e.ultimo : null, mensaje:t(e.mensaje, 160) })) } : null
+  };
+}
+/* Lo que paga cada cliente, de las líneas del Cuidador («AGM ÁGUILAS SL · 50 € · fichan…»). Solo las
+   de cliente (no las de detalle); si una no trae importe, no se cuenta y se dice. */
+export function ingresosDe(lineas){
+  const out = { total:0, clientes:[], sinImporte:0 };
+  (lineas || []).filter(x => x.fuente === 'clientes' && x.producto !== 'negocio').forEach(x => {
+    const m = String(x.texto).match(/^([^:·]{2,80}?)\s+·\s+(?:[^·]*?\b)?(\d+(?:[.,]\d+)?)\s*€/);
+    if (!m) { if (/^[^:]{2,80}\s+·/.test(x.texto) && !/:/.test(x.texto.split(' · ')[0])) out.sinImporte++; return; }
+    if (/:/.test(m[1])) return; /* una línea de detalle («Cliente: …») */
+    const v = Number(m[2].replace(',', '.'));
+    out.clientes.push({ nombre:m[1].trim(), producto:x.producto, euros:v });
+    out.total += v;
+  });
+  return out;
+}
+export function textoSalud(est){
+  const rojos = est.lineas.filter(x => x.estado === 'rojo').length + est.fallos.length;
+  return '**No es una tarea.** Aquí escribe el Mac de Jota, unas veces al día, lo que dicen el Comprobador y el Cuidador del centro y los errores de MomoCheck, y el panel lo lee (lo cuenta el `CLAUDE.md` de `momoia-panel`). Solo empresas y cifras: ningún nombre de trabajador.\n\n' +
+    'Leído ' + est.leido.slice(0, 16).replace('T', ' a las ') + ' (hora UTC): ' + rojos + ' en rojo.\n\n<!-- salud ' + JSON.stringify(est).replace(/-->/g, '--\\u003e') + ' -->\n';
 }
