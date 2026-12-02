@@ -402,7 +402,7 @@ export function avisosCampana(tareas, hoy){
   const isoD = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   tareas.forEach(t => {
     if (t.roto) out.push({ clave:'roto:' + t.n + ':' + String(t.huella || t.actualizada || '').replace(/[^0-9a-z-]/g, '').slice(0, 40), tipo:'roto', n:t.n, producto:t.producto, t:t.t });
-    else if (t.mia) out.push({ clave:'toca:' + t.n, tipo:'toca', n:t.n, producto:t.producto, t:t.t });
+    else if (t.mia) out.push({ clave:'toca:' + t.n + (t.marca ? ':' + String(t.marca).replace(/[^0-9a-z-]/g, '').slice(0, 40) : ''), tipo:'toca', n:t.n, producto:t.producto, t:t.t });
     else if (t.f && !t.f.sinDia){
       const dias = Math.round((t.f.d - d0) / 864e5);
       if (dias === 0 || dias === 1) out.push({ clave:'vence:' + t.n + ':' + isoD(t.f.d), tipo:'vence', n:t.n, producto:t.producto, t:t.t, dias });
