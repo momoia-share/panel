@@ -466,18 +466,22 @@ export function textoAgente(ag, dicho, cuando){
 /* Cómo acabó lo que se pidió a Claude: la marca <!-- hazla-fin: … --> del último comentario de una
    sesión (la deja la rutina «Hazla ya»). null si no hay. */
 export const FIN_HAZLA = { 'no-se-puede':'No se puede hacer desde la nube', 'sin-marca':'No encontró tu petición (faltaba la nota del panel)', parada:'Se paró a mitad', cortada:'Se cortó antes de acabar' };
+/* Sin lo que va entre comillas invertidas ni los bloques de código: una marca citada como ejemplo
+   («`<!-- hazla-fin: pr -->`») no cuenta. Lo usan el panel y el vigía del Mac. */
+export const sinCodigo = b => String(b || '').replace(/^(```|~~~)[^\n]*\n[\s\S]*?^\1[ \t]*$/gm, '').replace(/`[^`\n]*`/g, '');
 export function finHazla(comentarios){
-  const ses = (comentarios || []).filter(c => origen(c) === 'sesion' && /<!--\s*hazla-fin:/.test(String(c.body || '')));
+  const ses = (comentarios || []).filter(c => origen(c) === 'sesion' && /<!--\s*hazla-fin:/.test(sinCodigo(c.body)));
   const c = ses[ses.length - 1]; if (!c) return null;
-  const m = String(c.body).match(/<!--\s*hazla-fin:\s*([a-z-]{1,30})\s*-->/);
+  const m = sinCodigo(c.body).match(/<!--\s*hazla-fin:\s*([a-z-]{1,30})\s*-->/);
   return { tipo:m ? m[1] : 'otro', texto:FIN_HAZLA[m && m[1]] || null, body:c.body, cuando:c.created_at || c.createdAt || null };
 }
 export function agenteDe(body){ const m = String(body || '').match(/<!--\s*agente:([a-z0-9-]{1,30})\s*-->/); return m ? m[1] : null; }
 
 /* ---------- las sesiones de IA ----------
    El Mac (scripts/vigia.mjs) escribe cómo están sus sesiones en otra tarea CERRADA del tablero,
-   en una línea invisible «<!-- sesiones {…} -->». El panel solo la lee. Todo lo que trae se trata
-   como texto (se escapa al pintarlo) y se comprueba su forma. */
+   en una línea invisible «<!-- sesiones {…} -->». La lee la rutina «Hazla ya» (para no pisar una
+   sesión que trabaja en ese repo); el panel solo mira su hora, la señal de vida del Mac (la sección
+   «Sesiones de IA» se quitó el 2-dic). Todo lo que trae se comprueba antes de usarlo. */
 export const TAREA_SESIONES = 731; /* cerrada a propósito */
 const ESTADOS_SESION = ['espera', 'trabaja', 'revisar', 'terminada', 'otra'];
 const RE_SESIONES = /<!--\s*sesiones\s+(\{[^\n]*\})\s*-->/;
@@ -498,7 +502,6 @@ export function leerEstadoSesiones(body){
   };
 }
 /* La dirección para abrir una sesión en Claude (Remote Control): solo con la forma que debe tener. */
-export function enlaceSesion(remota){ return remota && /^session_[A-Za-z0-9]{10,40}$/.test(remota) ? 'https://claude.ai/code/' + remota : null; }
 export function textoSesiones(estado){
   const n = k => estado.sesiones.filter(s => s.estado === k).length;
   return '**No es una tarea.** Aquí escribe el Mac de Jota, cada pocos minutos, cómo están sus sesiones de IA, y el panel lo lee (lo cuenta el `CLAUDE.md` de `momoia-panel`). No hace falta tocarlo.\n\n' +
