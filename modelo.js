@@ -22,7 +22,7 @@ const IDS = PRODUCTOS.map(p => p.id);
 export const ETQ = {
   urgente:'🔴 urgente', pronto:'🟠 pronto', 'algun-dia':'🟡 algun dia',
   fecha:'⏰ con fecha', decidir:'🗳️ para decidir', sinTi:'🤖 sin ti', compartido:'⚠️ compartido',
-  ideas:'💡 ideas', foco:'🎯 foco', buzon:'📥 buzon'
+  ideas:'💡 ideas', foco:'🎯 foco', buzon:'📥 buzon', hazla:'🚀 hazla ya', agente:'🤖 agente'
 };
 const URGENCIAS = ['urgente', 'pronto', 'algun-dia'];
 
@@ -56,6 +56,8 @@ export function tareaDeIssue(issue){
     espera:esp ? esp.replace(/^espera:\s*/, '') : null,
     decidir:l.includes(ETQ.decidir),
     sinTi:l.includes(ETQ.sinTi),
+    hazla:l.includes(ETQ.hazla),
+    agente:l.includes(ETQ.agente),
     compartido:l.includes(ETQ.compartido),
     talla:talla ? talla.replace(/^talla:\s*/, '') : null,
     tipo:l.includes(ETQ.ideas) ? 'ideas' : l.includes(ETQ.foco) ? 'foco' : /^Comprobar/i.test(resto) ? 'comprobar' : 'tarea',
@@ -422,3 +424,25 @@ export function tituloDeApunte(texto){
 export function etiquetasApunte(producto){
   return [ETQ.buzon].concat(IDS.includes(producto) ? [producto] : []);
 }
+
+/* ---------- «Hazla ya» y los agentes ----------
+   El panel lo deja pedido en el tablero (la etiqueta `🚀 hazla ya` y lo que diga Jota) y la rutina
+   «Hazla ya» de Claude en la nube lo recoge (claude-global/rutinas/hazla-ya.md del centro). */
+export function etiquetasConHazla(etiquetas){ return etiquetas.includes(ETQ.hazla) ? etiquetas.slice() : etiquetas.concat([ETQ.hazla]); }
+export function etiquetasSinHazla(etiquetas){ return etiquetas.filter(x => x !== ETQ.hazla); }
+export function etiquetasAgente(){ return [ETQ.hazla, ETQ.agente]; }
+export function textoHazla(instrucciones){
+  const i = String(instrucciones || '').trim();
+  return '🚀 **Hazla ya.**' + (i ? ' ' + i : '') + '\n\n' +
+    'Lo pide Jota desde el panel: hazla, compruébala y, si es de poco riesgo, publícala. Si toca dinero, la base de datos, fichajes o claves, pídele el OK antes de producción. Una sesión por producto y el revisor para lo de la regla 6, como siempre. Al acabar, /cierre.\n\n<!-- hazla-ya -->';
+}
+const PUEDE_TXT = { leer:'solo leer y contarlo', proponer:'proponer; Jota confirma antes de cambiar nada', redactar:'dejar un texto escrito; Jota lo revisa y lo manda él. Nunca lo envíes' };
+export function textoAgente(ag, dicho, cuando){
+  const d = String(dicho || '').trim();
+  return '**Encargo para un agente**, lanzado por Jota desde el panel' + (cuando ? ' (' + cuando + ')' : '') + '.\n\n' +
+    '- **Agente:** ' + ag.nombre + '\n- **Qué tiene que hacer:** ' + ag.orden + '\n' +
+    (ag.pide ? '- **' + ag.pide + '** ' + (d || '—') + '\n' : (d ? '- **Lo que añade Jota:** ' + d + '\n' : '')) +
+    '- **Qué puede tocar:** ' + (PUEDE_TXT[ag.puede] || 'solo leer') + '.\n\n' +
+    'Cuando acabe: el resultado como comentario en esta tarea, en español y con palabras de todos los días (arriba, cinco líneas como mucho; debajo, el detalle), y se cierra. Si necesita una decisión de Jota, se queda abierta con la pregunta.\n\n<!-- agente:' + ag.id + ' -->';
+}
+export function agenteDe(body){ const m = String(body || '').match(/<!--\s*agente:([a-z0-9-]{1,30})\s*-->/); return m ? m[1] : null; }

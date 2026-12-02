@@ -705,6 +705,18 @@ input,textarea,select{font-size:16px!important}
 #apuntar-voz.oyendo{background:var(--falta);color:var(--momo-tinta);animation:pulso-voz 1s ease-in-out infinite}
 @keyframes pulso-voz{50%{transform:scale(1.05)}}
 .fab-apuntar{display:none}
+/* agentes */
+.agentes{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+.agente{display:flex;flex-direction:column;gap:8px;align-items:flex-start;padding:16px;border:2.5px solid var(--borde);border-radius:16px;background:var(--papel);box-shadow:4px 4px 0 var(--sombra)}
+.agente h3{margin:0;font:800 19px/1.15 var(--f-titulo);letter-spacing:-.02em}
+.agente p{margin:0;color:var(--suave);font-size:14.5px;flex:1}
+.agente.abierto{grid-column:1/-1;box-shadow:5px 5px 0 var(--lima)}
+.agente-form{display:grid;gap:8px;width:100%}
+.agente-form label{font-weight:700}
+.agente-form input{width:100%;padding:10px 12px;border:2.5px solid var(--borde);border-radius:12px;background:var(--fondo);color:var(--texto);font-size:16px}
+.agente-botones{display:flex;gap:10px;flex-wrap:wrap}
+.agente-res .texto-md{margin-top:8px}
+.ses-sub{display:block;margin-top:4px}
 @media (max-width:760px){
   .btn-apuntar{display:none}
   .fab-apuntar{display:grid;place-items:center;position:fixed;right:18px;bottom:calc(18px + env(safe-area-inset-bottom));z-index:40;width:60px;height:60px;border-radius:20px;border:var(--g) solid var(--borde);background:var(--lima);color:var(--sobre-lima);box-shadow:4px 4px 0 var(--sombra);transition:transform .12s}

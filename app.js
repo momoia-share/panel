@@ -4,8 +4,9 @@
    se escribe en el tablero de verdad (tablero.js). */
 import { PRODUCTOS, URL_TABLERO, MESES, MESES_L, ETQ, tareaDeIssue, parseFecha as leerFecha, fmtCorta as escribirFecha,
   tituloConFecha, etiquetasConUrgencia, etiquetasConFecha, leerFoco, leerCajon, fichaDe, letrasDe, origen, contestada,
-  conMarca, md, esc, partirTitulo, fechaFicha, resumenUltimo, tituloDeApunte, leerVistos, conVistos, avisosCampana, TAREA_APARATOS, TAREA_VISTOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato } from './modelo.js';
+  conMarca, md, esc, partirTitulo, fechaFicha, resumenUltimo, tituloDeApunte, etiquetasConHazla, etiquetasSinHazla, textoHazla, textoAgente, agenteDe, leerVistos, conVistos, avisosCampana, TAREA_APARATOS, TAREA_VISTOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato } from './modelo.js';
 import { crearTablero, llaveValida } from './tablero.js';
+import { AGENTES, PUEDE } from './agentes.js';
 
 /* Dentro de otra página no se abre: nadie puede enmarcar el panel y hacer que Jota pulse sin ver. */
 if (window.top !== window.self){ document.body.textContent = 'El panel no se abre dentro de otra página.'; throw new Error('enmarcado'); }
@@ -91,8 +92,10 @@ function calcular(){
 function T(n){ return TTN.get(+n) || null; }
 function dias(t){ return t.f ? Math.round((t.f.d - HOY) / DIA) : null; }
 function esTarde(t){ return !!(t.f && !t.f.sinDia && dias(t) < 0); }
-function esMia(t){ return (t.espera === 'jota' || t.decidir) && !(t.dec && t.dec.tipo !== 'lunes'); }
-function abiertas(){ return TT.filter(function(t){ return !t.hecha && t.tipo !== 'foco'; }); }
+/* Le toca a Jota: espera a él o es una decisión, y no la ha contestado ya ni se la ha pedido a Claude. */
+function esMia(t){ return (t.espera === 'jota' || t.decidir) && !(t.dec && t.dec.tipo !== 'lunes') && !t.hazla; }
+/* Los encargos a agentes no son tareas de Jota: salen solo en Agentes. */
+function abiertas(){ return TT.filter(function(t){ return !t.hecha && t.tipo !== 'foco' && !t.agente; }); }
 function estadoFecha(t){
   if (!t.f) return null;
   if (t.f.sinDia) return { txt:'En ' + MESES_L[t.f.mes] + ', sin día', tarde:false };
@@ -296,6 +299,7 @@ function chipsDe(t){
   var f = estadoFecha(t); if (f) c.push('<span class="chip ' + (f.tarde ? 'tarde' : '') + '">' + esc(f.txt) + '</span>');
   if (t.espera && t.espera !== 'jota') c.push('<span class="chip">Espera a ' + esc(NOMBRES[t.espera] || t.espera) + '</span>');
   if (t.sinTi) c.push('<span class="chip ia">La IA sola</span>');
+  if (t.hazla) c.push('<span class="chip ia">Claude la hará</span>');
   if (t.tipo === 'comprobar') c.push('<span class="chip">Comprobar</span>');
   if (t.talla) c.push('<span class="chip">Talla ' + esc(t.talla) + '</span>');
   if (t.compartido) c.push('<span class="chip">Compartida</span>');
@@ -340,9 +344,10 @@ var SECC = {
   decisiones:{ nombre:'Decisiones', c:'var(--papel)', s:'var(--texto)', ico:'cartas' },
   fechas:{ nombre:'Fechas', c:'var(--hueco)', s:'var(--texto)', ico:'cal' },
   ideas:{ nombre:'Ideas', c:'var(--papel)', s:'var(--texto)', ico:'bombilla' },
+  agentes:{ nombre:'Agentes', c:'var(--tinta)', s:'var(--fondo)', ico:'sube' },
   avisos:{ nombre:'Avisos', c:'var(--hueco)', s:'var(--texto)', ico:'campana' }
 };
-var ORDEN_PILA = ['hoy','foco','decisiones','fechas','producto-momocheck','producto-momotpv','producto-momofactu','producto-momodoc','producto-negocio','producto-personal','ideas','avisos'];
+var ORDEN_PILA = ['hoy','foco','decisiones','agentes','fechas','producto-momocheck','producto-momotpv','producto-momofactu','producto-momodoc','producto-negocio','producto-personal','ideas','avisos'];
 function infoSec(id){
   if (id.indexOf('producto-') === 0){ var p = PROD[id.slice(9)]; return { nombre:p.nombre, c:colorP(p.id), s:'var(--s-' + p.id + ')', p:p }; }
   return SECC[id];
@@ -537,6 +542,7 @@ function datosTarjeta(id){
   if (id === 'decisiones'){ var dp = decisionesPendientes(); r.num = dp.length; r.mas = dp[0] ? 'Arriba del mazo: ' + esc(dp[0].t) : 'Mazo vacío.'; r.pi = 'Una a una'; r.pd = 'Teclas 1 · 2'; }
   if (id === 'fechas'){ var fut = porFecha(ab.filter(function(t){ return t.f && !t.f.sinDia && dias(t) >= 0; })); r.num = ab.filter(function(t){ return t.f; }).length; r.mas = fut[0] ? 'Lo próximo, ' + fmtCorta(fut[0].f.d) + ': ' + esc(fut[0].t) : ''; r.pi = 'Calendario'; r.pd = fut.filter(function(t){ return dias(t) < 7; }).length + ' esta semana'; }
   if (id === 'ideas'){ var ni = 0, nc = 0; D.productos.forEach(function(p){ ni += ideasDe(p.id).length + cajonDe(p.id).length; if (D.cajones[p.id]) nc += D.cajones[p.id].length; }); r.num = ni; r.mas = 'El cajón de cada producto. Lo que no empuja el foco espera aquí.'; r.pi = nc + (nc === 1 ? ' cajón' : ' cajones'); r.pd = 'Pasar al foco'; }
+  if (id === 'agentes'){ var ta = tareasAgente(), enM = ta.filter(function(x){ return x.abierta; }).length; r.num = AGENTES.length; r.mas = enM ? enM + ' en marcha · ' + (ta.length - enM) + ' hechos esta semana' : 'Encargos para Claude: cómo está todo, el foco de hoy, preparar una visita…'; r.pi = 'Lánzalos cuando quieras'; r.pd = enM ? enM + ' esperando' : ''; }
   if (id === 'avisos'){ var nv2 = VIS.estado ? nuevosCampana().length : null; r.num = nv2; r.mas = (nv2 == null ? 'Mirando qué viste ya' : nv2 ? nv2 + ' nuevos en la campana' : 'Nada nuevo en la campana') + ' · ' + c.tarde.length + ' con retraso'; r.pi = 'La campana'; r.pd = 'Y el resumen del día'; }
   return r;
 }
@@ -752,6 +758,8 @@ function construirSeccion(id){
         (todo > 6 ? '<button class="btn btn-chico" type="button" data-cajon="' + p.id + '" style="justify-self:start">' + (abierto ? 'Recoger' : 'Ver las ' + todo) + '</button>' : '') + '</div></section>';
     }).join('') + '</div>';
     r.cuentas = cuenta(tot, 'ideas guardadas', 'i1');
+  } else if (id === 'agentes'){
+    seccionAgentes(r);
   } else if (id === 'avisos'){
     r.titulo = 'Avisos';
     r.sub = 'Arriba, la campana: solo lo nuevo que te toca, lo roto y lo que vence. Debajo, el resumen del día.';
@@ -872,6 +880,88 @@ async function apuntar(btn){
 async function deshacerApunte(nn){
   try { await TAB.cerrarSinHacer(nn, conMarca('Lo apunté sin querer: no hay que hacer nada.')); ISSUES.delete(nn); tostada('<b>Quitado del buzón.</b> Queda cerrada como «no hacer».', { gesto:'contenta' }); refrescar(); }
   catch (e){ avisoError(e, 'No se ha podido quitar'); }
+}
+
+
+/* ================= «Hazla ya» y los agentes (Jota, 2-dic) =================
+   El panel lo deja pedido en el tablero; lo hace la rutina «Hazla ya» de Claude en la nube, con las
+   reglas de siempre (una sesión por producto, el revisor, el OK de Jota para lo de riesgo). Mientras
+   esa rutina no esté puesta, lo pedido espera en el tablero y el panel lo dice. */
+async function hazlaYa(nn, btn){
+  var ins = ($('#th-hazla') && $('#th-hazla').value.trim()) || '';
+  if (OCUPADO[nn]) return;
+  var com = null;
+  try {
+    var antes = await cambiarTarea(nn, function(i){ return { labels:etiquetasConHazla(nombresEtq(i)) }; }, btn);
+    if (!antes) return;
+    try { com = await TAB.comentar(nn, conMarca(textoHazla(ins))); var iss = ISSUES.get(nn); if (iss && iss.ultimo !== undefined) ponerUltimo(nn, resumenUltimo(com)); }
+    catch (e){ avisoError(e, 'Se puso «Hazla ya», pero no se pudo dejar la nota'); }
+    if ($('#th-hazla')) $('#th-hazla').value = '';
+    tostada('<b>Pedido: Claude la hará.</b> La recoge la rutina «Hazla ya»; te pedirá el OK si es de riesgo.', { gesto:'hecho', deshacer:function(){ quitarHazla(nn, com && com.id); } });
+    refrescar();
+  } catch (e){ avisoError(e, 'No se ha pedido'); }
+}
+async function quitarHazla(nn, comId){
+  try {
+    var a = await cambiarTarea(nn, function(i){ return { labels:etiquetasSinHazla(nombresEtq(i)) }; }, null);
+    if (!a) return;
+    if (comId){ try { await TAB.borrarComentario(comId); } catch (_) { tostada('<b>Quitado, pero la nota «Hazla ya» sigue en la tarea.</b> Bórrala en el tablero.', { gesto:'falta' }); } } // callado: lo dice la tostada
+    tostada('<b>Ya no.</b> Quitado «Hazla ya».', { gesto:'contenta' }); refrescar();
+  } catch (e){ avisoError(e, 'No se ha podido quitar'); }
+}
+var AGN = { abierto:null, res:new Map() };
+function agentePorId(id){ return AGENTES.filter(function(a){ return a.id === id; })[0] || null; }
+function tareasAgente(){
+  var ab = TT.filter(function(t){ return t.agente && !t.hecha; }).map(function(t){ return { n:t.n, t:t.t, abierta:true, id:agenteDe((ISSUES.get(t.n) || {}).body) }; });
+  var ce = Array.from(CERRADAS.values()).filter(function(i){ return (i.labels || []).indexOf(ETQ.agente) >= 0; }).map(function(i){ return { n:i.number, t:partirTitulo(i.title).resto, abierta:false, cerrada:diaLocal(i.closed_at), id:agenteDe(i.body) }; });
+  return ab.concat(ce).sort(function(a, b){ return b.n - a.n; });
+}
+function seccionAgentes(r){
+  r.titulo = 'Agentes';
+  r.sub = 'Encargos que lanzas cuando quieras. Lo recoge Claude en la nube y el resultado vuelve aquí. Ninguno manda nada ni cambia nada sin tu OK.';
+  var hechos = tareasAgente();
+  r.cuentas = cuenta(AGENTES.length, 'agentes', 'g1') + cuenta(hechos.filter(function(x){ return x.abierta; }).length, 'en marcha', 'g2');
+  var tarjetas = '<div class="agentes">' + AGENTES.map(function(a){
+    var abierto = AGN.abierto === a.id;
+    return '<article class="agente' + (abierto ? ' abierto' : '') + '"><h3>' + esc(a.nombre) + '</h3><p>' + esc(a.que) + '</p><span class="chip">' + esc(PUEDE[a.puede] || '') + '</span>' +
+      (abierto ? '<div class="agente-form">' + (a.pide ? '<label for="agente-dicho">' + esc(a.pide) + '</label>' : '<label for="agente-dicho">¿Algo que añadir? (si no, vacío)</label>') +
+        '<input id="agente-dicho" type="text" maxlength="500" autocomplete="off"><div class="agente-botones"><button class="btn btn-lima" type="button" data-agente-ok="' + a.id + '">Lanzarlo</button><button class="btn" type="button" data-agente="">Cancelar</button></div></div>'
+        : '<button class="btn btn-chico" type="button" data-agente="' + a.id + '">Lanzar</button>') + '</article>';
+  }).join('') + '</div>';
+  var lista = hechos.length ? '<div class="filas">' + hechos.map(function(x){
+    var res = AGN.res.get(x.n);
+    return '<div class="fila agente-res"><span class="f-n">' + x.n + '</span><span class="f-t"><b>' + esc(x.t) + '</b>' +
+      '<span class="ses-sub">' + (x.abierta ? '<span class="chip ia">Esperando a Claude</span>' : '<span class="chip">Hecho el ' + esc(fmtCorta(deIso(x.cerrada))) + '</span>') + '</span>' +
+      (res ? (res.estado === 'cargando' ? '<span class="th-nota cargando">Leyendo…</span>' : res.estado === 'error' ? '<span class="th-nota">No se pudo leer: ' + esc(res.error) + '</span>' : res.html ? '<div class="texto-md">' + res.html + '</div>' : '<span class="th-nota">Todavía no hay respuesta de Claude.</span>') : '') +
+      '</span><span class="f-der">' + (res && res.estado === 'ok' ? '' : '<button class="btn btn-chico" type="button" data-agente-ver="' + x.n + '">Ver lo que dice</button>') + '<a class="btn btn-chico" href="' + TABLERO(x.n) + '" target="_blank" rel="noopener noreferrer" aria-label="Abrir la ' + x.n + ' en el tablero">' + ico('flecha') + '</a></span></div>';
+  }).join('') + '</div>' : '<div class="vacio">' + momo('var(--lima)', 40, { vivo:false }) + '<span>Todavía no has lanzado ninguno.</span></div>';
+  r.cuerpo = '<section class="grupo"><div class="grupo-cab"><h2>Lánzalos cuando quieras</h2></div>' + tarjetas + '</section>' +
+    '<section class="grupo"><div class="grupo-cab"><h2>Lo que han hecho</h2><span class="cnt mono">' + hechos.length + '</span><span class="nota">Lo de los últimos siete días</span></div>' + lista + '</section>' +
+    '<p class="th-nota">Los recoge la rutina «Hazla ya» de Claude en la nube, una vez por hora. Si aún no está puesta, lo pedido espera en el tablero.</p>';
+  return r;
+}
+async function lanzarAgente(id, btn){
+  var a = agentePorId(id); if (!a) return;
+  var dicho = (($('#agente-dicho') || {}).value || '').trim();
+  if (a.pide && !dicho){ var inp = $('#agente-dicho'); if (inp){ inp.focus(); inp.placeholder = 'Hace falta esto para que pueda hacerlo'; } return; }
+  ocupando(btn, true);
+  var ahora = new Date(), cuando = fmtCorta(HOY) + ' a las ' + pad(ahora.getHours()) + ':' + pad(ahora.getMinutes());
+  var titulo = '🤖 ' + a.nombre + (dicho ? ': ' + (dicho.length > 70 ? dicho.slice(0, 68) + '…' : dicho) : '');
+  try {
+    var nueva = await TAB.lanzarAgente(titulo, conMarca(textoAgente(a, dicho, cuando)));
+    ISSUES.set(nueva.number, recortar(nueva)); AGN.abierto = null;
+    tostada('<b>Lanzado: «' + esc(a.nombre) + '».</b> Lo recoge Claude en la nube; el resultado sale aquí.', { gesto:'hecho', deshacer:function(){ deshacerApunte(nueva.number); } });
+    refrescar();
+  } catch (e){ avisoError(e, 'No se ha lanzado'); }
+  finally { ocupando(btn, false); }
+}
+async function verResultado(nn){
+  AGN.res.set(nn, { estado:'cargando' }); refrescarSeccion();
+  try {
+    var cs = await TAB.comentarios(nn), ult = cs.filter(function(c){ return origen(c) === 'sesion'; }).pop();
+    AGN.res.set(nn, { estado:'ok', html:ult ? md(ult.body) : '' });
+  } catch (e){ AGN.res.set(nn, { estado:'error', error:e.message || 'error' }); }
+  if (ruta.sec === 'agentes') refrescarSeccion();
 }
 
 /* ================= la campana (Jota, 2-dic: «las notificaciones son un caos») =================
@@ -1290,6 +1380,9 @@ function pintarTarea(nn){
       [[hoy7, 'Mañana'], [lunes, 'El lunes'], [semana, 'En una semana'], [finMes, 'Fin de mes']].map(function(x){ return '<button class="btn btn-chico" type="button" data-aplazar="' + iso(x[0]) + '">' + x[1] + ' <span class="mono" style="opacity:.7">' + fmtCorta(x[0]) + '</span></button>'; }).join('') +
       '<span class="otra-fecha"><label class="oculto" for="th-fecha">Otra fecha</label><input type="date" id="th-fecha" min="' + iso(HOY) + '" max="' + (HOY.getFullYear() + 3) + '-12-31" value="' + (t.f && !t.f.sinDia ? iso(t.f.d) : '') + '"><button class="btn btn-chico" type="button" id="th-fecha-ok">Aplazar a ese día</button></span></div></div>' +
     '<div class="th-bloque"><h3>Urgencia</h3><div class="seg" role="group" aria-label="Urgencia">' + [['urgente','Urgente'],['pronto','Pronto'],['algun-dia','Algún día']].map(function(x){ return '<button type="button" data-urg="' + x[0] + '" aria-pressed="' + (t.urgencia === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div></div>') +
+    (t.hecha || t.tipo === 'foco' || t.tipo === 'ideas' ? '' : '<div class="th-bloque"><h3>Que la haga Claude</h3>' + (t.hazla
+      ? '<div class="th-acciones"><span class="chip ia">Pedido: Claude la hará</span><button class="btn btn-chico" type="button" data-hazla-quitar="' + t.n + '">Ya no</button></div><p class="th-nota">La recoge la rutina «Hazla ya» de Claude en la nube. Si toca dinero, la base de datos, fichajes o claves, te pedirá el OK antes de publicar.</p>'
+      : '<label class="oculto" for="th-hazla">Instrucciones para Claude</label><textarea class="caja-texto" id="th-hazla" maxlength="4000" placeholder="Si quieres, cómo la quieres («hazla así…»). Si no, vacío."></textarea><div style="margin-top:10px"><button class="btn btn-lima" type="button" id="th-hazla-ok">🚀 Hazla ya</button></div><p class="th-nota">Claude la hace, la comprueba y, si es de poco riesgo, la publica. Lo de riesgo (dinero, base de datos, fichajes, claves) te lo pregunta antes.</p>') + '</div>') +
     (t.hecha ? '' : '<div class="th-bloque"><h3>Escribir en la tarea</h3><label class="oculto" for="th-com">Escribe un comentario</label><textarea class="caja-texto" id="th-com" maxlength="20000" placeholder="Lo que quieras dejar dicho en esta tarea. Las sesiones lo leen como una instrucción tuya.">' + esc(borrador) + '</textarea><div style="margin-top:10px"><button class="btn btn-chico" type="button" id="th-com-guardar">Publicar en la tarea</button></div></div>') +
     '<div id="th-detalle">' + detalleHTML(nn) + '</div></div></article>';
   capa.hidden = false;
@@ -1711,6 +1804,11 @@ document.addEventListener('click', function(e){
   if (e.target.closest('[data-recargar]') || e.target.closest('#foto')){ cargar(); return; }
   if (e.target.closest('[data-desconectar]')){ desconectar(); return; }
   if ((el = e.target.closest('[data-avisos]'))){ avisos(el.dataset.avisos, el); return; }
+  if ((el = e.target.closest('#th-hazla-ok'))){ hazlaYa(ruta.tarea, el); return; }
+  if ((el = e.target.closest('[data-hazla-quitar]'))){ quitarHazla(+el.dataset.hazlaQuitar, null); return; }
+  if ((el = e.target.closest('[data-agente-ok]'))){ lanzarAgente(el.dataset.agenteOk, el); return; }
+  if ((el = e.target.closest('[data-agente]'))){ AGN.abierto = el.dataset.agente || null; refrescarSeccion(); var ad = $('#agente-dicho'); if (ad) ad.focus(); return; }
+  if ((el = e.target.closest('[data-agente-ver]'))){ verResultado(+el.dataset.agenteVer); return; }
   if (e.target.closest('#btn-apuntar') || e.target.closest('#fab-apuntar')){ abrirApuntar(''); return; }
   if (e.target.closest('[data-cerrar-apuntar]')){ cerrarApuntar(); return; }
   if ((el = e.target.closest('#apuntar-voz'))){ dictar(el); return; }
@@ -1781,7 +1879,7 @@ document.addEventListener('keydown', function(e){
 /* Lo justo de cada tarea. El texto entero solo de las que hacen falta en las listas (el foco, los
    cajones y las fichas de decisión); el de las demás se lee al abrirlas. */
 function recortar(i){
-  var l = nombresEtq(i), conTexto = l.indexOf(ETQ.foco) >= 0 || l.indexOf(ETQ.ideas) >= 0 || l.indexOf(ETQ.decidir) >= 0 || i.title === TITULO_ROJO;
+  var l = nombresEtq(i), conTexto = l.indexOf(ETQ.foco) >= 0 || l.indexOf(ETQ.ideas) >= 0 || l.indexOf(ETQ.decidir) >= 0 || i.title === TITULO_ROJO || l.indexOf(ETQ.agente) >= 0;
   return { number:i.number, title:i.title, labels:l, state:i.state, updated_at:i.updated_at, closed_at:i.closed_at || null, body:conTexto ? (i.body || '') : '',
     ultimo:i.ultimo === undefined ? undefined : (l.indexOf(ETQ.decidir) >= 0 || l.indexOf('espera: jota') >= 0 ? resumenUltimo(i.ultimo) : null),
     esperaDesde:i.esperaDesde || null };
