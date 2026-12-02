@@ -4,7 +4,7 @@
    se escribe en el tablero de verdad (tablero.js). */
 import { PRODUCTOS, URL_TABLERO, MESES, MESES_L, ETQ, tareaDeIssue, parseFecha as leerFecha, fmtCorta as escribirFecha,
   tituloConFecha, etiquetasConUrgencia, etiquetasConFecha, leerFoco, leerCajon, fichaDe, letrasDe, origen, contestada,
-  conMarca, md, esc, partirTitulo, fechaFicha, TAREA_APARATOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato } from './modelo.js';
+  conMarca, md, esc, partirTitulo, fechaFicha, resumenUltimo, TAREA_APARATOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato } from './modelo.js';
 import { crearTablero, llaveValida } from './tablero.js';
 
 /* Dentro de otra página no se abre: nadie puede enmarcar el panel y hacer que Jota pulse sin ver. */
@@ -44,6 +44,7 @@ function diaLocal(ts){ return ts ? iso(new Date(ts)) : null; }
    (claro/oscuro, las decisiones que Jota deja para el lunes) y la última lectura, para abrir
    rápido y sin conexión (se dice siempre cuándo se leyó). */
 var D = { productos:PRODUCTOS, hechas:[], foco:null, cajones:{} };
+var ULT_SABIDO = false;
 var ISSUES = new Map();      /* abiertas, por número */
 var CERRADAS = new Map();    /* cerradas en los últimos 7 días */
 var HECHAS_AQUI = new Map(); /* cerradas desde el panel en esta visita (siguen a la vista, tachadas) */
@@ -65,8 +66,14 @@ var TT = [], TTN = new Map();
 function tareaViva(i, hecha){
   var b = tareaDeIssue(i), dec = null;
   if (b.decidir && !hecha){
+    var ud = i.ultimo !== undefined ? i.ultimo : ULTIMO[b.n];
     if (E.lunes[b.n] && E.lunes[b.n] > iso(HOY)) dec = { tipo:'lunes', cuando:E.lunes[b.n] };
-    else if (contestada(ULTIMO[b.n], fechaFicha(i.body, HOY))) dec = { tipo:'decidida', texto:resumenComentario(ULTIMO[b.n].body) };
+    else if (contestada(ud, fechaFicha(i.body, HOY))) dec = { tipo:'decidida', texto:resumenComentario(ud.body || ud.texto) };
+  } else if (b.espera === 'jota' && !hecha && contestada(i.ultimo, i.esperaDesde ? new Date(i.esperaDesde) : null)){
+    /* Jota ya escribió lo suyo: espera a que una sesión lo lea. Vuelve a «te toca» cuando escriba
+       Claude (entonces el último comentario ya no es suyo). Sale de leer el tablero: igual en todos
+       los aparatos. */
+    dec = { tipo:'contestada', texto:resumenComentario(i.ultimo.texto || i.ultimo.body) };
   }
   b.actualizada = diaLocal(i.updated_at) || b.actualizada;
   return Object.assign(b, { f:parseFecha(b.fecha), hecha:!!hecha, dec:dec });
@@ -104,8 +111,9 @@ function puntos(t){
   if (t.urgencia === 'pronto') p += 5;
   return p;
 }
+function esContestada(t){ return !!(t.dec && (t.dec.tipo === 'contestada' || t.dec.tipo === 'decidida')); }
 function primeras(){
-  return abiertas().filter(function(t){ return t.tipo !== 'ideas'; })
+  return abiertas().filter(function(t){ return t.tipo !== 'ideas' && !esContestada(t); })
     .sort(function(a, b){ return puntos(b) - puntos(a) || b.n - a.n; }).slice(0, 3);
 }
 function porque(t){
@@ -283,6 +291,7 @@ function chipsDe(t){
   var c = [];
   if (esMia(t)) c.push('<span class="chip tuya">' + (t.decidir ? 'Para decidir' : 'Te toca') + '</span>');
   if (t.dec && t.dec.tipo === 'lunes') c.push('<span class="chip">El lunes</span>');
+  if (t.dec && (t.dec.tipo === 'contestada' || t.dec.tipo === 'decidida')) c.push('<span class="chip" title="Ya escribiste lo tuyo: espera a que una sesión lo lea">Contestada</span>');
   if (t.urgencia === 'urgente') c.push('<span class="chip urgente">Urgente</span>');
   var f = estadoFecha(t); if (f) c.push('<span class="chip ' + (f.tarde ? 'tarde' : '') + '">' + esc(f.txt) + '</span>');
   if (t.espera && t.espera !== 'jota') c.push('<span class="chip">Espera a ' + esc(NOMBRES[t.espera] || t.espera) + '</span>');
@@ -368,11 +377,94 @@ async function narrar(){
   $('#chat').innerHTML = '';
   for (var i = 0; i < l.length; i++){
     if (MOV() && i > 0){ var e = escribiendo(); await espera(300); e.remove(); }
-    burbuja(l[i].html, l[i].clase);
+    var bb = burbuja(l[i].html, l[i].clase); bb.dataset.parte = i; bb.dataset.fuente = l[i].html;
+    if (i === 0) PARTE_PENDIENTE = false;
     if (l[i].gesto) gesto(narrador, l[i].gesto);
     if (MOV()) await espera(i === 0 ? 220 : 150);
   }
   narrando = false;
+  if (PARTE_PENDIENTE){ PARTE_PENDIENTE = false; actualizarParte(); }
+}
+/* Al leer otra vez el tablero, el parte no se vuelve a escribir entero: solo cambia, con un fundido,
+   la burbuja cuyo texto cambió. Si Jota ya está hablando con Momo (hay respuestas suyas), no se toca. */
+var PARTE_PENDIENTE = false;
+function actualizarParte(){
+  if (narrando){ PARTE_PENDIENTE = true; return; }
+  var chat = $('#chat'), l = lineasParte(), bs = $$('.burbuja', chat);
+  if ($$('.burbuja.yo', chat).length || $('.lectura', chat)) return;
+  if (bs.length !== l.length || bs.some(function(b){ return b.dataset.parte == null; })){
+    /* Cambió cuántas cosas hay que contar: se cambia el parte de una vez, sin volver a escribirlo. */
+    chat.innerHTML = '';
+    l.forEach(function(x, i){ var bb = burbuja(x.html, x.clase); bb.dataset.parte = i; bb.dataset.fuente = x.html; bb.style.animation = 'none'; });
+    if (MOV()) animar(chat, [{ opacity:.35 }, { opacity:1 }], { duration:260 });
+    return;
+  }
+  bs.forEach(function(b, i){
+    if (b.dataset.fuente === l[i].html) return;
+    b.dataset.fuente = l[i].html;
+    if (!MOV()){ b.innerHTML = l[i].html; return; }
+    animar(b, [{ opacity:1 }, { opacity:0, transform:'translateY(-3px)' }], { duration:160, easing:'ease-in', fill:'forwards' }).then(function(){
+      b.innerHTML = l[i].html; b.getAnimations().forEach(function(a){ a.cancel(); });
+      animar(b, [{ opacity:0, transform:'translateY(3px)' }, { opacity:1, transform:'none' }], { duration:220, easing:'cubic-bezier(.2,1.2,.4,1)' });
+    });
+  });
+}
+
+/* ================= leyendo el tablero, sin «doble carga» (Jota, 2-dic) =================
+   Al abrir, Momo lee el tablero con su animación y la pantalla aparece UNA vez, ya con lo nuevo.
+   Lo guardado de la última vez solo se enseña si no hay conexión o si la lectura tarda demasiado,
+   y entonces dice a qué hora se leyó. Las lecturas siguientes solo cambian lo que cambió. */
+var LECTURA = null, RESERVA = null, FUENTE = new WeakMap();
+function pintarEsqueleto(){
+  $('#destacadas').innerHTML = '<div class="esq esq-ticket"></div><div class="esq esq-ticket"></div><div class="esq esq-ticket"></div>';
+  $('#cifras').innerHTML = '<div class="esq esq-cifra"></div><div class="esq esq-cifra"></div><div class="esq esq-cifra"></div><div class="esq esq-cifra"></div>';
+  $('#pila').innerHTML = ORDEN_PILA.slice(0, 7).map(function(){ return '<div class="esq esq-tarjeta"></div>'; }).join('');
+  $('#rio-pista').innerHTML = '<div class="esq esq-rio"></div>';
+  $('#rio-v').innerHTML = '<div class="esq esq-rio"></div>';
+}
+function empezarLectura(total){
+  if (LECTURA) return;
+  $('#inicio').classList.add('leyendo');
+  pintarEsqueleto();
+  var chat = $('#chat'); chat.innerHTML = '';
+  var el = document.createElement('div'); el.className = 'lectura';
+  el.innerHTML = '<div class="lect-mazo" aria-hidden="true">' + PRODUCTOS.slice(0, 5).map(function(p, i){ return '<i style="--c:' + colorP(p.id) + ';--i:' + i + '"></i>'; }).join('') + '</div>' +
+    '<div class="lect-txt"><b>' + esc(saludo()) + ', Jota.</b><span>Leyendo el tablero<span class="lect-cuenta" aria-hidden="true"></span>…</span></div>' +
+    '<div class="lect-barra" aria-hidden="true"><i class="' + (total ? '' : 'indef') + '"></i></div>';
+  chat.appendChild(el);
+  if (narrador) narrador.classList.add('leyendo');
+  LECTURA = { el:el, total:total || 0 };
+}
+function avanceLectura(n){
+  if (!LECTURA) return;
+  $('.lect-cuenta', LECTURA.el).textContent = ' · ' + n + (n === 1 ? ' tarea' : ' tareas');
+  var b = $('.lect-barra i', LECTURA.el);
+  if (LECTURA.total) b.style.transform = 'scaleX(' + Math.max(.08, Math.min(.92, n / LECTURA.total)) + ')';
+}
+/* El número de la campana: mientras no se sabe, ninguno (nunca un 0 inventado). */
+function pintarInsignia(){ var b = $('#insignia-avisos'); var n = cuentas().tarde.length; b.textContent = n; b.hidden = false; }
+function acabarLectura(){
+  if (!LECTURA) return;
+  if (narrador) narrador.classList.remove('leyendo');
+  $('#inicio').classList.remove('leyendo');
+  LECTURA = null;
+}
+/* Cambia solo los hijos de `cont` que son distintos (se compara con el HTML con que se pintó cada
+   uno). Devuelve los que cambiaron, para animar o tachar solo esos. */
+function ponerHijos(cont, html){
+  var t = document.createElement('div'); t.innerHTML = html;
+  var nuevos = Array.prototype.slice.call(t.children), viejos = Array.prototype.slice.call(cont.children), cambiados = [];
+  var habia = viejos.length && !viejos[0].classList.contains('esq');
+  nuevos.forEach(function(n, i){
+    var src = n.outerHTML, v = viejos[i];
+    if (v && FUENTE.get(v) === src) return;
+    FUENTE.set(n, src);
+    if (v) cont.replaceChild(n, v); else cont.appendChild(n);
+    if (habia && v && MOV()) n.classList.add('cambia');
+    cambiados.push(n);
+  });
+  for (var k = viejos.length - 1; k >= nuevos.length; k--) cont.removeChild(viejos[k]);
+  return cambiados;
 }
 var RESPUESTAS = [
   { txt:'Enséñamelas', momo:function(){ return 'Ahí van, empezando por lo tuyo.'; }, hacer:function(){ ir('hoy'); } },
@@ -396,8 +488,9 @@ async function responder(i){
 /* ---------- inicio: destacadas, cifras, sesiones ---------- */
 function pintarDestacadas(){
   var top = primeras();
-  $('#destacadas').innerHTML = top.length ? top.map(function(t){ return ticket(t, { grande:true, porque:porque(t) }); }).join('')
-    : '<div class="vacio">' + momo('var(--lima)', 40, { vivo:false, estado:'hecho' }) + '<span>Nada urgente hoy. Buen día para lo del foco.</span></div>';
+  var cambiados = ponerHijos($('#destacadas'), top.length ? top.map(function(t){ return ticket(t, { grande:true, porque:porque(t) }); }).join('')
+    : '<div class="vacio">' + momo('var(--lima)', 40, { vivo:false, estado:'hecho' }) + '<span>Nada urgente hoy. Buen día para lo del foco.</span></div>');
+  cambiados.forEach(function(el){ tacharHechas(el); });
 }
 function pintarCifras(){
   var c = cuentas();
@@ -407,7 +500,7 @@ function pintarCifras(){
     { v:c.semana, que:'hechas en 7 días', ir:'avisos' },
     { v:c.dec, que:'decisiones en el mazo', ir:'decisiones' }
   ];
-  if (!$('#cifras').children.length){
+  if (!$('#cifras .cifra')){
     $('#cifras').innerHTML = cf.map(function(x, i){ return '<button class="cifra" type="button" data-ir="' + x.ir + '" id="cifra-' + i + '"><span class="valor" data-odo="cifra-' + i + '"></span><span class="que">' + esc(x.que) + '</span></button>'; }).join('');
   }
   cf.forEach(function(x, i){ odo($('[data-odo="cifra-' + i + '"]'), x.v, 'cifra-' + i); });
@@ -443,14 +536,13 @@ function datosTarjeta(id){
   return r;
 }
 function pintarPila(){
-  $('#pila').innerHTML = ORDEN_PILA.map(function(id){
+  var cambiados = ponerHijos($('#pila'), ORDEN_PILA.map(function(id){
     var r = datosTarjeta(id);
     return '<button class="tarjeta" type="button" data-ir="' + id + '" data-vt="sec-' + id + '" style="--c:' + r.c + ';--s:' + r.s + '" aria-label="' + esc(r.nombre) + (r.num != null ? ': ' + r.num + esc(r.unidad) : '') + '">' +
       '<span class="t-cab"><span class="t-icono">' + r.icono + '</span><span class="t-nombre">' + esc(r.nombre) + '</span><span class="t-num"><span data-odo="pila-' + id + '" data-v="' + (r.num == null ? '' : r.num) + '"></span>' + (r.unidad ? '<small>' + esc(r.unidad) + '</small>' : '') + '</span></span>' +
       '<span class="t-mas">' + r.mas + '</span><span class="t-pie"><span>' + esc(r.pi) + '</span><span>' + esc(r.pd) + '</span></span></button>';
-  }).join('');
-  $$('#pila .momo.falta').forEach(function(m){ m.dataset.falta = '1'; });
-  odos($('#pila'));
+  }).join(''));
+  cambiados.forEach(function(el){ $$('.momo.falta', el).forEach(function(m){ m.dataset.falta = '1'; }); odos(el); });
 }
 
 /* ---------- inicio: el río del tiempo ---------- */
@@ -488,9 +580,8 @@ function pintarRio(){
     var vis = c.l.slice(0, 3), resto = c.l.length - vis.length;
     return '<div class="dia cubo"><span class="d-cab">' + esc(c.nombre) + '</span>' + densidad(c.l) + '<div class="fichas">' + vis.map(fichaRio).join('') + (resto > 0 ? '<button class="ficha-mas" type="button" data-ir="fechas">+' + resto + ' más</button>' : '') + '</div></div>';
   }).join('');
-  var vista = $('#rio-vista'), sl = vista.scrollLeft, primera = !$('#rio-pista').children.length;
-  $('#rio-pista').innerHTML = html;
-  tacharHechas($('#rio-pista'));
+  var vista = $('#rio-vista'), sl = vista.scrollLeft, primera = !$('#rio-pista .dia');
+  ponerHijos($('#rio-pista'), html).forEach(function(el){ tacharHechas(el); });
   if (primera) centrarHoy(false); else vista.scrollLeft = sl;
   rango();
   pintarRioV(r);
@@ -574,7 +665,7 @@ function pintarRioV(r){
   html += '<div class="rv-grupo"><div class="rv-cab hoy">Hoy y las dos semanas que vienen <span class="cnt">' + prox.reduce(function(a, c){ return a + c.l.length; }, 0) + '</span></div>' + prox.map(filaDia).join('') + '</div>';
   if (nl) html += '<div class="rv-grupo"><button class="rv-cab" type="button" data-rv="lejos" aria-expanded="' + RV.lejos + '">Más adelante <span class="cnt">' + nl + ' · ' + (RV.lejos ? 'recoger' : 'ver') + '</span></button>' +
     (RV.lejos ? lejos.map(filaDia).join('') + r.cubos.map(function(c){ return '<div class="rv-dia"><div class="rv-fecha" style="font-size:12px;letter-spacing:0">' + esc(c.nombre) + '</div><div class="fichas">' + c.l.map(fichaRio).join('') + '</div></div>'; }).join('') : '') + '</div>';
-  $('#rio-v').innerHTML = html;
+  ponerHijos($('#rio-v'), html);
 }
 
 /* ================= hojas de sección ================= */
@@ -587,6 +678,8 @@ function construirSeccion(id){
     var top = primeras(), usados = {};
     top.forEach(function(t){ usados[t.n] = 1; });
     function sin(l){ var o = l.filter(function(t){ return !usados[t.n]; }); o.forEach(function(t){ usados[t.n] = 1; }); return o; }
+    /* Las ya contestadas solo salen en su apartado de abajo (Jota, 2-dic: «que se quite de donde esté»). */
+    var contestadas = sin(ordenar(ab.filter(esContestada)));
     var tuyo = sin(ordenar(c.mias)), urg = sin(ordenar(ab.filter(function(t){ return t.urgencia === 'urgente'; })));
     var vence = sin(porFecha(ab.filter(function(t){ return t.f && !t.f.sinDia && dias(t) >= 0 && dias(t) <= 1; })));
     var tarde = sin(porFecha(ab.filter(esTarde)));
@@ -596,7 +689,9 @@ function construirSeccion(id){
     r.cuentas = cuenta(c.mias.length, 'te tocan', 'h1') + cuenta(c.tarde.length, 'con retraso', 'h2') + cuenta(c.hoy, 'hechas hoy', 'h3');
     r.cuerpo = '<section class="grupo"><div class="grupo-cab"><h2>Lo primero</h2><span class="cnt mono">' + top.length + '</span><span class="nota">Máximo tres. El resto, debajo.</span></div><div class="dest-lista">' + top.map(function(t){ return ticket(t, { grande:true, porque:porque(t) }); }).join('') + '</div></section>' +
       grupo('Lo tuyo', tuyo, { nota:'Esperan a que decidas o hagas algo' }) + grupo('Urgente', urg) + grupo('Vence hoy o mañana', vence) + grupo('Con retraso', tarde, { nota:'La fecha ya pasó' }) +
-      grupo('Hecho desde el panel', hechasHoy, { filas:true, nota:'Ya cerradas en el tablero' });
+      grupo('Hecho desde el panel', hechasHoy, { filas:true, nota:'Ya cerradas en el tablero' }) +
+      (ULT_SABIDO ? '' : '<p class="th-nota">No he podido saber qué tareas contestaste ya (el tablero se leyó sin los últimos comentarios): salen todas como si te tocaran.</p>') +
+      grupo('Contestadas, esperando a Claude', contestadas, { filas:true, nota:'Ya dijiste lo tuyo. Vuelven arriba cuando una sesión conteste', der:function(t){ return '<span class="chip">' + (t.decidir ? 'Decidida' : 'Contestada') + '</span>'; } });
   } else if (id === 'foco'){
     var ms = metas();
     r.titulo = SECC.foco.nombre;
@@ -1317,10 +1412,20 @@ async function comentar(nn, btn){
   catch (e){ avisoError(e, 'No se ha publicado'); return; }
   finally { delete OCUPADO[nn]; ocupando(btn, false); }
   a.value = '';
+  var antesD = ULTIMO.hasOwnProperty(nn) ? ULTIMO[nn] : undefined, iss = ISSUES.get(nn), antesU = iss ? iss.ultimo : undefined, eraMia = T(nn) && esMia(T(nn));
   if (ULTIMO.hasOwnProperty(nn) || (T(nn) && T(nn).decidir)) ULTIMO[nn] = com;
-  tostada('<b>Publicado en la tarea.</b> Las sesiones lo leen como una instrucción tuya.', { gesto:'contenta', deshacer:function(){ deshacerComentario(nn, com.id, null); } });
+  if (iss && iss.ultimo !== undefined) ponerUltimo(nn, resumenUltimo(com));
+  calcular();
+  var sale = eraMia && T(nn) && !esMia(T(nn));
+  tostada('<b>Publicado en la tarea.</b> ' + (sale ? 'Sale de «te toca» hasta que una sesión lo lea.' : 'Las sesiones lo leen como una instrucción tuya.'), { gesto:'contenta', deshacer:function(){
+    deshacerComentario(nn, com.id, function(){ if (antesD === undefined) delete ULTIMO[nn]; else ULTIMO[nn] = antesD; if (antesU !== undefined) ponerUltimo(nn, antesU); });
+  } });
   cargarDetalle(nn, true);
+  refrescar();
 }
+/* Lo que se cambió aquí del último comentario de una tarea: una lectura que empezó antes no lo pisa. */
+var RECIENTES = new Map();
+function ponerUltimo(nn, u){ RECIENTES.set(nn, { u:u, cuando:Date.now() }); var i = ISSUES.get(nn); if (i) i.ultimo = u; }
 var MENU = null, PEDIDAS = {};
 function cerrarMenu(){ if (MENU){ MENU.remove(); MENU = null; } }
 function menuFoco(boton, clave){
@@ -1358,7 +1463,8 @@ function refrescar(o){
   calcular();
   pintarDestacadas(); pintarCifras(); pintarPila(); pintarRio();
   tacharHechas($('#inicio'));
-  $('#insignia-avisos').textContent = cuentas().tarde.length;
+  pintarInsignia();
+  if (NARRADO) actualizarParte();
   if (!$('#capa-seccion').hidden) refrescarSeccion(o);
   if (!$('#capa-tarea').hidden && ruta.tarea != null){
     if (!T(ruta.tarea)){ /* se cerró desde fuera (una sesión, el móvil): se dice y se vuelve atrás */
@@ -1516,7 +1622,9 @@ document.addEventListener('keydown', function(e){
    cajones y las fichas de decisión); el de las demás se lee al abrirlas. */
 function recortar(i){
   var l = nombresEtq(i), conTexto = l.indexOf(ETQ.foco) >= 0 || l.indexOf(ETQ.ideas) >= 0 || l.indexOf(ETQ.decidir) >= 0;
-  return { number:i.number, title:i.title, labels:l, state:i.state, updated_at:i.updated_at, closed_at:i.closed_at || null, body:conTexto ? (i.body || '') : '' };
+  return { number:i.number, title:i.title, labels:l, state:i.state, updated_at:i.updated_at, closed_at:i.closed_at || null, body:conTexto ? (i.body || '') : '',
+    ultimo:i.ultimo === undefined ? undefined : (l.indexOf(ETQ.decidir) >= 0 || l.indexOf('espera: jota') >= 0 ? resumenUltimo(i.ultimo) : null),
+    esperaDesde:i.esperaDesde || null };
 }
 function textoLeido(){
   if (!LEIDO) return 'todavía no';
@@ -1527,9 +1635,10 @@ function textoLeido(){
 }
 function pintarFoto(estado){
   var f = $('#foto'); if (!f) return;
-  f.classList.toggle('cargando', estado === 'cargando');
+  f.classList.toggle('cargando', estado === 'cargando' || estado === 'viejo');
   f.classList.toggle('mal', estado === 'mal');
-  f.textContent = estado === 'cargando' ? 'Leyendo el tablero…' : estado === 'mal' ? 'Sin conexión · lo último que leí, ' + textoLeido() : 'Tablero en directo · leído ' + textoLeido();
+  var viejo = LEIDO && Date.now() - LEIDO > 120000 ? ' · lo de ahora es ' + (iso(new Date(LEIDO)) === iso(new Date()) ? 'de las ' + pad(new Date(LEIDO).getHours()) + ':' + pad(new Date(LEIDO).getMinutes()) : textoLeido()) : '';
+  f.textContent = estado === 'cargando' ? 'Leyendo el tablero…' + (PINTADO ? viejo : '') : estado === 'viejo' ? 'Todavía leyendo' + (viejo || ' · lo de ahora es de la última vez') : estado === 'mal' ? 'Sin conexión · lo último que leí, ' + textoLeido() : 'Tablero en directo · leído ' + textoLeido();
   f.title = 'Volver a leer el tablero';
 }
 function aplicarLectura(x){
@@ -1537,7 +1646,11 @@ function aplicarLectura(x){
   CERRADAS = new Map(x.cerradas.map(function(i){ return [i.number, i]; }));
   HECHAS_AQUI.forEach(function(i, nn){ if (ISSUES.has(nn)) HECHAS_AQUI.delete(nn); else CERRADAS.set(nn, i); });
   FOCO_EST = new Map(x.focoEst || []);
-  ULTIMO = x.ultimo || {}; DEC_SABIDO = !!x.decSabido;
+  /* El último comentario viene en la misma lista (por GraphQL). Si se leyó por el camino antiguo o
+     es una caché de antes, no se sabe: se dice, y todo cuenta como si le tocara. */
+  ULT_SABIDO = x.abiertas.length > 0 && x.abiertas.every(function(i){ return i.ultimo !== undefined; });
+  ULTIMO = x.ultimo || {}; DEC_SABIDO = !!x.decSabido || ULT_SABIDO;
+  RECIENTES.forEach(function(r, nn){ if (r.cuando > (x.empezada || x.leido || 0)){ var i = ISSUES.get(nn); if (i) i.ultimo = r.u; } else RECIENTES.delete(nn); });
   LEIDO = x.leido;
   var focoIss = x.abiertas.filter(function(i){ return i.labels.indexOf(ETQ.foco) >= 0; }).sort(function(a, b){ return b.number - a.number; })[0];
   D.foco = focoIss ? leerFoco(focoIss) : null;
@@ -1548,15 +1661,21 @@ function aplicarLectura(x){
     (D.cajones[t.producto] = D.cajones[t.producto] || []).push({ n:i.number, t:t.t, items:leerCajon(i.body).filter(function(z){ return !z.hecha; }) });
   });
 }
+/* CARGANDO guarda la «generación» de la lectura en marcha: si se desconecta y se vuelve a conectar
+   mientras lee, la lectura nueva no espera a la vieja (que ya no vale) y no se queda en «Leyendo». */
 var CARGANDO = false, PINTADO = false, GEN = 0;
+function aparecer(){
+  var i = $('#inicio'); if (!MOV()) return;
+  i.classList.remove('aparece'); void i.offsetWidth; i.classList.add('aparece');
+  setTimeout(function(){ i.classList.remove('aparece'); }, 1400);
+}
 async function cargar(){
-  if (CARGANDO || !TAB) return;
-  CARGANDO = true; pintarFoto('cargando');
-  var gen = GEN;
+  if (!TAB || CARGANDO === GEN) return;
+  var gen = GEN, empezada = Date.now(); CARGANDO = gen; pintarFoto('cargando');
   try {
     HOY = hoyDia();
     var desde = sumar(HOY, -6);
-    var r = await Promise.all([TAB.abiertas(), TAB.cerradasDesde(desde)]);
+    var r = await Promise.all([TAB.abiertas(function(n){ if (gen === GEN) avanceLectura(n); }), TAB.cerradasDesde(desde)]);
     /* La tarea de los aparatos está cerrada a propósito: no es una tarea hecha. */
     var abiertas = r[0].map(recortar), cerradas = r[1].filter(function(i){ return i.number !== TAREA_APARATOS; }).map(recortar);
     var porN = new Set(abiertas.map(function(i){ return i.number; })), cerrN = new Set(cerradas.map(function(i){ return i.number; }));
@@ -1573,22 +1692,31 @@ async function cargar(){
       }));
     }
     var ultimo = {}, decSabido = false;
-    try { ultimo = await TAB.ultimosDeDecisiones(); decSabido = true; } catch (_) {}
-    var lectura = { leido:Date.now(), abiertas:abiertas, cerradas:cerradas, focoEst:focoEst, ultimo:ultimo, decSabido:decSabido };
+    /* Solo hace falta si la lista vino sin los últimos comentarios (camino antiguo, por REST). */
+    if (!abiertas.every(function(i){ return i.ultimo !== undefined; })){ try { ultimo = await TAB.ultimosDeDecisiones(); decSabido = true; } catch (_) {} } // callado: si falla, DEC_SABIDO queda en falso y el mazo lo dice
+    var lectura = { leido:Date.now(), empezada:empezada, abiertas:abiertas, cerradas:cerradas, focoEst:focoEst, ultimo:ultimo, decSabido:decSabido };
     if (gen !== GEN) return; /* se desconectó mientras leía: no se guarda nada */
+    clearTimeout(RESERVA);
+    var primeraVez = !PINTADO;
+    acabarLectura();
     aplicarLectura(lectura);
-    try { localStorage.setItem(CLAVE_CACHE, JSON.stringify(lectura)); } catch (_) {}
+    try { localStorage.setItem(CLAVE_CACHE, JSON.stringify(lectura)); } catch (_) {} // callado: guardar la lectura es solo para abrir rápido; sin ella se lee al abrir
     DESDE_CACHE = false;
     pintarTodo();
+    if (primeraVez) aparecer();
     pintarFoto('ok');
   } catch (e){
+    if (gen !== GEN) return;
+    clearTimeout(RESERVA); acabarLectura();
     pintarFoto('mal');
     if (e && e.tipo === 'llave'){ pantallaLlave(e.message); }
+    else if (!PINTADO && LEIDO){ pintarTodo(); aparecer(); tostada('<b>No he podido leer el tablero.</b> Te enseño lo que leí ' + esc(textoLeido()) + '. ' + esc(e && e.message || ''), { gesto:'falta' }); }
     else if (!PINTADO){ pintarError(e); }
     else tostada('<b>No he podido leer el tablero.</b> ' + esc(e && e.message || ''), { gesto:'falta' });
-  } finally { CARGANDO = false; }
+  } finally { if (CARGANDO === gen) CARGANDO = false; }
 }
 function pintarError(e){
+  ['#destacadas', '#cifras', '#pila', '#rio-pista', '#rio-v'].forEach(function(s){ if ($(s + ' .esq')) $(s).innerHTML = ''; });
   $('#chat').innerHTML = '';
   burbuja('No he podido leer el tablero. ' + esc(e && e.message || '') + ' <button class="btn btn-chico" type="button" data-recargar>Probar otra vez</button>');
   gesto(narrador, 'falta');
@@ -1599,7 +1727,7 @@ function pintarTodo(){
   if (!PINTADO){
     pintarRespuestas(); pintarDestacadas(); pintarCifras(); pintarPila(); pintarRio();
     tacharHechas($('#inicio'));
-    $('#insignia-avisos').textContent = cuentas().tarde.length;
+    pintarInsignia();
     PINTADO = true;
     var r0 = leerHash();
     if (r0.sec || r0.tarea != null){ saltarVT = true; aplicarRuta(r0); }
@@ -1610,7 +1738,8 @@ function pintarTodo(){
   if (mt && ruta.tarea !== +mt[1] && T(+mt[1])){
     if (pend === (location.hash || '').slice(1)){ saltarVT = true; aplicarRuta({ sec:ruta.sec, tarea:+mt[1] }); } else ir(pend);
   }
-  if (!NARRADO || DESDE_CACHE === false && NARRADO === 'cache'){ NARRADO = DESDE_CACHE ? 'cache' : true; if (!narrando) narrar(); }
+  /* El parte se escribe una vez; las lecturas siguientes solo cambian la burbuja que cambió. */
+  if (!NARRADO){ NARRADO = true; if (!narrando) narrar(); } else actualizarParte();
 }
 
 /* ================= la llave =================
@@ -1651,6 +1780,7 @@ async function conectar(){
     await espera(MOV() ? 400 : 0);
     quitarPantallaLlave();
     if (!guardada) tostada('<b>Conectado, pero este aparato no deja guardar la llave</b> (¿navegación privada?). Habrá que pegarla cada vez que lo abras.', { gesto:'falta' });
+    if (!PINTADO) empezarLectura(0);
     cargar();
   } catch (e){
     err.textContent = e.message || 'No se pudo comprobar la llave.'; err.hidden = false; gesto($('#llave-momo'), 'falta');
@@ -1689,7 +1819,7 @@ prepararRio();
 window.addEventListener('resize', function(){ rango(); });
 /* Al volver a la app (el móvil la deja dormida), se lee otra vez si hace más de dos minutos. */
 document.addEventListener('visibilitychange', function(){ if (document.visibilityState === 'visible' && TAB && (!LEIDO || Date.now() - LEIDO > 120000)) cargar(); });
-setInterval(function(){ if (document.visibilityState === 'visible' && TAB && LEIDO && Date.now() - LEIDO > 300000) cargar(); if (LEIDO && !CARGANDO) pintarFoto($('#foto').classList.contains('mal') ? 'mal' : 'ok'); }, 60000);
+setInterval(function(){ if (document.visibilityState === 'visible' && TAB && LEIDO && Date.now() - LEIDO > 300000) cargar(); if (LEIDO && CARGANDO === false) pintarFoto($('#foto').classList.contains('mal') ? 'mal' : 'ok'); }, 60000);
 
 (function(){
   var llave = null;
@@ -1698,8 +1828,14 @@ setInterval(function(){ if (document.visibilityState === 'visible' && TAB && LEI
   TAB = crearTablero(llave);
   var cache = null;
   try { cache = JSON.parse(localStorage.getItem(CLAVE_CACHE) || 'null'); } catch (_) {}
-  if (cache && cache.abiertas && cache.leido){ aplicarLectura(cache); DESDE_CACHE = true; pintarTodo(); pintarFoto('ok'); }
-  else { burbuja(esc(saludo()) + ', Jota. Leo el tablero…', 'primera'); }
+  if (cache && cache.abiertas && cache.leido){ aplicarLectura(cache); DESDE_CACHE = true; }
+  else cache = null;
+  /* Sin conexión: lo de la última vez, diciendo de cuándo es. */
+  if (cache && navigator.onLine === false){ pintarTodo(); aparecer(); pintarFoto('mal'); cargar(); return; }
+  /* Con conexión: Momo lee y la pantalla aparece una vez, ya con lo nuevo. Si tarda mucho, se
+     enseña lo de la última vez (diciendo de cuándo es) y lo nuevo entra después sin repintar todo. */
+  empezarLectura(cache ? cache.abiertas.length : 0);
+  if (cache) RESERVA = setTimeout(function(){ if (!PINTADO && LEIDO){ acabarLectura(); pintarTodo(); aparecer(); pintarFoto('viejo'); } }, 7000);
   cargar();
 })();
 

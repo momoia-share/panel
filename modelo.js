@@ -186,13 +186,21 @@ export function fechaFicha(body, hoy){
   const d = f.d;
   return d > hoy ? new Date(d.getFullYear() - 1, d.getMonth(), d.getDate()) : d;
 }
+/* Lo justo del último comentario para saber de quién es y cuándo (se guarda en el aparato con la
+   lectura; el texto entero no hace falta). */
+export function resumenUltimo(c){
+  if (!c) return null;
+  const body = String(c.body || '');
+  return { o:origen(c), autor:c.author ? c.author.login : c.user ? c.user.login : (c.autor || null), cuando:c.createdAt || c.created_at || c.cuando || null,
+    texto:body.replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, ' ').trim().slice(0, 160) };
+}
 export function contestada(ultimo, desde){
   if (!ultimo) return false;
-  const o = origen(ultimo);
+  const o = ultimo.o || origen(ultimo);
   if (o !== 'persona' && o !== 'panel') return false;
-  const autor = ultimo.author ? ultimo.author.login : ultimo.user ? ultimo.user.login : null;
+  const autor = ultimo.author ? ultimo.author.login : ultimo.user ? ultimo.user.login : (ultimo.autor || null);
   if (autor && autor !== JOTA) return false;
-  const cuando = ultimo.createdAt || ultimo.created_at;
+  const cuando = ultimo.createdAt || ultimo.created_at || ultimo.cuando;
   if (desde && cuando && new Date(cuando) < desde) return false;
   return true;
 }
