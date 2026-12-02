@@ -717,6 +717,25 @@ input,textarea,select{font-size:16px!important}
 .agente-botones{display:flex;gap:10px;flex-wrap:wrap}
 .agente-res .texto-md{margin-top:8px}
 .ses-sub{display:block;margin-top:4px}
+/* la hoja */
+.hoja-aviso{margin:0 0 16px;padding:12px 14px;border-left:5px solid var(--falta);background:color-mix(in srgb,var(--falta) 14%,var(--papel));border-radius:10px}
+.hoja-barra{height:12px;border:2px solid var(--borde);border-radius:99px;overflow:hidden;background:var(--hueco);margin:0 0 24px}
+.hoja-barra i{display:block;height:100%;background:var(--lima);transition:width .4s cubic-bezier(.2,1,.3,1)}
+.recado{display:flex;flex-direction:column;gap:10px;padding:16px;margin:0 0 14px;border:2.5px solid var(--borde);border-radius:16px;background:var(--papel);box-shadow:4px 4px 0 var(--sombra)}
+.recado.hecho{box-shadow:4px 4px 0 var(--lima)}
+.recado.hecho .rc-t{text-decoration:line-through;text-decoration-thickness:2px;opacity:.7}
+.rc-top{display:flex;gap:12px;align-items:flex-start}
+.rc-casilla{flex:0 0 auto;width:34px;height:34px;display:grid;place-items:center;border:2.5px solid var(--borde);border-radius:10px;background:var(--fondo);color:var(--sobre-lima);cursor:pointer}
+.rc-casilla[aria-pressed="true"]{background:var(--lima)}
+.rc-casilla .ico{width:20px;height:20px;stroke-width:3}
+.rc-t{font:800 18px/1.25 var(--f-titulo);letter-spacing:-.01em}
+.rc-meta,.rc-cuando{color:var(--suave);font-size:14px}
+.rc-cambia{margin:0}
+.recado details summary{cursor:pointer;font-weight:700}
+.recado ol{margin:8px 0 0;padding-left:1.3em;display:grid;gap:6px}
+.rc-msg{white-space:pre-wrap;margin:0;padding:12px;border:2px solid color-mix(in srgb,var(--borde) 30%,transparent);border-radius:10px;background:var(--fondo);font:14.5px/1.45 var(--f-texto);max-height:320px;overflow:auto}
+.rc-pregunta{font-weight:700;font-size:14.5px}
+.rc-pie{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .fila.sesion .f-t{display:flex;flex-direction:column;gap:3px}
 .ses-nec{font-weight:600}
 .ses-hace{color:var(--suave);font-size:14px}

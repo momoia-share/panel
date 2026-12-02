@@ -483,3 +483,52 @@ export function textoSesiones(estado){
     'Leído ' + estado.leido.slice(0, 16).replace('T', ' a las ') + ' (hora UTC): ' + n('espera') + ' esperan a Jota · ' + n('trabaja') + ' trabajando · ' + n('revisar') + ' para revisar.\n\n' +
     '<!-- sesiones ' + JSON.stringify(estado).replace(/-->/g, '--\\u003e') + ' -->\n';
 }
+
+/* ---------- la hoja de la semana (Jota, 1-dic y 2-dic) ----------
+   Lo que le toca HACER a Jota, en una página, en el orden en que se hace. Vive en una tarea abierta
+   del tablero cuyo título empieza por «🗒️ La hoja», con los recados en una línea invisible
+   «<!-- hoja {…} -->» (la escribe `scripts/hoja.mjs`). Las casillas y notas de Jota son comentarios
+   suyos con «<!-- hoja-recado:<id> {…} -->»: el último de cada recado manda, y las sesiones los
+   leen como lo que hizo o vio Jota. Nunca una contraseña ni una llave; nunca nombres de
+   trabajadores (decisión A de Jota, 12-nov: en GitHub solo empresas y cifras). */
+export const TITULO_HOJA = '🗒️ La hoja';
+const RE_HOJA = /<!--\s*hoja\s+(\{[^\n]*\})\s*-->/;
+const txtH = (s, n) => typeof s === 'string' ? s.slice(0, n) : '';
+const idH = s => typeof s === 'string' && /^[a-z0-9-]{1,40}$/.test(s) ? s : null;
+export function leerHoja(body){
+  const m = String(body || '').match(RE_HOJA);
+  if (!m) return null;
+  let j; try { j = JSON.parse(m[1]); } catch (_) { return null; }
+  if (!j || !Array.isArray(j.bloques)) return null;
+  const bloques = j.bloques.slice(0, 20).map(b => ({
+    id:idH(b && b.id) || 'b', titulo:txtH(b && b.titulo, 120), tiempo:txtH(b && b.tiempo, 40), desc:txtH(b && b.desc, 600),
+    items:(Array.isArray(b && b.items) ? b.items : []).slice(0, 30).filter(i => i && idH(i.id)).map(i => ({
+      id:i.id, titulo:txtH(i.titulo, 160), tiempo:txtH(i.tiempo, 40), cambia:txtH(i.cambia, 800),
+      tareas:(Array.isArray(i.tareas) ? i.tareas : []).filter(n => Number.isInteger(n) && n > 0 && n < 1e6).slice(0, 10),
+      pasos:(Array.isArray(i.pasos) ? i.pasos : []).map(p => txtH(p, 1200)).filter(Boolean).slice(0, 15),
+      msg:txtH(i.msg, 6000), pregunta:txtH(i.pregunta, 300)
+    }))
+  })).filter(b => b.items.length);
+  return { titulo:txtH(j.titulo, 120), lead:txtH(j.lead, 1200), aviso:txtH(j.aviso, 600), fuera:txtH(j.fuera, 1200), bloques };
+}
+const RE_RECADO = /<!--\s*hoja-recado:([a-z0-9-]{1,40})\s+(\{[^\n]*\})\s*-->/;
+/* Lo que Jota marcó: el último comentario suyo de cada recado. Los de sesiones o Codex no cuentan. */
+export function estadoHoja(comentarios){
+  const out = {};
+  (comentarios || []).forEach(c => {
+    const o = origen(c); if (o !== 'panel' && o !== 'persona') return;
+    const m = String(c.body || '').match(RE_RECADO); if (!m) return;
+    let j; try { j = JSON.parse(m[2]); } catch (_) { return; }
+    out[m[1]] = { hecho:!!(j && j.hecho), nota:txtH(j && j.nota, 2000), cuando:c.created_at || c.createdAt || null };
+  });
+  return out;
+}
+export function comentarioRecado(item, hecho, nota){
+  const n = String(nota || '').trim().slice(0, 2000);
+  const j = JSON.stringify({ hecho:!!hecho, nota:n }).replace(/-->/g, '--\\u003e');
+  return (hecho ? '✅ **Hecho** (hoja): ' : '⬜ **Sin hacer todavía** (hoja): ') + item.titulo + (n ? '\n\n> ' + n.replace(/\n/g, '\n> ') : '') + '\n\n<!-- hoja-recado:' + item.id + ' ' + j + ' -->';
+}
+export function textoHoja(h){
+  const legible = h.bloques.map(b => '### ' + b.titulo + (b.tiempo ? ' · ' + b.tiempo : '') + '\n' + b.items.map(i => '- [ ] **' + i.titulo + '**' + (i.tiempo ? ' (' + i.tiempo + ')' : '') + (i.tareas.length ? ' — ' + i.tareas.map(n => '#' + n).join(' ') : '')).join('\n')).join('\n\n');
+  return '**La hoja de Jota:** lo que le toca hacer, en orden. Se marca desde el panel (las casillas y notas llegan como comentarios suyos). Nunca una contraseña, una llave ni nombres de trabajadores.\n\n' + legible + '\n\n<!-- hoja ' + JSON.stringify(h).replace(/-->/g, '--\\u003e') + ' -->\n';
+}

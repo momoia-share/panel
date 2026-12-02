@@ -4,7 +4,7 @@
    se escribe en el tablero de verdad (tablero.js). */
 import { PRODUCTOS, URL_TABLERO, MESES, MESES_L, ETQ, tareaDeIssue, parseFecha as leerFecha, fmtCorta as escribirFecha,
   tituloConFecha, etiquetasConUrgencia, etiquetasConFecha, leerFoco, leerCajon, fichaDe, letrasDe, origen, contestada,
-  conMarca, md, esc, partirTitulo, fechaFicha, resumenUltimo, tituloDeApunte, RUTINA_HAZLA, TAREA_SESIONES, leerEstadoSesiones, enlaceSesion, etiquetasConHazla, etiquetasSinHazla, textoHazla, textoAgente, agenteDe, leerVistos, conVistos, avisosCampana, TAREA_APARATOS, TAREA_VISTOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato } from './modelo.js';
+  conMarca, md, esc, enLinea, partirTitulo, fechaFicha, resumenUltimo, tituloDeApunte, TITULO_HOJA, leerHoja, estadoHoja, comentarioRecado, RUTINA_HAZLA, TAREA_SESIONES, leerEstadoSesiones, enlaceSesion, etiquetasConHazla, etiquetasSinHazla, textoHazla, textoAgente, agenteDe, leerVistos, conVistos, avisosCampana, TAREA_APARATOS, TAREA_VISTOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato } from './modelo.js';
 import { crearTablero, llaveValida } from './tablero.js';
 import { AGENTES, PUEDE } from './agentes.js';
 
@@ -77,6 +77,7 @@ function tareaViva(i, hecha){
     dec = { tipo:'contestada', texto:resumenComentario(i.ultimo.texto || i.ultimo.body) };
   }
   b.actualizada = diaLocal(i.updated_at) || b.actualizada;
+  b.hoja = String(i.title || '').indexOf(TITULO_HOJA) === 0;
   return Object.assign(b, { f:parseFecha(b.fecha), hecha:!!hecha, dec:dec });
 }
 function resumenComentario(body){ var s = String(body || '').replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, ' ').trim(); return s.length > 90 ? s.slice(0, 88) + '…' : s; }
@@ -95,8 +96,8 @@ function dias(t){ return t.f ? Math.round((t.f.d - HOY) / DIA) : null; }
 function esTarde(t){ return !!(t.f && !t.f.sinDia && dias(t) < 0); }
 /* Le toca a Jota: espera a él o es una decisión, y no la ha contestado ya ni se la ha pedido a Claude. */
 function esMia(t){ return (t.espera === 'jota' || t.decidir) && !(t.dec && t.dec.tipo !== 'lunes') && !(t.hazla && RUTINA_HAZLA); }
-/* Los encargos a agentes no son tareas de Jota: salen solo en Agentes. */
-function abiertas(){ return TT.filter(function(t){ return !t.hecha && t.tipo !== 'foco' && !t.agente; }); }
+/* Los encargos a agentes no son tareas de Jota: salen solo en Agentes. La hoja, solo en la hoja. */
+function abiertas(){ return TT.filter(function(t){ return !t.hecha && t.tipo !== 'foco' && !t.agente && !t.hoja; }); }
 function estadoFecha(t){
   if (!t.f) return null;
   if (t.f.sinDia) return { txt:'En ' + MESES_L[t.f.mes] + ', sin día', tarde:false };
@@ -346,10 +347,11 @@ var SECC = {
   fechas:{ nombre:'Fechas', c:'var(--hueco)', s:'var(--texto)', ico:'cal' },
   ideas:{ nombre:'Ideas', c:'var(--papel)', s:'var(--texto)', ico:'bombilla' },
   agentes:{ nombre:'Agentes', c:'var(--tinta)', s:'var(--fondo)', ico:'sube' },
+  hoja:{ nombre:'La hoja', c:'var(--lima)', s:'var(--sobre-lima)', ico:'check' },
   sesiones:{ nombre:'Sesiones de IA', c:'var(--hueco)', s:'var(--texto)', ico:'libro' },
   avisos:{ nombre:'Avisos', c:'var(--hueco)', s:'var(--texto)', ico:'campana' }
 };
-var ORDEN_PILA = ['hoy','foco','decisiones','sesiones','agentes','fechas','producto-momocheck','producto-momotpv','producto-momofactu','producto-momodoc','producto-negocio','producto-personal','ideas','avisos'];
+var ORDEN_PILA = ['hoy','hoja','foco','decisiones','sesiones','agentes','fechas','producto-momocheck','producto-momotpv','producto-momofactu','producto-momodoc','producto-negocio','producto-personal','ideas','avisos'];
 function infoSec(id){
   if (id.indexOf('producto-') === 0){ var p = PROD[id.slice(9)]; return { nombre:p.nombre, c:colorP(p.id), s:'var(--s-' + p.id + ')', p:p }; }
   return SECC[id];
@@ -544,6 +546,13 @@ function datosTarjeta(id){
   if (id === 'decisiones'){ var dp = decisionesPendientes(); r.num = dp.length; r.mas = dp[0] ? 'Arriba del mazo: ' + esc(dp[0].t) : 'Mazo vacío.'; r.pi = 'Una a una'; r.pd = 'Teclas 1 · 2'; }
   if (id === 'fechas'){ var fut = porFecha(ab.filter(function(t){ return t.f && !t.f.sinDia && dias(t) >= 0; })); r.num = ab.filter(function(t){ return t.f; }).length; r.mas = fut[0] ? 'Lo próximo, ' + fmtCorta(fut[0].f.d) + ': ' + esc(fut[0].t) : ''; r.pi = 'Calendario'; r.pd = fut.filter(function(t){ return dias(t) < 7; }).length + ' esta semana'; }
   if (id === 'ideas'){ var ni = 0, nc = 0; D.productos.forEach(function(p){ ni += ideasDe(p.id).length + cajonDe(p.id).length; if (D.cajones[p.id]) nc += D.cajones[p.id].length; }); r.num = ni; r.mas = 'El cajón de cada producto. Lo que no empuja el foco espera aquí.'; r.pi = nc + (nc === 1 ? ' cajón' : ' cajones'); r.pd = 'Pasar al foco'; }
+  if (id === 'hoja'){
+    var hi = tareaHoja(), hh = hi ? leerHoja(hi.body) : null, tot = 0; if (hh) hh.bloques.forEach(function(b){ tot += b.items.length; });
+    var hechosH = hh && HJ.n === hi.number && HJ.estado ? hh.bloques.reduce(function(a, b){ return a + b.items.filter(function(x){ return HJ.estado[x.id] && HJ.estado[x.id].hecho; }).length; }, 0) : null;
+    r.num = hh ? (hechosH == null ? null : tot - hechosH) : 0; r.unidad = '';
+    r.mas = hh ? esc(hh.titulo) + (hechosH == null ? '' : ' · ' + hechosH + ' de ' + tot + ' hechos') : 'No hay hoja abierta';
+    r.pi = hh ? 'Lo que te toca hacer' : 'La prepara el centro'; r.pd = hh ? 'quedan' : '';
+  }
   if (id === 'sesiones'){
     /* Si el Mac no supo leerlas, no hay cifras (nunca un 0 inventado). */
     var se = SES.estado && !SES.estado.error ? SES.estado : null, esp = se ? se.sesiones.filter(function(x){ return x.estado === 'espera'; }) : [];
@@ -769,6 +778,8 @@ function construirSeccion(id){
         (todo > 6 ? '<button class="btn btn-chico" type="button" data-cajon="' + p.id + '" style="justify-self:start">' + (abierto ? 'Recoger' : 'Ver las ' + todo) + '</button>' : '') + '</div></section>';
     }).join('') + '</div>';
     r.cuentas = cuenta(tot, 'ideas guardadas', 'i1');
+  } else if (id === 'hoja'){
+    seccionHoja(r);
   } else if (id === 'sesiones'){
     seccionSesiones(r);
     r.despues = function(){ leerSesionesPanel(); };
@@ -959,6 +970,74 @@ function seccionSesiones(r){
     (sinRemota ? '<p class="th-nota">Las que dicen «Contéstale en el Mac» no están conectadas a Remote Control, así que desde el móvil no se abren.</p>' : '') +
     '<p class="th-nota">Lo escribe tu Mac cada pocos minutos. Leído ' + esc(haceTxt(e.leido)) + '.</p>';
   return r;
+}
+
+
+/* ================= la hoja de la semana (Jota, 2-dic: «dentro del panel, con sus casillas») =================
+   La hoja vive en una tarea del tablero (scripts/hoja.mjs). Cada casilla o nota que Jota guarda es un
+   comentario suyo en esa tarea; el último de cada recado manda. Así vale en todos sus aparatos y las
+   sesiones lo leen. */
+var HJ = { n:null, estado:null, error:null, cuando:0, guardando:{}, notas:{} };
+function tareaHoja(){
+  var l = []; ISSUES.forEach(function(i){ if (String(i.title || '').indexOf(TITULO_HOJA) === 0) l.push(i); });
+  return l.sort(function(a, b){ return b.number - a.number; })[0] || null;
+}
+async function leerHojaPanel(forzar){
+  var i = tareaHoja(); if (!i || !TAB) return;
+  if (!forzar && HJ.n === i.number && HJ.estado && Date.now() - HJ.cuando < 60000) return;
+  try { var cs = await TAB.comentarios(i.number); HJ.n = i.number; HJ.estado = estadoHoja(cs); HJ.error = null; HJ.cuando = Date.now(); }
+  catch (e){ HJ.error = e.message || 'error'; }
+  if (ruta.sec === 'hoja') refrescarSeccion(); pintarPila();
+}
+function seccionHoja(r){
+  var i = tareaHoja(), h = i ? leerHoja(i.body) : null;
+  r.titulo = h ? esc(h.titulo) : 'La hoja';
+  if (!i){ r.sub = 'Lo que te toca hacer a ti, en una página.'; r.cuerpo = '<div class="vacio">' + momo('var(--lima)', 44, { vivo:false, estado:'contenta' }) + '<span>No hay hoja abierta. La prepara la sesión del centro en la cita de los lunes (o cuando se lo pidas).</span></div>'; return r; }
+  if (!h){ r.sub = ''; r.cuerpo = '<div class="vacio">' + momo('var(--lima)', 44, { vivo:false, estado:'falta' }) + '<span>La hoja del tablero (' + i.number + ') no tiene la forma que sé leer. <a href="' + TABLERO(i.number) + '" target="_blank" rel="noopener noreferrer">Ábrela en el tablero</a>.</span></div>'; return r; }
+  var todos = []; h.bloques.forEach(function(b){ b.items.forEach(function(x){ todos.push(x); }); });
+  var est = HJ.n === i.number ? HJ.estado : null, hechos = est ? todos.filter(function(x){ return est[x.id] && est[x.id].hecho; }).length : null;
+  r.sub = enLinea(h.lead || 'Lo que te toca a ti, en el orden en que se hace. Marca cada recado y escribe lo que veas: lo leen las sesiones.');
+  r.cuentas = cuenta(hechos, 'hechos', 'hj1') + cuenta(todos.length, 'recados', 'hj2');
+  if (!est && !HJ.error){ r.cuerpo = '<p class="th-nota cargando">Leyendo lo que ya marcaste…</p>'; r.despues = function(){ leerHojaPanel(true); }; return r; }
+  var aviso = '<p class="hoja-aviso"><b>Nunca escribas aquí una contraseña, una llave ni el nombre de un trabajador.</b> ' + (h.aviso ? enLinea(h.aviso) : 'En las notas, solo lo que viste («tope sí», «hecho en los tres»).') + '</p>';
+  var err = HJ.error ? '<p class="th-nota">No he podido leer lo que marcaste (' + esc(HJ.error) + '): las casillas pueden no estar al día. <button class="btn btn-chico" type="button" data-hoja-releer>Probar otra vez</button></p>' : '';
+  var pct = hechos == null ? 0 : Math.round(hechos / todos.length * 100);
+  var barra = '<div class="hoja-barra" role="progressbar" aria-valuemin="0" aria-valuemax="' + todos.length + '" aria-valuenow="' + (hechos || 0) + '" aria-label="Recados hechos"><i style="width:' + pct + '%"></i></div>';
+  var cuerpo = h.bloques.map(function(b){
+    return '<section class="grupo hoja-bloque"><div class="grupo-cab"><h2>' + esc(b.titulo) + '</h2>' + (b.tiempo ? '<span class="nota">' + esc(b.tiempo) + '</span>' : '') + '</div>' + (b.desc ? '<p class="th-nota" style="border:0;padding:0;margin:-6px 0 12px">' + enLinea(b.desc) + '</p>' : '') +
+      b.items.map(function(x){
+        var e = (est && est[x.id]) || {}, hecho = !!e.hecho, nota = HJ.notas[x.id] != null ? HJ.notas[x.id] : (e.nota || ''), g = HJ.guardando[x.id];
+        return '<article class="recado' + (hecho ? ' hecho' : '') + '" id="recado-' + esc(x.id) + '">' +
+          '<div class="rc-top"><button class="rc-casilla" type="button" data-hoja-casilla="' + esc(x.id) + '" aria-pressed="' + hecho + '" aria-label="' + (hecho ? 'Hecho: ' : 'Marcar hecho: ') + esc(x.titulo) + '"' + (g ? ' disabled' : '') + '>' + (hecho ? ico('check') : '') + '</button>' +
+          '<div><div class="rc-t">' + esc(x.titulo) + '</div><div class="rc-meta">' + esc(x.tiempo) + (x.tareas.length ? ' · ' + x.tareas.map(function(n){ return '<a href="' + TABLERO(n) + '" target="_blank" rel="noopener noreferrer" data-ref="' + n + '">#' + n + '</a>'; }).join(' ') : '') + '</div></div></div>' +
+          (x.cambia ? '<p class="rc-cambia"><b>Qué cambia:</b> ' + enLinea(x.cambia) + '</p>' : '') +
+          (x.pasos.length ? '<details' + (x.msg || hecho ? '' : ' open') + '><summary>Cómo</summary><ol>' + x.pasos.map(function(p){ return '<li>' + enLinea(p) + '</li>'; }).join('') + '</ol></details>' : '') +
+          (x.msg ? '<pre class="rc-msg">' + esc(x.msg) + '</pre><button class="btn btn-chico" type="button" data-hoja-copiar="' + esc(x.id) + '">Copiar el texto</button>' : '') +
+          '<label class="rc-pregunta" for="nota-' + esc(x.id) + '">' + esc(x.pregunta || '¿Qué viste?') + '</label>' +
+          '<textarea class="caja-texto" id="nota-' + esc(x.id) + '" data-hoja-nota="' + esc(x.id) + '" rows="2" maxlength="2000" placeholder="Lo que viste (nunca una contraseña, una llave ni un nombre de trabajador)">' + esc(nota) + '</textarea>' +
+          '<div class="rc-pie"><button class="btn btn-chico" type="button" data-hoja-guardar="' + esc(x.id) + '"' + (g ? ' disabled' : '') + '>' + (g ? 'Guardando…' : 'Guardar la nota') + '</button>' + (e.cuando ? '<span class="rc-cuando">Guardado ' + esc(haceTxt(e.cuando)) + '</span>' : '') + '</div></article>';
+      }).join('') + '</section>';
+  }).join('');
+  r.cuerpo = aviso + err + barra + cuerpo + (h.fuera ? '<p class="th-nota"><b>Lo que no está, a propósito:</b> ' + enLinea(h.fuera) + '</p>' : '') +
+    '<p class="th-nota">Cada casilla o nota que guardas queda como un comentario tuyo en la hoja del tablero (<a href="' + TABLERO(i.number) + '" target="_blank" rel="noopener noreferrer">' + i.number + '</a>): lo leen las sesiones.</p>';
+  r.despues = function(){ leerHojaPanel(); };
+  return r;
+}
+function itemHoja(id){ var i = tareaHoja(), h = i ? leerHoja(i.body) : null, x = null; if (h) h.bloques.forEach(function(b){ b.items.forEach(function(it){ if (it.id === id) x = it; }); }); return { i:i, x:x }; }
+async function guardarRecado(id, cambiarHecho){
+  var r = itemHoja(id); if (!r.x || !TAB || HJ.guardando[id] || !HJ.estado) return;
+  var e = HJ.estado[id] || {}, hecho = cambiarHecho ? !e.hecho : !!e.hecho;
+  var ta = $('#nota-' + id), nota = ta ? ta.value.trim() : (e.nota || '');
+  if (/github_pat_|ghp_|sk-ant-|sbp_|password|contraseña\s*[:=]/i.test(nota)){ tostada('<b>Eso parece una llave o una contraseña:</b> no lo guardo. Díselo a Claude en el chat.', { gesto:'falta' }); return; }
+  HJ.guardando[id] = 1; HJ.notas[id] = ta ? ta.value : HJ.notas[id]; refrescarSeccion();
+  try {
+    var c = await TAB.comentar(r.i.number, conMarca(comentarioRecado(r.x, hecho, nota)));
+    HJ.estado[id] = { hecho:hecho, nota:nota, cuando:c.created_at || new Date().toISOString() };
+    delete HJ.notas[id];
+    if (cambiarHecho && hecho){ var cs = $('#recado-' + id + ' .rc-casilla'); if (cs) gesto($('#momo-portada'), 'hecho'); }
+    tostada(cambiarHecho ? (hecho ? '<b>Hecho.</b> Apuntado en la hoja.' : '<b>Desmarcado.</b>') : '<b>Nota guardada</b> en la hoja.', { gesto:hecho ? 'hecho' : 'contenta' });
+  } catch (err){ avisoError(err, 'No se ha guardado'); }
+  finally { delete HJ.guardando[id]; refrescarSeccion(); pintarPila(); }
 }
 
 /* ================= «Hazla ya» y los agentes (Jota, 2-dic) =================
@@ -1471,6 +1550,8 @@ function pintarSeccion(id){
 }
 function refrescarSeccion(o){
   var h = $('#hoja'); if (!h) return;
+  /* Las notas de la hoja que se están escribiendo no se pierden al repintar. */
+  $$('[data-hoja-nota]').forEach(function(t){ if (t.value !== ((HJ.estado && HJ.estado[t.dataset.hojaNota]) || {}).nota) HJ.notas[t.dataset.hojaNota] = t.value; });
   if ($('#agente-dicho')) AGN.dicho = $('#agente-dicho').value;
   var id = h.dataset.sec, s = construirSeccion(id), cuerpo = $('#hoja-cuerpo');
   cuerpo.innerHTML = s.cuerpo;
@@ -1932,6 +2013,10 @@ document.addEventListener('click', function(e){
   if (e.target.closest('[data-recargar]') || e.target.closest('#foto')){ cargar(); return; }
   if (e.target.closest('[data-desconectar]')){ desconectar(); return; }
   if ((el = e.target.closest('[data-avisos]'))){ avisos(el.dataset.avisos, el); return; }
+  if ((el = e.target.closest('[data-hoja-casilla]'))){ guardarRecado(el.dataset.hojaCasilla, true); return; }
+  if ((el = e.target.closest('[data-hoja-guardar]'))){ guardarRecado(el.dataset.hojaGuardar, false); return; }
+  if (e.target.closest('[data-hoja-releer]')){ leerHojaPanel(true); return; }
+  if ((el = e.target.closest('[data-hoja-copiar]'))){ var rh = itemHoja(el.dataset.hojaCopiar); if (rh.x){ var bt = el; (navigator.clipboard ? navigator.clipboard.writeText(rh.x.msg) : Promise.reject()).then(function(){ bt.textContent = 'Copiado'; }, function(){ var pre = bt.previousElementSibling, rg = document.createRange(); rg.selectNodeContents(pre); var sl = getSelection(); sl.removeAllRanges(); sl.addRange(rg); bt.textContent = 'Seleccionado: cópialo'; }); setTimeout(function(){ bt.textContent = 'Copiar el texto'; }, 2500); } return; }
   if ((el = e.target.closest('#th-hazla-ok'))){ hazlaYa(ruta.tarea, el); return; }
   if ((el = e.target.closest('[data-hazla-quitar]'))){ quitarHazla(+el.dataset.hazlaQuitar, null); return; }
   if ((el = e.target.closest('[data-agente-ok]'))){ lanzarAgente(el.dataset.agenteOk, el); return; }
@@ -2007,7 +2092,7 @@ document.addEventListener('keydown', function(e){
 /* Lo justo de cada tarea. El texto entero solo de las que hacen falta en las listas (el foco, los
    cajones y las fichas de decisión); el de las demás se lee al abrirlas. */
 function recortar(i){
-  var l = nombresEtq(i), conTexto = l.indexOf(ETQ.foco) >= 0 || l.indexOf(ETQ.ideas) >= 0 || l.indexOf(ETQ.decidir) >= 0 || i.title === TITULO_ROJO || l.indexOf(ETQ.agente) >= 0;
+  var l = nombresEtq(i), conTexto = l.indexOf(ETQ.foco) >= 0 || l.indexOf(ETQ.ideas) >= 0 || l.indexOf(ETQ.decidir) >= 0 || i.title === TITULO_ROJO || l.indexOf(ETQ.agente) >= 0 || String(i.title || '').indexOf(TITULO_HOJA) === 0;
   return { number:i.number, title:i.title, labels:l, state:i.state, state_reason:i.state_reason || null, updated_at:i.updated_at, closed_at:i.closed_at || null, body:conTexto ? (i.body || '') : '',
     ultimo:i.ultimo === undefined ? undefined : (l.indexOf(ETQ.decidir) >= 0 || l.indexOf('espera: jota') >= 0 ? resumenUltimo(i.ultimo) : null),
     esperaDesde:i.esperaDesde || null };
@@ -2091,7 +2176,7 @@ async function cargar(){
     pintarTodo();
     if (primeraVez) aparecer();
     pintarFoto('ok');
-    leerVistosPanel(); leerSesionesPanel(true);
+    leerVistosPanel(); leerSesionesPanel(true); leerHojaPanel(true);
   } catch (e){
     if (gen !== GEN) return;
     clearTimeout(RESERVA); acabarLectura();
