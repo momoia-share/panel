@@ -56,7 +56,7 @@ var LEIDO = null, DESDE_CACHE = false, TAB = null;
 var HECHAS_DATOS = new Map();
 
 var CLAVE = 'panel-jota-v1', CLAVE_LLAVE = 'panel-jota-llave', CLAVE_CACHE = 'panel-jota-cache';
-var E = { tema:null, lunes:{}, conectada:null, aparato:null, llaveFin:null, docsDesde:null, docsFin:null };
+var E = { tema:null, lunes:{}, conectada:null, aparato:null, llaveFin:null, llaveDias:null, docsDesde:null, docsFin:null };
 try {
   var guardado = JSON.parse(localStorage.getItem(CLAVE) || 'null');
   if (guardado && typeof guardado === 'object'){ for (var k in E){ if (guardado[k] != null) E[k] = guardado[k]; } }
@@ -891,8 +891,11 @@ function hechoSemanaHTML(){
 }
 /* Este aparato: cuándo se leyó el tablero, cuándo caduca la llave y desconectarlo. */
 /* GitHub no deja que el navegador lea cuándo caduca la llave. Se cuenta desde el día que se
-   conectó este aparato: la llave del botón dura 366 días. Es una cuenta, y se dice así. */
-function diasLlave(){ if (!E.conectada) return null; var d = sumar(deIso(E.conectada), 366); return Math.round((d - HOY) / DIA); }
+   conectó este aparato. La llave del botón dura 90 días (desde el 2-dic; antes, 366); la primera que
+   creó Jota, el 2-dic, dura 30: un aparato sin el dato (los de entonces) cuenta 30. Es una cuenta, y
+   se dice así; el aviso de verdad es la tarea ⏰ del tablero. */
+var DIAS_LLAVE = 90;
+function diasLlave(){ if (!E.conectada) return null; var d = sumar(deIso(E.conectada), E.llaveDias || 30); return Math.round((d - HOY) / DIA); }
 function aparatoHTML(){
   var cad = diasLlave(), cd = cad == null ? null : sumar(HOY, cad);
   return '<section class="grupo"><div class="grupo-cab"><h2>Este aparato</h2></div><div class="filas">' +
@@ -2648,7 +2651,7 @@ function pintarTodo(){
    aquí una vez en cada aparato. Se guarda solo en este aparato. */
 var URL_NUEVA_LLAVE = 'https://github.com/settings/personal-access-tokens/new?name=' + encodeURIComponent('Panel de Jota') +
   '&description=' + encodeURIComponent('El panel de Jota: leer y escribir las tareas del tablero (solo momoia-tablero).') +
-  '&target_name=jotamoreno87&expires_in=366&issues=write';
+  '&target_name=jotamoreno87&expires_in=' + DIAS_LLAVE + '&issues=write';
 function pantallaLlave(error){
   var c = $('#llave');
   $('#llave-nueva').href = URL_NUEVA_LLAVE;
@@ -2675,7 +2678,7 @@ async function conectar(){
     var guardada = true;
     try { localStorage.setItem(CLAVE_LLAVE, v); if (localStorage.getItem(CLAVE_LLAVE) !== v) guardada = false; } catch (_) { guardada = false; }
     /* La cuenta de caducidad empieza el día que se pega una llave NUEVA; pegar la misma no la reinicia (#725). */
-    if (E.llaveFin !== v.slice(-6) || !E.conectada) E.conectada = iso(HOY);
+    if (E.llaveFin !== v.slice(-6) || !E.conectada){ E.conectada = iso(HOY); E.llaveDias = DIAS_LLAVE; }
     E.llaveFin = v.slice(-6); guardar();
     i.value = '';
     TAB = prueba;
