@@ -362,7 +362,14 @@ var SECC = {
   hoja:{ nombre:'La hoja', c:'var(--lima)', s:'var(--sobre-lima)', ico:'check' },
   avisos:{ nombre:'Avisos', c:'var(--hueco)', s:'var(--texto)', ico:'campana' }
 };
-var ORDEN_PILA = ['hoy','hoja','foco','avance','decisiones','agentes','fechas','producto-momocheck','producto-momotpv','producto-momofactu','producto-momodoc','producto-negocio','producto-personal','salud','dinero','seo','docs','ideas','avisos'];
+/* Las secciones, en tres grupos (Jota eligió la C con varios mazos, 2-dic; #741): en el Mac, tres
+   pilas con su título; en el móvil, tres mazos que se cambian arriba y abajo y se pasan de lado. */
+var GRUPOS_PILA = [
+  { id:'hoy', nombre:'Hoy', ids:['hoy','hoja','decisiones','fechas','avisos'] },
+  { id:'productos', nombre:'Productos', ids:['producto-momocheck','producto-momotpv','producto-momofactu','producto-momodoc','producto-negocio','producto-personal'] },
+  { id:'negocio', nombre:'Negocio', ids:['foco','avance','salud','dinero','seo','agentes','docs','ideas'] }
+];
+var ORDEN_PILA = GRUPOS_PILA.reduce(function(a, g){ return a.concat(g.ids); }, []);
 function infoSec(id){
   if (id.indexOf('producto-') === 0){ var p = PROD[id.slice(9)]; return { nombre:p.nombre, c:colorP(p.id), s:'var(--s-' + p.id + ')', p:p }; }
   return SECC[id];
@@ -439,6 +446,7 @@ function pintarEsqueleto(){
   $('#destacadas').innerHTML = '<div class="esq esq-ticket"></div><div class="esq esq-ticket"></div><div class="esq esq-ticket"></div>';
   $('#cifras').innerHTML = '<div class="esq esq-cifra"></div><div class="esq esq-cifra"></div><div class="esq esq-cifra"></div><div class="esq esq-cifra"></div>';
   $('#pila').innerHTML = ORDEN_PILA.slice(0, 7).map(function(){ return '<div class="esq esq-tarjeta"></div>'; }).join('');
+  if ($('#mazo-escena')){ MZ.listo = false; $('#mazo-escena').innerHTML = '<div class="esq esq-mazo"></div>'; $('#mazo-riel').innerHTML = ''; $('#mazo-puntos').innerHTML = ''; $('#mazo-puntos').dataset.d = ''; $('#mazo-cuenta').textContent = ''; }
   $('#rio-pista').innerHTML = '<div class="esq esq-rio"></div>';
   $('#rio-v').innerHTML = '<div class="esq esq-rio"></div>';
 }
@@ -600,14 +608,219 @@ function datosTarjeta(id){
   return r;
 }
 function pintarPila(){
-  var cambiados = ponerHijos($('#pila'), ORDEN_PILA.map(function(id){
-    var r = datosTarjeta(id);
-    return '<button class="tarjeta" type="button" data-ir="' + id + '" data-vt="sec-' + id + '" style="--c:' + r.c + ';--s:' + r.s + '" aria-label="' + esc(r.nombre) + (r.num != null ? ': ' + r.num + esc(r.unidad) : '') + '">' +
-      '<span class="t-cab"><span class="t-icono">' + r.icono + '</span><span class="t-nombre">' + esc(r.nombre) + '</span><span class="t-num"><span data-odo="pila-' + id + '" data-v="' + (r.num == null ? '' : r.num) + '"></span>' + (r.unidad ? '<small>' + esc(r.unidad) + '</small>' : '') + '</span></span>' +
-      '<span class="t-mas">' + r.mas + '</span><span class="t-pie"><span>' + esc(r.pi) + '</span><span>' + esc(r.pd) + '</span></span></button>';
-  }).join(''));
-  cambiados.forEach(function(el){ $$('.momo.falta', el).forEach(function(m){ m.dataset.falta = '1'; }); odos(el); });
+  var pila = $('#pila');
+  if (!$('#pila-g-hoy', pila)) pila.innerHTML = GRUPOS_PILA.map(function(g){ return '<div class="pila-grupo"><p class="pila-tit">' + esc(g.nombre) + '</p><div class="pila-mazo" id="pila-g-' + g.id + '"></div></div>'; }).join('');
+  GRUPOS_PILA.forEach(function(g){
+    var cambiados = ponerHijos($('#pila-g-' + g.id), g.ids.map(function(id){
+      var r = datosTarjeta(id);
+      return '<button class="tarjeta" type="button" data-ir="' + id + '" data-vt="sec-' + id + '" style="--c:' + r.c + ';--s:' + r.s + '" aria-label="' + esc(r.nombre) + (r.num != null ? ': ' + r.num + esc(r.unidad) : '') + '">' +
+        '<span class="t-cab"><span class="t-icono">' + r.icono + '</span><span class="t-nombre">' + esc(r.nombre) + '</span><span class="t-num"><span data-odo="pila-' + id + '" data-v="' + (r.num == null ? '' : r.num) + '"></span>' + (r.unidad ? '<small>' + esc(r.unidad) + '</small>' : '') + '</span></span>' +
+        '<span class="t-mas">' + r.mas + '</span><span class="t-pie"><span>' + esc(r.pi) + '</span><span>' + esc(r.pd) + '</span></span></button>';
+    }).join(''));
+    cambiados.forEach(function(el){ $$('.momo.falta', el).forEach(function(m){ m.dataset.falta = '1'; }); odos(el); });
+  });
+  pintarMazo();
 }
+
+/* ================= el mazo del móvil (#741) =================
+   Jota, 2-dic: «me gusta la C, pero que haya más de un mazo: si paso el mazo hacia arriba cambio
+   entre Productos, Negocio… y si lo muevo de izquierda a derecha navego dentro». Tres mazos
+   apilados; en cada uno, tarjetas en cover-flow. La tarjeta va pegada al dedo y, al soltar, un
+   muelle propio (por el reloj, no por los fotogramas) la asienta con un pelín de rebote. Al pasar
+   del primer o del último mazo, el dedo mueve la página: el mazo no atrapa. Tocar la del centro
+   abre su sección (con la misma transición que en el Mac); tocar una de los lados la centra. */
+var MZ = { listo:false, M:{ x:0, v:0, meta:0 }, C:GRUPOS_PILA.map(function(){ return { x:0, v:0, meta:0 }; }), mazos:[], cartas:[], arr:null, corre:false, ult:0, HC:340, inercia:null };
+var MQ_MAZO = window.matchMedia ? matchMedia('(max-width:760px)') : null;
+function enMazo(){ return !!(MQ_MAZO && MQ_MAZO.matches); }
+function htmlCartaMazo(id){
+  var r = datosTarjeta(id);
+  var largo = String(r.num == null ? '—' : r.num).length + (r.unidad ? r.unidad.length : 0) > 4;
+  return '<span class="mz-cab"><span class="mz-num' + (largo ? ' largo' : '') + '">' + (r.num == null ? '—' : esc(String(r.num))) + (r.unidad && r.num != null ? '<small>' + esc(r.unidad) + '</small>' : '') + '</span><span class="mz-ico">' + r.icono + '</span></span>' +
+    '<span class="mz-nombre">' + esc(r.nombre) + '</span><span class="mz-mas">' + r.mas + '</span><span class="mz-pie"><span>' + esc(r.pi) + '</span><span>' + esc(r.pd) + '</span></span><i class="mz-brillo" aria-hidden="true"></i>';
+}
+function montarMazo(){
+  var esc_ = $('#mazo-escena'), riel = $('#mazo-riel');
+  esc_.innerHTML = ''; riel.innerHTML = ''; MZ.mazos = []; MZ.cartas = [];
+  GRUPOS_PILA.forEach(function(g, d){
+    var el = document.createElement('div'); el.className = 'mz-mazo';
+    el.innerHTML = '<div class="mz-tit"><span>' + esc(g.nombre) + '</span><small>' + g.ids.length + ' tarjetas</small></div>';
+    MZ.cartas[d] = g.ids.map(function(id){
+      var r = datosTarjeta(id), k = document.createElement('div');
+      k.className = 'mz-carta'; k.tabIndex = -1; k.dataset.vt = 'sec-' + id; k.dataset.mazoIr = id;
+      k.setAttribute('role', 'button'); k.setAttribute('aria-label', r.nombre);
+      k.style.setProperty('--c', r.c); k.style.setProperty('--s', r.s);
+      el.appendChild(k); return k;
+    });
+    esc_.appendChild(el); MZ.mazos.push(el);
+    var b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-label', 'Mazo ' + g.nombre); b.dataset.mazo = d; riel.appendChild(b);
+  });
+  MZ.listo = true; medirMazo();
+}
+function pintarMazo(){
+  if (!$('#mazo-escena')) return;
+  if (!MZ.listo) montarMazo();
+  GRUPOS_PILA.forEach(function(g, d){ g.ids.forEach(function(id, i){
+    var k = MZ.cartas[d][i], h = htmlCartaMazo(id), r = datosTarjeta(id);
+    if (FUENTE.get(k) !== h){ k.innerHTML = h; FUENTE.set(k, h); k.setAttribute('aria-label', r.nombre + (r.num != null ? ': ' + r.num + (r.unidad || '') : '')); }
+  }); });
+  dibujarMazo();
+}
+/* La tarjeta de esa sección, solo si es la del centro del mazo que se ve (las de los lados están
+   giradas o recortadas: la transición saldría de ahí). */
+function cartaCentradaMazo(id){
+  if (!MZ.listo) return null;
+  var d = Math.round(MZ.M.meta), i = Math.round(MZ.C[d].meta), k = MZ.cartas[d][i];
+  return k && k.dataset.mazoIr === id ? visibleDe([k]) : null;
+}
+function medirMazo(){ var e = $('#mazo-escena'); if (!e) return; MZ.HC = Math.round(Math.max(250, Math.min(370, e.clientHeight * .64))); e.style.setProperty('--hc', MZ.HC + 'px'); }
+function sepMazo(){ return MZ.HC + 72; }
+function gomaMazo(x, min, max){
+  if (x < min) return min - (1 - 1 / ((min - x) * .9 + 1)) * .6;
+  if (x > max) return max + (1 - 1 / ((x - max) * .9 + 1)) * .6;
+  return x;
+}
+function dibujarMazo(){
+  if (!MZ.listo || !enMazo()) return;
+  var e = $('#mazo-escena'), ancho = e.clientWidth, sep = sepMazo();
+  MZ.mazos.forEach(function(el, d){
+    var o = d - MZ.M.x, a = Math.abs(o);
+    /* el mazo que se va se hunde hacia atrás; el de al lado asoma, más pequeño */
+    var y = o * sep, s = 1 - Math.min(a, 1.4) * .18, z = -a * 140, rx = Math.max(-1, Math.min(1, o)) * -14;
+    el.style.transform = 'translate3d(0,' + y.toFixed(1) + 'px,' + z.toFixed(1) + 'px) rotateX(' + rx.toFixed(2) + 'deg) scale(' + s.toFixed(4) + ')';
+    el.style.opacity = a > 1.6 ? 0 : (1 - Math.max(0, a - .35) * .55).toFixed(3);
+    el.style.zIndex = 30 - Math.round(a * 10);
+    el.style.visibility = a > 1.7 ? 'hidden' : '';
+    MZ.cartas[d].forEach(function(k, i){
+      var q = i - MZ.C[d].x, b = Math.abs(q), sg = q < 0 ? -1 : 1;
+      if (b > 3.2){ k.style.visibility = 'hidden'; return; }
+      k.style.visibility = '';
+      /* cover-flow: al lado, girada hacia dentro, más atrás y un poco caída */
+      var tx = sg * (Math.min(b, 1) * ancho * .58 + Math.max(0, b - 1) * ancho * .14);
+      var rot = -sg * Math.min(b, 1) * 38, tz = -Math.min(b, 2.5) * 150, sc = 1 - Math.min(b, 2) * .07, ty = Math.min(b, 2) * 10;
+      k.style.transform = 'translate3d(' + tx.toFixed(1) + 'px,' + ty.toFixed(1) + 'px,' + tz.toFixed(1) + 'px) rotateY(' + rot.toFixed(2) + 'deg) scale(' + sc.toFixed(4) + ')';
+      k.style.opacity = (1 - Math.max(0, b - .6) * .38).toFixed(3);
+      k.style.zIndex = 20 - Math.round(b * 5);
+      var br = k.lastChild; if (br && br.classList && br.classList.contains('mz-brillo')){ br.style.opacity = b < 1.2 ? Math.min(1, b * 1.6) : 0; br.style.transform = 'translateX(' + (q * 60).toFixed(1) + '%)'; }
+    });
+  });
+  var dA = Math.round(Math.max(0, Math.min(GRUPOS_PILA.length - 1, MZ.M.meta))), g = GRUPOS_PILA[dA], n = g.ids.length;
+  var iA = Math.round(Math.max(0, Math.min(n - 1, MZ.C[dA].meta)));
+  $$('#mazo-riel button').forEach(function(b, d){ b.classList.toggle('si', d === dA); b.setAttribute('aria-current', d === dA ? 'true' : 'false'); });
+  var pu = $('#mazo-puntos');
+  if (pu.dataset.d !== String(dA)){ pu.innerHTML = g.ids.map(function(){ return '<i></i>'; }).join(''); pu.dataset.d = dA; }
+  $$('i', pu).forEach(function(x, i){ x.className = i === iA ? 'si' : ''; });
+  var cu = $('#mazo-cuenta'), txt = g.nombre + ' · ' + (iA + 1) + '/' + n; if (cu.textContent !== txt) cu.textContent = txt;
+}
+/* el muelle: firme y con un pelín de rebote; por el reloj, en pasitos de 1/120 s */
+function pasoMuelle(s, h){
+  var f = 210 * (s.meta - s.x) - 24 * s.v;
+  s.v += f * h; s.x += s.v * h;
+  if (Math.abs(s.meta - s.x) < .0008 && Math.abs(s.v) < .002){ s.x = s.meta; s.v = 0; return false; }
+  return true;
+}
+function bucleMazo(t){
+  var dt = Math.min(.1, MZ.ult ? (t - MZ.ult) / 1000 : .016); MZ.ult = t;
+  var pasos = Math.max(1, Math.ceil(dt * 120)), h = dt / pasos, vivo = false, a = MZ.arr;
+  for (var j = 0; j < pasos; j++){
+    vivo = false;
+    if (!a || a.eje !== 'y') vivo = pasoMuelle(MZ.M, h) || vivo;
+    MZ.C.forEach(function(s, d){ if (!a || a.eje !== 'x' || d !== a.d) vivo = pasoMuelle(s, h) || vivo; });
+  }
+  dibujarMazo();
+  if (vivo || MZ.arr) requestAnimationFrame(bucleMazo); else { MZ.corre = false; MZ.ult = 0; }
+}
+function moverMazo(){
+  if (!MOV()){ MZ.M.x = MZ.M.meta; MZ.M.v = 0; MZ.C.forEach(function(s){ s.x = s.meta; s.v = 0; }); dibujarMazo(); return; }
+  if (!MZ.corre){ MZ.corre = true; requestAnimationFrame(bucleMazo); }
+}
+function irMazo(d){ MZ.M.meta = Math.max(0, Math.min(GRUPOS_PILA.length - 1, d)); moverMazo(); }
+function irCartaMazo(i){ var d = Math.round(MZ.M.meta), n = GRUPOS_PILA[d].ids.length; MZ.C[d].meta = Math.max(0, Math.min(n - 1, i)); moverMazo(); }
+/* pasada la última o la primera, el dedo mueve la página, con su inercia al soltar */
+function inerciaPagina(v){
+  if (MZ.inercia) cancelAnimationFrame(MZ.inercia);
+  if (!MOV() || Math.abs(v) < 60) return;
+  var ult = 0;
+  (function f(t){ var dt = ult ? Math.min(.05, (t - ult) / 1000) : .016; ult = t; window.scrollBy(0, v * dt); v *= Math.pow(.94, dt * 60); MZ.inercia = Math.abs(v) > 20 ? requestAnimationFrame(f) : null; })(performance.now());
+}
+function iniciarMazo(){
+  var e = $('#mazo-escena'); if (!e) return;
+  e.addEventListener('pointerdown', function(ev){
+    if (ev.button > 0 || !MZ.listo) return;
+    if (MZ.inercia){ cancelAnimationFrame(MZ.inercia); MZ.inercia = null; }
+    var d = Math.round(MZ.M.meta);
+    MZ.arr = { id:ev.pointerId, x0:ev.clientX, y0:ev.clientY, eje:null, d:d, mx0:MZ.M.x, cx0:MZ.C[d].x, sy0:window.scrollY, hist:[{ t:performance.now(), x:ev.clientX, y:ev.clientY }], t0:performance.now(), objetivo:ev.target.closest('.mz-carta') };
+    MZ.M.v = 0; MZ.C[d].v = 0; moverMazo();
+  });
+  e.addEventListener('pointermove', function(ev){
+    var a = MZ.arr; if (!a || ev.pointerId !== a.id) return;
+    seguirDedo(a, ev);
+  });
+  function seguirDedo(a, ev){
+    var dx = ev.clientX - a.x0, dy = ev.clientY - a.y0;
+    /* el eje se decide a los 8 px; solo entonces se captura el dedo (un toque quieto llega como «click» a la tarjeta) */
+    if (!a.eje && Math.hypot(dx, dy) > 8){ a.eje = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'; try { e.setPointerCapture(a.id); } catch (_) {} } // callado: sin captura, el arrastre sigue mientras el dedo esté encima
+    a.hist.push({ t:performance.now(), x:ev.clientX, y:ev.clientY }); if (a.hist.length > 6) a.hist.shift();
+    if (a.eje === 'x'){
+      var n = GRUPOS_PILA[a.d].ids.length;
+      MZ.C[a.d].x = gomaMazo(a.cx0 - dx / (e.clientWidth * .58), 0, n - 1); MZ.C[a.d].meta = MZ.C[a.d].x;
+    } else if (a.eje === 'y'){
+      var sep = sepMazo(), quiere = a.mx0 - dy / sep, max = GRUPOS_PILA.length - 1, lim = Math.max(0, Math.min(max, quiere));
+      MZ.M.x = lim; MZ.M.meta = lim;
+      window.scrollTo(0, a.sy0 + (quiere - lim) * sep);
+    }
+    if (!MOV()) dibujarMazo(); /* sin animaciones no hay bucle: se pinta aquí, pegado al dedo */
+  }
+  function soltar(ev){
+    var a = MZ.arr; if (!a || ev.pointerId !== a.id) return;
+    if (a.eje && ev.type === 'pointerup') seguirDedo(a, ev); /* donde se soltó, aunque no llegara su último movimiento */
+    MZ.arr = null;
+    var hi = a.hist, p = hi[0], u = hi[hi.length - 1], dt = Math.max(16, u.t - p.t) / 1000;
+    if (!a.eje){ moverMazo(); return; } /* un toque: lo resuelve el «click» de abajo */
+    MZ.arrastro = performance.now(); /* el «click» que llega tras un arrastre no abre nada */
+    if (a.eje === 'x'){
+      var vx = (u.x - p.x) / dt / (e.clientWidth * .58), n = GRUPOS_PILA[a.d].ids.length;
+      /* adónde iría con la fuerza que lleva, redondeado a una tarjeta */
+      var dest = Math.round(MZ.C[a.d].x - vx * .18);
+      if (dest === Math.round(a.cx0) && Math.abs(vx) > .9) dest += vx < 0 ? 1 : -1;
+      MZ.C[a.d].meta = Math.max(0, Math.min(n - 1, dest)); MZ.C[a.d].v = -vx * .6;
+    } else {
+      var sep = sepMazo(), vy = (u.y - p.y) / dt, quiere = a.mx0 - (u.y - a.y0) / sep, max = GRUPOS_PILA.length - 1;
+      if (quiere < -.02 || quiere > max + .02){ inerciaPagina(-vy); moverMazo(); return; }
+      var vm = vy / sep, dm = Math.round(MZ.M.x - vm * .16);
+      if (dm === Math.round(a.mx0) && Math.abs(vm) > .8) dm += vm < 0 ? 1 : -1;
+      MZ.M.meta = Math.max(0, Math.min(max, dm)); MZ.M.v = -vm * .5;
+    }
+    moverMazo();
+  }
+  e.addEventListener('pointerup', soltar);
+  e.addEventListener('pointercancel', soltar);
+  /* Abrir va por el «click» y no por el «pointerup»: así no queda un clic suelto que caiga en lo que
+     la sección pinta debajo del dedo (iPhone con «Reducir movimiento»), y VoiceOver también abre.
+     La del centro se abre; una de los lados se centra. */
+  e.addEventListener('click', function(ev){
+    var k = ev.target.closest('.mz-carta'); if (!k || !MZ.listo) return;
+    ev.preventDefault(); ev.stopPropagation();
+    if (performance.now() - (MZ.arrastro || 0) < 400) return;
+    var d = Math.round(MZ.M.meta), i = MZ.cartas[d] ? MZ.cartas[d].indexOf(k) : -1;
+    if (i < 0) return;
+    if (i === Math.round(MZ.C[d].meta)) ir(k.dataset.mazoIr, k); else irCartaMazo(i);
+  });
+  /* la inercia de la página se para con cualquier toque o rueda */
+  ['pointerdown', 'wheel', 'touchstart'].forEach(function(t){ document.addEventListener(t, function(){ if (MZ.inercia){ cancelAnimationFrame(MZ.inercia); MZ.inercia = null; } }, { passive:true, capture:true }); });
+  e.addEventListener('keydown', function(ev){
+    var d = Math.round(MZ.M.meta), i = Math.round(MZ.C[d].meta);
+    if (!MZ.listo) return;
+    if (ev.key === 'ArrowRight'){ ev.preventDefault(); irCartaMazo(i + 1); }
+    else if (ev.key === 'ArrowLeft'){ ev.preventDefault(); irCartaMazo(i - 1); }
+    else if (ev.key === 'ArrowDown'){ ev.preventDefault(); irMazo(d + 1); }
+    else if (ev.key === 'ArrowUp'){ ev.preventDefault(); irMazo(d - 1); }
+    else if ((ev.key === 'Enter' || ev.key === ' ') && MZ.listo){ ev.preventDefault(); var k = MZ.cartas[d][i]; ir(k.dataset.mazoIr, k); }
+  });
+  $('#mazo-riel').addEventListener('click', function(ev){ var b = ev.target.closest('[data-mazo]'); if (b) irMazo(+b.dataset.mazo); });
+  window.addEventListener('resize', function(){ medirMazo(); dibujarMazo(); });
+  if (MQ_MAZO && MQ_MAZO.addEventListener) MQ_MAZO.addEventListener('change', function(){ medirMazo(); dibujarMazo(); });
+}
+iniciarMazo();
 
 /* ---------- inicio: el río del tiempo ---------- */
 function datosRio(){
@@ -2061,13 +2274,13 @@ function aplicarRuta(nr){
   else if (v.sec === nr.sec && v.tarea != null && nr.tarea == null) tipo = 'cierraTarea';
   else if (v.tarea == null && nr.tarea == null && v.sec == null && nr.sec != null) tipo = 'abreSec';
   else if (v.tarea == null && nr.tarea == null && v.sec != null && nr.sec == null) tipo = 'cierraSec';
-  var tarjeta = function(id){ return $('#pila [data-vt="sec-' + id + '"]'); };
+  var tarjeta = function(id){ return enMazo() ? cartaCentradaMazo(id) : visibleDe($$('#pila [data-vt="sec-' + id + '"]')); };
   var origen = null;
   function cambio(){
     ruta = nr;
     nombrados.forEach(function(el){ el.style.viewTransitionName = ''; }); nombrados = [];
     if (tipo === 'abreSec'){ pintarSeccion(nr.sec); if (usar) nombrar($('#hoja'), 'hoja'); }
-    else if (tipo === 'cierraSec'){ quitarSeccion(); if (usar){ nombrar(tarjeta(v.sec), 'hoja'); nombrar($('#pila'), 'pila'); } }
+    else if (tipo === 'cierraSec'){ quitarSeccion(); if (usar){ nombrar(tarjeta(v.sec), 'hoja'); nombrar(enMazo() ? $('#mazo-escena') : $('#pila'), 'pila'); } }
     else if (tipo === 'abreTarea'){ pintarTarea(nr.tarea); if (usar) nombrar($('#tarea-hoja'), 'ficha'); }
     else if (tipo === 'cierraTarea'){ quitarTarea(); if (usar){ var ctx = nr.sec && $('#hoja') ? $('#hoja') : $('#inicio'); nombrar(visibleDe($$('[data-vt="t-' + v.tarea + '"]', ctx)), 'ficha'); } }
     else {
@@ -2086,7 +2299,7 @@ function aplicarRuta(nr){
     if (MOV()){ var el = tipo === 'abreTarea' ? $('#tarea-hoja') : (tipo === 'abreSec' || (tipo === 'otro' && nr.sec) ? $('#hoja') : null); if (el && tipo !== 'cierraTarea' && tipo !== 'cierraSec'){ el.classList.add('entrando'); setTimeout(function(){ el.classList.remove('entrando'); }, 450); } }
     enfocar(); return;
   }
-  if (tipo === 'abreSec'){ nombrar(tarjeta(nr.sec), 'hoja'); nombrar($('#pila'), 'pila'); }
+  if (tipo === 'abreSec'){ nombrar(tarjeta(nr.sec), 'hoja'); nombrar(enMazo() ? $('#mazo-escena') : $('#pila'), 'pila'); }
   else if (tipo === 'cierraSec'){ nombrar($('#hoja'), 'hoja'); }
   else if (tipo === 'abreTarea'){ origen = origenTarea(nr.tarea); nombrar(origen, 'ficha'); }
   else if (tipo === 'cierraTarea'){ nombrar($('#tarea-hoja'), 'ficha'); }
@@ -2577,7 +2790,7 @@ async function cargar(){
   } finally { if (CARGANDO === gen) CARGANDO = false; }
 }
 function pintarError(e){
-  ['#destacadas', '#cifras', '#pila', '#rio-pista', '#rio-v'].forEach(function(s){ if ($(s + ' .esq')) $(s).innerHTML = ''; });
+  ['#destacadas', '#cifras', '#pila', '#rio-pista', '#rio-v', '#mazo-escena'].forEach(function(s){ if ($(s + ' .esq')) $(s).innerHTML = ''; });
   $('#chat').innerHTML = '';
   burbuja('No he podido leer el tablero. ' + esc(e && e.message || '') + ' <button class="btn btn-chico" type="button" data-recargar>Probar otra vez</button>');
   gesto(narrador, 'falta');

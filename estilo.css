@@ -190,6 +190,48 @@ button.cifra:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--sombra)}
 }
 .tarjeta:focus-visible{outline-offset:-8px}
 .t-hueco{background:var(--hueco)}
+/* en el Mac, tres pilas con su título (#741) */
+.pila-grupo + .pila-grupo{margin-top:56px} /* al pasar el ratón, la última baja 44 px: no tapa el título del siguiente */
+.pila-tit{font:700 11.5px/1 var(--f-mono);letter-spacing:.12em;text-transform:uppercase;color:var(--suave);margin:0 0 10px 4px}
+
+/* ---------- el mazo del móvil (#741): tres mazos arriba/abajo, tarjetas de lado ---------- */
+.mazo-portada{display:none;position:relative}
+.mz-escena{position:relative;height:min(540px,64vh);min-height:430px;perspective:1200px;touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden;outline:none;-webkit-tap-highlight-color:transparent}
+.mz-escena:focus-visible{box-shadow:inset 0 0 0 3px var(--lima);border-radius:20px}
+.mz-mazo{position:absolute;left:0;right:0;top:50%;height:0;perspective:900px;perspective-origin:50% 40%;will-change:transform,opacity}
+.mz-tit{position:absolute;left:6px;right:30px;top:calc(var(--hc,340px) / -2 - 50px);display:flex;align-items:baseline;gap:10px;font-family:var(--f-titulo);font-weight:800;font-stretch:86%;font-size:24px;letter-spacing:-.03em;pointer-events:none}
+.mz-tit small{font:600 11.5px var(--f-mono);letter-spacing:.04em;color:var(--suave);margin-left:auto}
+.mz-carta{position:absolute;left:50%;top:calc(var(--hc,340px) / -2 - 12px);width:min(80%,300px);height:var(--hc,340px);border:var(--g) solid var(--borde);border-radius:24px;box-shadow:5px 5px 0 var(--sombra);background:var(--c);color:var(--s);padding:18px 18px 16px;display:flex;flex-direction:column;gap:8px;transform-origin:50% 60%;will-change:transform,opacity;backface-visibility:hidden;overflow:hidden;cursor:pointer;outline:none}
+.mz-carta{left:calc(50% - min(40%,150px))}
+.mz-carta:focus-visible{outline:3px solid var(--lima);outline-offset:4px}
+.mz-cab{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.mz-num{font:800 58px/.92 var(--f-mono);letter-spacing:-.05em;white-space:nowrap}
+.mz-num.largo{font-size:40px;line-height:1.05}
+.mz-num{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.mz-num small{font-size:16px;font-weight:600;opacity:.75;margin-left:3px;letter-spacing:0}
+.mz-ico{width:46px;height:46px;border-radius:14px;border:2.5px solid currentColor;display:grid;place-items:center;flex:none}
+.mz-ico .ico{width:24px;height:24px;stroke-width:2.4}
+.mz-nombre{margin-top:auto;font-family:var(--f-titulo);font-weight:800;font-stretch:86%;font-size:31px;line-height:1.02;letter-spacing:-.035em;text-wrap:balance}
+.mz-mas{font:500 13.5px/1.4 var(--f-texto);opacity:.88;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.mz-pie{display:flex;justify-content:space-between;gap:8px;font:600 10.5px/1 var(--f-mono);letter-spacing:.08em;text-transform:uppercase;opacity:.7}
+.mz-brillo{position:absolute;inset:0;pointer-events:none;background:linear-gradient(115deg,transparent 35%,rgba(255,255,255,.22) 50%,transparent 65%);opacity:0;mix-blend-mode:soft-light}
+.mz-riel{position:absolute;right:0;top:50%;transform:translateY(-50%);display:grid;gap:8px;z-index:40}
+.mz-riel{gap:0}
+.mz-riel button{width:26px;height:40px;border:0;background:transparent;padding:6px 8px;cursor:pointer;display:grid;place-items:center}
+.mz-riel button::before{content:"";display:block;width:10px;height:26px;border-radius:6px;border:2px solid var(--borde);background:var(--papel);transition:height .25s cubic-bezier(.2,.8,.2,1),background .25s}
+.mz-riel button.si{height:56px}
+.mz-riel button.si::before{height:44px;background:var(--texto)}
+.mz-bajo{display:flex;align-items:center;justify-content:center;gap:12px;padding-top:6px}
+.mz-puntos{display:flex;gap:6px}
+.mz-puntos i{width:7px;height:7px;border-radius:99px;background:var(--hueco);border:1.5px solid var(--borde);transition:width .25s cubic-bezier(.2,.8,.2,1),background .25s}
+.mz-puntos i.si{width:20px;background:var(--texto)}
+.mz-cuenta{font:600 11.5px var(--f-mono);color:var(--suave)}
+.esq-mazo{position:absolute;left:50%;top:50%;width:min(80%,300px);height:330px;transform:translate(-50%,-50%);border-radius:24px;border-style:solid}
+@media (max-width:760px){
+  .z-pila .pila{display:none}
+  .mazo-portada{display:block}
+}
+@media (prefers-reduced-motion:reduce){.mz-riel button::before,.mz-puntos i{transition:none}}
 
 /* ---------- río del tiempo ---------- */
 .rio-cab{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
