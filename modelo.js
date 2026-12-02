@@ -702,3 +702,50 @@ export function textoSalud(est){
   return '**No es una tarea.** Aquí escribe el Mac de Jota, unas veces al día, lo que dicen el Comprobador y el Cuidador del centro y los errores de MomoCheck, y el panel lo lee (lo cuenta el `CLAUDE.md` de `momoia-panel`). Solo empresas y cifras: ningún nombre de trabajador.\n\n' +
     'Leído ' + est.leido.slice(0, 16).replace('T', ' a las ') + ' (hora UTC): ' + rojos + ' en rojo.\n\n<!-- salud ' + JSON.stringify(est).replace(/-->/g, '--\\u003e') + ' -->\n';
 }
+
+/* ---------- Documentos: los resúmenes (Jota eligió la A, 2-dic; #742) ----------
+   Los escribe Claude en el centro (`resumenes/documentos.json` de momoia; cómo, en `resumenes/COMO.md`).
+   El vigía del Mac los copia a esta tarea CERRADA con, para cada uno, si su documento ha cambiado
+   después del resumen (por la huella de git del fichero). El panel solo la lee, con la llave del
+   tablero: ya no hace falta la segunda llave. Todo lo que trae se comprueba y se escapa al pintarlo. */
+export const TAREA_DOCS = 749; /* cerrada a propósito */
+export const REPOS_DOCS = ['momoia', 'momocheck', 'momotpv', 'momodoc', 'momoia-web'];
+export const ESTADOS_DOC = ['al-dia', 'cambio', 'no-esta'];
+/* Una ruta de documento: letras (con tildes), números y . _ - ( ) + , espacios; ni «..» ni «.» ni vacíos. */
+export function rutaDocValida(r){ return /^[\p{L}\p{N}._ ()+,-]+(\/[\p{L}\p{N}._ ()+,-]+)*\.md$/iu.test(String(r || '')) && !String(r).split('/').some(p => p === '..' || p === '.' || p === ''); }
+/* Una ficha de resumen, comprobada: lo que no tiene forma se descarta (y se cuenta), nunca se arregla a ojo. */
+export function fichaDoc(o){
+  if (!o || typeof o !== 'object') return null;
+  const t = (v, n) => { if (typeof v !== 'string' || !v.trim()) return null; v = v.trim(); return v.length > n ? v.slice(0, n - 1) + '…' : v; };
+  if (!['reglas', 'informes'].includes(o.apartado) || !REPOS_DOCS.includes(o.repo) || !rutaDocValida(o.ruta)) return null;
+  const titulo = t(o.titulo, 90), puntos = Array.isArray(o.puntos) ? o.puntos.map(p => t(p, 240)).filter(Boolean).slice(0, 6) : [];
+  if (!titulo || !puntos.length) return null;
+  return { apartado:o.apartado, repo:o.repo, ruta:o.ruta, titulo, puntos,
+    fecha:typeof o.fecha === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(o.fecha) ? o.fecha : null,
+    decidido:t(o.decidido, 260), falta:t(o.falta, 240),
+    sha:typeof o.sha === 'string' && /^[0-9a-f]{40}$/.test(o.sha) ? o.sha : null,
+    estado:ESTADOS_DOC.includes(o.estado) ? o.estado : null };
+}
+/* El fichero del centro: { escrito, fichas:[…] }. Devuelve las buenas y cuántas se descartaron. */
+export function leerResumenes(json){
+  const j = typeof json === 'string' ? (() => { try { return JSON.parse(json); } catch (_) { return null; } })() : json;
+  if (!j || !Array.isArray(j.fichas)) return null;
+  const fichas = j.fichas.slice(0, 80).map(fichaDoc), buenas = fichas.filter(Boolean);
+  return { escrito:typeof j.escrito === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(j.escrito) ? j.escrito : null, fichas:buenas, descartadas:fichas.length - buenas.length, sobran:Math.max(0, j.fichas.length - 80) + (typeof j.sobran === 'number' && j.sobran > 0 ? Math.min(999, Math.floor(j.sobran)) : 0) };
+}
+const RE_DOCS = /<!--\s*docs\s+(\{[^\n]*\})\s*-->/;
+export function textoDocs(est){
+  const cambio = est.fichas.filter(f => f.estado === 'cambio').length;
+  return '**No es una tarea.** Aquí deja el Mac de Jota los resúmenes de las reglas y los informes que enseña la sección «Documentos» del panel, y si cada documento ha cambiado después de su resumen. Los resúmenes se escriben en el centro (`resumenes/`). No hace falta tocarlo.\n\n' +
+    'Mirado ' + est.leido.slice(0, 16).replace('T', ' a las ') + ' (hora UTC): ' + est.fichas.length + ' resúmenes, ' + cambio + ' con el documento cambiado después.\n\n<!-- docs ' + JSON.stringify(est).replace(/-->/g, '--\\u003e') + ' -->\n';
+}
+export function leerDocs(body){
+  const m = String(body || '').match(RE_DOCS); if (!m) return null;
+  let j; try { j = JSON.parse(m[1]); } catch (_) { return null; }
+  if (!j || typeof j.leido !== 'string' || isNaN(Date.parse(j.leido)) || !Array.isArray(j.fichas)) return null;
+  const r = leerResumenes({ escrito:j.escrito, fichas:j.fichas, sobran:j.sobran });
+  return { leido:j.leido, escrito:r.escrito, fichas:r.fichas, descartadas:r.descartadas, sobran:r.sobran,
+    fallos:Array.isArray(j.fallos) ? j.fallos.filter(x => typeof x === 'string').map(x => x.slice(0, 200)).slice(0, 10) : [] };
+}
+/* El documento entero, en GitHub (se abre fuera del panel). */
+export function enlaceDoc(f){ return 'https://github.com/momoia-share/' + f.repo + '/blob/main/' + f.ruta.split('/').map(encodeURIComponent).join('/'); }

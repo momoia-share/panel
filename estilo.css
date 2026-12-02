@@ -797,9 +797,19 @@ input,textarea,select{font-size:16px!important}
 /* documentos */
 .doc-buscar{display:grid;gap:12px;margin:0 0 20px}
 #docs-q{width:100%;padding:12px 14px;border:2.5px solid var(--borde);border-radius:14px;background:var(--papel);color:var(--texto);font-size:17px}
-.doc-barra{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 18px}
-.doc-ruta{font-size:12.5px;color:var(--suave);overflow-wrap:anywhere;flex:1;min-width:0}
-.doc-texto{max-width:760px}
+.doc-lista{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));align-items:start}
+.doc-ficha{border:var(--g) solid var(--borde);border-radius:18px;background:var(--papel);box-shadow:4px 4px 0 var(--sombra);padding:16px 18px;display:grid;gap:10px;min-width:0}
+.doc-cab{display:flex;align-items:baseline;gap:10px}
+.doc-cab h3{margin:0;flex:1;min-width:0;font-family:var(--f-titulo);font-weight:800;font-stretch:90%;font-size:20px;line-height:1.12;letter-spacing:-.02em;text-wrap:balance}
+.doc-cab .chip{flex:none}
+.doc-puntos{margin:0;padding-left:18px;display:grid;gap:6px;font-size:14.5px;line-height:1.45}
+.doc-decidido{margin:0;background:var(--lima);color:var(--sobre-lima);border-radius:12px;padding:8px 12px;font-size:14px}
+.doc-falta{margin:0;font-size:14px;color:var(--suave)}
+.doc-falta b{color:var(--texto)}
+.doc-pie{display:flex;justify-content:space-between;align-items:baseline;gap:10px;border-top:2px dashed var(--hueco2);padding-top:8px;font:500 11.5px/1.4 var(--f-mono);color:var(--suave)}
+.doc-pie span{overflow-wrap:anywhere;min-width:0}
+.doc-pie a{flex:none;color:var(--texto);font-weight:700}
+.doc-ficha .hoja-aviso,.doc-ficha .th-nota{margin:0}
 /* salud */
 .salud-punto{width:12px;height:12px;border-radius:50%;border:2px solid var(--borde);flex:0 0 auto;background:#34D399}
 .salud-rojo .salud-punto{background:#F05A5A}.salud-ambar .salud-punto{background:var(--falta)}.salud-info .salud-punto{background:var(--hueco)}

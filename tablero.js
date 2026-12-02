@@ -3,7 +3,7 @@
      no deja hablar con nadie más).
    - Una lista que no se pudo traer entera es un error, nunca una lista a medias (regla 3: como
      `scripts/gh-paginas.sh` del centro). */
-import { REPO, DUENO, NOMBRE_REPO, TAREA_APARATOS, TAREA_VISTOS, TAREA_SESIONES, TAREA_SALUD, etiquetasApunte, etiquetasAgente, consultaSemanas } from './modelo.js';
+import { REPO, DUENO, NOMBRE_REPO, TAREA_APARATOS, TAREA_VISTOS, TAREA_SESIONES, TAREA_SALUD, TAREA_DOCS, etiquetasApunte, etiquetasAgente, consultaSemanas } from './modelo.js';
 
 const API = 'https://api.github.com';
 
@@ -200,6 +200,8 @@ export function crearTablero(llave){
     sesiones:() => pedir(base + '/issues/' + TAREA_SESIONES),
     /* La salud de cada producto (la escribe el Mac; el panel solo la lee). */
     salud:() => pedir(base + '/issues/' + TAREA_SALUD),
+    /* Los resúmenes de Documentos (los copia el Mac del centro; el panel solo los lee). */
+    docs:() => pedir(base + '/issues/' + TAREA_DOCS),
     vistos:() => pedir(base + '/issues/' + TAREA_VISTOS),
     cambiarVistos:texto => pedir(base + '/issues/' + TAREA_VISTOS, { method:'PATCH', body:{ body:String(texto) } }),
     /* El último comentario de cada tarea con `🗳️ para decidir`, en una sola consulta. */

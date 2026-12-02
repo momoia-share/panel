@@ -4,10 +4,9 @@
    se escribe en el tablero de verdad (tablero.js). */
 import { PRODUCTOS, URL_TABLERO, MESES, MESES_L, ETQ, tareaDeIssue, parseFecha as leerFecha, fmtCorta as escribirFecha,
   tituloConFecha, etiquetasConUrgencia, etiquetasConFecha, leerFoco, leerCajon, fichaDe, letrasDe, origen, contestada,
-  conMarca, md, esc, enLinea, finHazla, semanasAtras, serieSemanas, TAREA_SEO, leerInformeSEO, leerRetoquesSEO, leerSalud, TAREA_SALUD, ingresosDe, partirTitulo, fechaFicha, resumenUltimo, tituloDeApunte, TITULO_HOJA, leerHoja, estadoHoja, comentarioRecado, RUTINA_HAZLA, TAREA_SESIONES, leerEstadoSesiones, etiquetasConHazla, etiquetasSinHazla, textoHazla, textoAgente, agenteDe, leerVistos, conVistos, avisosCampana, TAREA_APARATOS, TAREA_VISTOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato } from './modelo.js';
+  conMarca, md, esc, enLinea, finHazla, semanasAtras, serieSemanas, TAREA_SEO, leerInformeSEO, leerRetoquesSEO, TAREA_DOCS, leerDocs as leerDocsTarea, enlaceDoc, leerSalud, TAREA_SALUD, ingresosDe, partirTitulo, fechaFicha, resumenUltimo, tituloDeApunte, TITULO_HOJA, leerHoja, estadoHoja, comentarioRecado, RUTINA_HAZLA, TAREA_SESIONES, leerEstadoSesiones, etiquetasConHazla, etiquetasSinHazla, textoHazla, textoAgente, agenteDe, leerVistos, conVistos, avisosCampana, TAREA_APARATOS, TAREA_VISTOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato } from './modelo.js';
 import { crearTablero, llaveValida } from './tablero.js';
 import { AGENTES, PUEDE } from './agentes.js';
-import { crearDocs, llaveDocsValida, tipoDoc, ORG } from './docs.js';
 
 /* Dentro de otra página no se abre: nadie puede enmarcar el panel y hacer que Jota pulse sin ver. */
 if (window.top !== window.self){ document.body.textContent = 'El panel no se abre dentro de otra página.'; throw new Error('enmarcado'); }
@@ -56,7 +55,7 @@ var LEIDO = null, DESDE_CACHE = false, TAB = null;
 var HECHAS_DATOS = new Map();
 
 var CLAVE = 'panel-jota-v1', CLAVE_LLAVE = 'panel-jota-llave', CLAVE_CACHE = 'panel-jota-cache';
-var E = { tema:null, lunes:{}, conectada:null, aparato:null, llaveFin:null, llaveDias:null, docsDesde:null, docsFin:null };
+var E = { tema:null, lunes:{}, conectada:null, aparato:null, llaveFin:null, llaveDias:null };
 try {
   var guardado = JSON.parse(localStorage.getItem(CLAVE) || 'null');
   if (guardado && typeof guardado === 'object'){ for (var k in E){ if (guardado[k] != null) E[k] = guardado[k]; } }
@@ -566,9 +565,11 @@ function datosTarjeta(id){
   if (id === 'fechas'){ var fut = porFecha(ab.filter(function(t){ return t.f && !t.f.sinDia && dias(t) >= 0; })); r.num = ab.filter(function(t){ return t.f; }).length; r.mas = fut[0] ? 'Lo próximo, ' + fmtCorta(fut[0].f.d) + ': ' + esc(fut[0].t) : ''; r.pi = 'Calendario'; r.pd = fut.filter(function(t){ return dias(t) < 7; }).length + ' esta semana'; }
   if (id === 'ideas'){ var ni = 0, nc = 0; D.productos.forEach(function(p){ ni += ideasDe(p.id).length + cajonDe(p.id).length; if (D.cajones[p.id]) nc += D.cajones[p.id].length; }); r.num = ni; r.mas = 'El cajón de cada producto. Lo que no empuja el foco espera aquí.'; r.pi = nc + (nc === 1 ? ' cajón' : ' cajones'); r.pd = 'Pasar al foco'; }
   if (id === 'docs'){
-    r.num = DOCS.lista ? DOCS.lista.length : null;
-    r.mas = DOCS.cli ? (DOCS.lista ? 'Reglas, informes y documentos de los cinco repositorios' : (DOCS.error ? 'No he podido leer la lista' : DOCS.leyendo ? 'Leyendo la lista…' : 'Ábrela para leer la lista')) : 'Hace falta una segunda llave (solo lectura)';
-    r.pi = 'Con buscador'; r.pd = '';
+    var de = DOCS.estado;
+    r.num = de ? de.fichas.length : null;
+    var cambiados = de ? de.fichas.filter(function(f){ return f.estado === 'cambio' || f.estado === 'no-esta'; }).length : 0, nose = de ? de.fichas.filter(function(f){ return f.estado == null; }).length : 0;
+    r.mas = de ? (cambiados ? cambiados + (cambiados === 1 ? ' tiene' : ' tienen') + ' el documento cambiado después del resumen' : nose ? 'De ' + nose + ' no sé si su documento cambió' : 'Cómo trabajamos y lo que dicen los informes, resumido') : (DOCS.error ? 'No he podido leerlos: ' + esc(DOCS.error) : 'Leyendo los resúmenes…');
+    r.pi = 'Reglas e informes'; r.pd = de ? 'Mac: ' + haceTxt(de.leido) : '';
   }
   if (id === 'dinero'){
     var ig = SAL.estado ? ingresosDe(SAL.estado.lineas) : null;
@@ -1331,97 +1332,70 @@ function seccionSalud(r){
 
 
 
-/* ================= documentos, informes y reglas (Jota, 2-dic) =================
-   Con una segunda llave (solo leer los repositorios de momoia-share), que vive solo en este aparato.
-   El catálogo es el índice del centro y sus propios .md; cada documento se lee al abrirlo. */
-var CLAVE_LLAVE_DOCS = 'panel-jota-llave-docs';
-var DOCS = { cli:null, lista:null, error:null, leyendo:false, q:'', tipo:'todo', abierto:null, texto:null, errorDoc:null, gen:0, genDoc:0, cuando:0, aviso:null };
-try { var ld = localStorage.getItem(CLAVE_LLAVE_DOCS); if (ld && llaveDocsValida(ld)) DOCS.cli = crearDocs(ld); } catch (_) {} // callado: sin localStorage no hay llave guardada y se pide
-var URL_LLAVE_DOCS = 'https://github.com/settings/personal-access-tokens/new?name=' + encodeURIComponent('Panel de Jota · documentos') +
-  '&description=' + encodeURIComponent('El panel de Jota: leer los documentos de MomoIA (solo lectura).') + '&target_name=momoia-share&expires_in=90&contents=read'; /* la organización deja como mucho 90 días (2-dic) */
-async function leerDocs(forzar){
-  /* Con freno también al fallar: si no, pintar → leer → fallar → pintar sería un bucle (Fable, 2-dic). */
-  if (!DOCS.cli || DOCS.leyendo || (!forzar && (DOCS.lista || (DOCS.error && Date.now() - DOCS.cuando < 60000)))) return;
+/* ================= Documentos: cómo trabajamos e informes (Jota eligió la A, 2-dic; #742) =================
+   Resúmenes que escribe Claude en el centro (`resumenes/documentos.json`); el Mac los copia a una tarea
+   cerrada del tablero (TAREA_DOCS) con, para cada uno, si su documento ha cambiado después. Se leen con
+   la llave del tablero: ya no hace falta la segunda llave. El documento entero se abre en GitHub. */
+var DOCS = { estado:null, error:null, leyendo:false, cuando:0, q:'', apartado:'reglas', gen:0 };
+/* La segunda llave de antes (la de los documentos) ya no se usa: se borra de este aparato. */
+try { localStorage.removeItem('panel-jota-llave-docs'); } catch (_) {} // callado: si no hay almacenamiento, tampoco había llave
+async function leerDocsPanel(forzar){
+  /* Con freno también al fallar: si no, pintar → leer → fallar → pintar sería un bucle. */
+  if (!TAB || DOCS.leyendo || (!forzar && Date.now() - DOCS.cuando < (DOCS.error ? 60000 : 600000))) return;
   DOCS.leyendo = true;
-  var gen = DOCS.gen;
-  try {
-    var r = await Promise.all([DOCS.cli.indice(), DOCS.cli.delCentro()]);
-    if (gen !== DOCS.gen) return;
-    DOCS.lista = r[1].concat(r[0]); DOCS.error = null;
-    /* Cotejo con lo que dice el propio índice: lo que no se pudo leer se dice. */
-    var idx = r[0];
-    DOCS.aviso = (idx.total && idx.total !== idx.length ? 'El índice dice que hay ' + idx.total + ' documentos de los productos y he podido leer ' + idx.length + '. ' : '') + (idx.generado ? 'Índice del ' + fmtCorta(deIso(idx.generado)) + '.' : '');
-  } catch (e){ if (gen !== DOCS.gen) return; DOCS.error = e.message || 'error'; if (e.tipo === 'llave'){ DOCS.lista = null; } }
-  finally { if (gen === DOCS.gen){ DOCS.leyendo = false; DOCS.cuando = Date.now(); } }
+  var gen = DOCS.gen, est = null, err = null;
+  try { var i = await TAB.docs(); est = leerDocsTarea(i.body); if (!est) throw new Error('el Mac todavía no ha dejado los resúmenes'); }
+  catch (e){ err = e.message || 'error'; }
+  DOCS.leyendo = false;
+  if (gen !== DOCS.gen) return; /* se desconectó mientras leía: no se guarda nada */
+  if (est){ DOCS.estado = est; DOCS.error = null; } else DOCS.error = err;
+  DOCS.cuando = Date.now();
   if (ruta.sec === 'docs') refrescarSeccion();
   pintarPila();
 }
-async function conectarDocs(btn){
-  var i = $('#docs-llave'), v = String((i && i.value) || '').trim();
-  if (!llaveDocsValida(v)){ tostada('<b>Eso no parece una llave.</b> Tiene que empezar por github_pat_.', { gesto:'falta' }); return; }
-  ocupando(btn, true);
-  var c = crearDocs(v);
-  try {
-    var ok = await c.comprobar();
-    try { localStorage.setItem(CLAVE_LLAVE_DOCS, v); E.docsDesde = E.docsFin === v.slice(-6) && E.docsDesde ? E.docsDesde : iso(HOY); E.docsFin = v.slice(-6); guardar(); } catch (_) { tostada('<b>Este aparato no deja guardarla:</b> habrá que pegarla cada vez.', { gesto:'falta' }); } // callado: lo dice la tostada
-    DOCS.gen++; DOCS.cli = c; DOCS.lista = null; DOCS.error = null; i.value = '';
-    tostada('<b>Conectado.</b> Ya puedes leer los documentos aquí.' + (ok.faltan.length ? ' Ojo: no abre ' + esc(ok.faltan.join(', ')) + '; sus documentos no se podrán leer.' : ''), { gesto:ok.faltan.length ? 'falta' : 'hecho' });
-    ocupando(btn, false); refrescarSeccion(); leerDocs(true);
-  } catch (e){ tostada('<b>No ha funcionado:</b> ' + esc(e.message || ''), { gesto:'falta' }); ocupando(btn, false); /* sin repintar: la llave sigue en el cuadro */ }
+var APARTADOS_DOC = { reglas:'Cómo trabajamos', informes:'Informes' };
+var NOMBRE_REPO_DOC = { momoia:'el centro', momocheck:'MomoCheck', momotpv:'MomoTPV', momodoc:'MomoDoc', 'momoia-web':'las webs' };
+function fichaDocHTML(f){
+  /* Las reglas salen todas del mismo fichero: si cambia, se dice una vez arriba, no en cada ficha. */
+  var aviso = f.apartado === 'reglas' && f.estado === 'cambio' ? ''
+    : f.estado === 'cambio' ? '<p class="hoja-aviso"><b>El documento ha cambiado después de este resumen.</b> Puede que algo no esté al día: léelo entero.</p>'
+    : f.estado === 'no-esta' ? '<p class="hoja-aviso"><b>El documento ya no está donde estaba.</b> Este resumen puede estar viejo.</p>'
+    : !f.sha ? '<p class="th-nota">Este resumen se guardó sin la huella del documento: no sé si el documento cambió después.</p>'
+    : f.estado == null ? '<p class="th-nota">No he podido mirar si el documento cambió después del resumen.</p>' : '';
+  /* Un informe es una foto de su día: sus cifras (precios, clientes) pueden haber cambiado aunque el fichero no. */
+  var dias = f.fecha ? Math.round((HOY - deIso(f.fecha)) / DIA) : null;
+  if (f.apartado === 'informes' && dias != null && dias > 7) aviso += '<p class="th-nota">Es una foto del ' + esc(fmtCorta(deIso(f.fecha))) + ': precios y cifras pueden haber cambiado desde entonces.</p>';
+  return '<article class="doc-ficha"><div class="doc-cab"><h3>' + esc(f.titulo) + '</h3>' + (f.fecha ? '<span class="chip">' + esc(fmtCorta(deIso(f.fecha))) + '</span>' : '') + '</div>' + aviso +
+    '<ul class="doc-puntos">' + f.puntos.map(function(x){ return '<li>' + enLinea(x) + '</li>'; }).join('') + '</ul>' +
+    (f.decidido ? '<p class="doc-decidido"><b>Se decidió:</b> ' + enLinea(f.decidido) + '</p>' : '') +
+    (f.falta ? '<p class="doc-falta"><b>Queda:</b> ' + enLinea(f.falta) + '</p>' : '') +
+    '<div class="doc-pie"><span>' + esc(NOMBRE_REPO_DOC[f.repo] || f.repo) + ' · ' + esc(f.ruta) + '</span><a href="' + esc(enlaceDoc(f)) + '" target="_blank" rel="noopener noreferrer">Leer entero ›</a></div></article>';
 }
-function quitarDocs(){ try { localStorage.removeItem(CLAVE_LLAVE_DOCS); } catch (_) {} DOCS.gen++; DOCS.genDoc++; DOCS.cli = null; DOCS.lista = null; DOCS.abierto = null; DOCS.texto = null; DOCS.error = null; DOCS.aviso = null; DOCS.leyendo = false; E.docsDesde = null; E.docsFin = null; guardar(); } // callado: si no se puede borrar, tampoco se pudo guardar
-async function abrirDoc(repo, rutaDoc){
-  var yo = ++DOCS.genDoc;
-  DOCS.abierto = { repo:repo, ruta:rutaDoc }; DOCS.texto = null; DOCS.errorDoc = null; refrescarSeccion();
-  var texto = null, err = null;
-  try { texto = await DOCS.cli.leer(repo, rutaDoc); } catch (e){ err = e.message || 'error'; }
-  /* Si entretanto se abrió otro documento (o se volvió a la lista), esta respuesta ya no vale. */
-  if (yo !== DOCS.genDoc) return;
-  DOCS.texto = texto; DOCS.errorDoc = err;
-  if (ruta.sec === 'docs'){ refrescarSeccion(); var h = $('#hoja'); if (h) h.scrollTop = 0; }
+function fichasDocsHTML(){
+  var e = DOCS.estado, pal = norm(DOCS.q).split(/\s+/).filter(Boolean);
+  var l = e.fichas.filter(function(f){ if (!pal.length && f.apartado !== DOCS.apartado) return false; var k = norm(f.titulo + ' ' + f.puntos.join(' ') + ' ' + (f.decidido || '') + ' ' + (f.falta || '') + ' ' + f.ruta); return pal.every(function(w){ return k.indexOf(w) >= 0; }); });
+  if (DOCS.apartado === 'informes' && !pal.length) l = l.slice().sort(function(a, b){ return (b.fecha || '') < (a.fecha || '') ? -1 : 1; });
+  if (!l.length) return '<div class="vacio">' + momo('var(--lima)', 40, { vivo:false }) + '<span>' + (pal.length ? 'Nada con «' + esc(DOCS.q) + '».' : 'No hay resúmenes en este apartado.') + '</span></div>';
+  return (pal.length ? '<p class="th-nota" style="border:0;padding:0;margin:0 0 10px">' + l.length + ' con «' + esc(DOCS.q) + '», de los dos apartados.</p>' : '') + '<div class="doc-lista">' + l.map(fichaDocHTML).join('') + '</div>';
 }
-var TIPOS_DOC = { todo:'Todo', reglas:'Reglas', informes:'Informes', docs:'Documentos' };
 function seccionDocs(r){
   r.titulo = 'Documentos';
-  r.sub = 'Los documentos, informes y reglas de MomoIA, para leerlos aquí. Busca por título o carpeta.';
-  if (!DOCS.cli){
-    r.cuerpo = '<section class="grupo"><div class="grupo-cab"><h2>Hace falta una segunda llave</h2></div>' +
-      '<p>La llave del panel solo abre el tablero. Para leer los documentos hace falta otra, que solo sirve para <b>leer</b> los repositorios de MomoIA. Se hace una vez en cada aparato.</p>' +
-      '<ol class="llave-pasos"><li><a class="btn btn-lima" href="' + esc(URL_LLAVE_DOCS) + '" target="_blank" rel="noopener noreferrer">Crear la llave de los documentos</a><span>Se abre con casi todo rellenado.</span></li>' +
-      '<li>En <b>Repository access</b>, elige <b>Only select repositories</b> y marca los cinco: <b>momoia, momocheck, momotpv, momodoc y momoia-web</b>.</li>' +
-      '<li>Abajo, <b>Generate token</b>. Si GitHub dice que la organización la tiene que aprobar, apruébala tú en <a href="https://github.com/organizations/momoia-share/settings/personal-access-token-requests" target="_blank" rel="noopener noreferrer">las peticiones de momoia-share</a>.</li>' +
-      '<li><label for="docs-llave">Pégala aquí:</label><div class="llave-fila"><input id="docs-llave" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…"><button class="btn btn-tinta" type="button" id="docs-conectar">Conectar</button></div></li></ol>' +
-      '<p class="th-nota">La llave se queda solo en este aparato. No abre nada más que la lectura de esos cinco repositorios.</p></section>';
-    return r;
-  }
-  if (DOCS.abierto){
-    var a = DOCS.abierto;
-    r.cuerpo = '<div class="doc-barra"><button class="btn btn-chico" type="button" data-doc-volver>' + ico('atras') + 'Volver a la lista</button><span class="mono doc-ruta">' + esc(a.repo + ' / ' + a.ruta) + '</span>' +
-      '<a class="btn btn-chico" href="https://github.com/' + ORG + '/' + esc(a.repo) + '/blob/main/' + esc(a.ruta) + '" target="_blank" rel="noopener noreferrer">En GitHub ' + ico('flecha') + '</a></div>' +
-      (DOCS.errorDoc ? '<div class="vacio">' + momo('var(--lima)', 40, { vivo:false, estado:'falta' }) + '<span>No he podido leerlo: ' + esc(DOCS.errorDoc) + '</span></div>' :
-        DOCS.texto == null ? '<p class="th-nota cargando">Leyendo el documento…</p>' : '<article class="texto-md doc-texto">' + md(DOCS.texto, { sinRefs:true }) + '</article>');
-    return r;
-  }
-  if (!DOCS.lista){ if (!DOCS.error) r.despues = function(){ leerDocs(); }; r.cuerpo = DOCS.error ? '<div class="vacio">' + momo('var(--lima)', 40, { vivo:false, estado:'falta' }) + '<span>No he podido leer la lista: ' + esc(DOCS.error) + ' <button class="btn btn-chico" type="button" data-docs-releer>Probar otra vez</button></span></div><p class="th-nota"><button class="btn btn-chico" type="button" data-docs-quitar>Quitar la llave de los documentos</button></p>' : '<p class="th-nota cargando">Leyendo la lista de documentos…</p>'; return r; }
-  var pal = norm(DOCS.q).split(/\s+/).filter(Boolean);
-  var l = DOCS.lista.filter(function(d){ if (DOCS.tipo !== 'todo' && tipoDoc(d) !== DOCS.tipo) return false; var k = norm(d.titulo + ' ' + d.ruta + ' ' + d.repo); return pal.every(function(w){ return k.indexOf(w) >= 0; }); });
-  var porRepo = {}; l.forEach(function(d){ (porRepo[d.repo] = porRepo[d.repo] || []).push(d); });
-  r.cuentas = cuenta(DOCS.lista.length, 'documentos', 'do1') + cuenta(DOCS.lista.filter(function(d){ return tipoDoc(d) === 'reglas'; }).length, 'de reglas', 'do2');
-  r.cuerpo = '<div class="doc-buscar"><label class="oculto" for="docs-q">Buscar documentos</label><input id="docs-q" type="search" placeholder="Busca: «verifactu», «auditoría», «precios»…" value="' + esc(DOCS.q) + '" autocomplete="off">' +
-    '<div class="seg" role="group" aria-label="Qué enseñar">' + Object.keys(TIPOS_DOC).map(function(k){ return '<button type="button" data-doc-tipo="' + k + '" aria-pressed="' + (DOCS.tipo === k) + '">' + TIPOS_DOC[k] + '</button>'; }).join('') + '</div></div>' +
-    '<div id="docs-lista">' + listaDocsHTML(porRepo, l.length) + '</div>' +
-    '<p class="th-nota">Se leen de GitHub al abrirlos (lo publicado en main). ' + esc(DOCS.aviso || '') + (E.docsDesde ? ' Esta llave caduca hacia el ' + esc(fmtCorta(sumar(deIso(E.docsDesde), 90))) + ' (si se creó con el botón: 90 días).' : '') + ' <button class="btn btn-chico" type="button" data-docs-quitar>Quitar la llave de los documentos</button></p>';
+  r.sub = 'Cómo trabajamos y lo que dicen los informes, resumido para leerlo en un momento. Cada resumen lleva su fecha y el documento entero.';
+  var e = DOCS.estado;
+  if (!e){ r.despues = function(){ leerDocsPanel(); }; r.cuerpo = DOCS.error ? '<div class="vacio">' + momo('var(--lima)', 40, { vivo:false, estado:'falta' }) + '<span>No he podido leer los resúmenes: ' + esc(DOCS.error) + ' <button class="btn btn-chico" type="button" data-docs-releer>Probar otra vez</button></span></div>' : '<p class="th-nota cargando">Leyendo los resúmenes…</p>'; return r; }
+  var cambio = e.fichas.filter(function(f){ return f.apartado === 'informes' && (f.estado === 'cambio' || f.estado === 'no-esta'); }).length, viejo = minutosDesde(e.leido) > 26 * 60;
+  r.cuentas = cuenta(e.fichas.filter(function(f){ return f.apartado === 'reglas'; }).length, 'reglas', 'do1') + cuenta(e.fichas.filter(function(f){ return f.apartado === 'informes'; }).length, 'informes', 'do2') + (cambio ? cuenta(cambio, 'cambiados después', 'do3') : '');
+  r.cuerpo = (viejo ? '<p class="hoja-aviso"><b>Tu Mac no ha vuelto a mirar los documentos desde ' + esc(haceTxt(e.leido)) + '.</b> Si alguno cambió, aquí todavía no sale.</p>' : '') +
+    '<div class="doc-buscar"><label class="oculto" for="docs-q">Buscar en los resúmenes</label><input id="docs-q" type="search" placeholder="Busca: «precios», «Holded», «revisor»…" value="' + esc(DOCS.q) + '" autocomplete="off">' +
+    '<div class="seg" role="group" aria-label="Qué apartado">' + Object.keys(APARTADOS_DOC).map(function(k){ return '<button type="button" data-doc-apartado="' + k + '" aria-pressed="' + (DOCS.apartado === k) + '">' + APARTADOS_DOC[k] + '</button>'; }).join('') + '</div></div>' +
+    (DOCS.apartado === 'reglas' && !DOCS.q && e.fichas.some(function(f){ return f.apartado === 'reglas' && f.estado === 'cambio'; }) ? '<p class="hoja-aviso"><b>Las reglas comunes han cambiado después de estos resúmenes.</b> Casi siempre es un detalle; si algo no te cuadra, lee las reglas enteras.</p>' : '') +
+    '<div id="docs-lista">' + fichasDocsHTML() + '</div>' +
+    (e.fallos.length ? '<p class="th-nota">' + e.fallos.map(esc).join(' · ') + '</p>' : '') +
+    (e.descartadas ? '<p class="th-nota">' + e.descartadas + ' resúmenes no tenían la forma esperada y no salen.</p>' : '') +
+    (e.sobran ? '<p class="th-nota">Hay ' + e.sobran + ' resúmenes más que no caben en el tablero y no salen.</p>' : '') +
+    '<p class="th-nota">Los escribe Claude a partir de los documentos' + (e.escrito ? ' (los últimos, el ' + esc(fmtCorta(deIso(e.escrito))) + ')' : '') + '; tu Mac mira cada 2 horas si alguno cambió después. Mirado ' + esc(haceTxt(e.leido)) + '. «Leer entero» abre el documento en GitHub.</p>';
+  r.despues = function(){ leerDocsPanel(); };
   return r;
-}
-var NOMBRE_REPO_DOC = { momoia:'El centro (MomoIA)', momocheck:'MomoCheck', momotpv:'MomoTPV y MomoFactu', momodoc:'MomoDoc', 'momoia-web':'Las webs' };
-function listaDocsHTML(porRepo, total){
-  if (!total) return '<div class="vacio">' + momo('var(--lima)', 40, { vivo:false }) + '<span>Nada con eso.</span></div>';
-  return Object.keys(NOMBRE_REPO_DOC).filter(function(k){ return porRepo[k]; }).map(function(k){
-    var l = porRepo[k], vis = DOCS.q ? l : l.slice(0, 40);
-    return '<section class="grupo"><div class="grupo-cab"><h2>' + esc(NOMBRE_REPO_DOC[k]) + '</h2><span class="cnt mono">' + l.length + '</span></div><div class="filas">' +
-      vis.map(function(d){ return '<div class="fila"><span class="f-t"><button type="button" data-doc-abrir="' + esc(d.repo) + '" data-doc-ruta="' + esc(d.ruta) + '">' + esc(d.titulo) + '</button><span class="ses-hace">' + esc(d.ruta) + (d.fecha ? ' · ' + esc(fmtCorta(deIso(d.fecha))) : '') + '</span></span><span class="f-der"><span class="chip">' + esc(TIPOS_DOC[tipoDoc(d)]) + '</span></span></div>'; }).join('') +
-      (vis.length < l.length ? '<p class="th-nota">Y ' + (l.length - vis.length) + ' más: busca para encontrarlos.</p>' : '') + '</div></section>';
-  }).join('');
 }
 
 /* ================= el dinero (Jota, 2-dic) =================
@@ -2598,12 +2572,8 @@ document.addEventListener('click', function(e){
   if ((el = e.target.closest('[data-avisos]'))){ avisos(el.dataset.avisos, el); return; }
   if ((el = e.target.closest('[data-hoja-casilla]'))){ guardarRecado(el.dataset.hojaCasilla, true); return; }
   if ((el = e.target.closest('[data-hoja-guardar]'))){ guardarRecado(el.dataset.hojaGuardar, false); return; }
-  if ((el = e.target.closest('#docs-conectar'))){ conectarDocs(el); return; }
-  if (e.target.closest('[data-docs-quitar]')){ quitarDocs(); tostada('<b>Quitada</b> la llave de los documentos de este aparato.', { gesto:'contenta' }); refrescarSeccion(); return; }
-  if (e.target.closest('[data-docs-releer]')){ DOCS.error = null; leerDocs(true); refrescarSeccion(); return; }
-  if ((el = e.target.closest('[data-doc-abrir]'))){ abrirDoc(el.dataset.docAbrir, el.dataset.docRuta); return; }
-  if (e.target.closest('[data-doc-volver]')){ DOCS.genDoc++; DOCS.abierto = null; DOCS.texto = null; refrescarSeccion(); return; }
-  if ((el = e.target.closest('[data-doc-tipo]'))){ DOCS.tipo = el.dataset.docTipo; refrescarSeccion(); return; }
+  if (e.target.closest('[data-docs-releer]')){ DOCS.error = null; leerDocsPanel(true); refrescarSeccion(); return; }
+  if ((el = e.target.closest('[data-doc-apartado]'))){ DOCS.apartado = el.dataset.docApartado; DOCS.q = ''; refrescarSeccion(); return; }
   if (e.target.closest('[data-avance-releer]')){ leerAvance(true); return; }
   if (e.target.closest('[data-hoja-releer]')){ leerHojaPanel(true); return; }
   if ((el = e.target.closest('[data-hoja-copiar]'))){ var rh = itemHoja(el.dataset.hojaCopiar); if (rh.x){ var bt = el; (navigator.clipboard ? navigator.clipboard.writeText(rh.x.msg) : Promise.reject()).then(function(){ bt.textContent = 'Copiado'; }, function(){ var pre = bt.previousElementSibling, rg = document.createRange(); rg.selectNodeContents(pre); var sl = getSelection(); sl.removeAllRanges(); sl.addRange(rg); bt.textContent = 'Seleccionado: cópialo'; }); setTimeout(function(){ bt.textContent = 'Copiar el texto'; }, 2500); } return; }
@@ -2641,13 +2611,11 @@ document.addEventListener('keydown', function(e){ if (e.target && e.target.id ==
 /* Lo que Jota escribe en una nota de la hoja se guarda como borrador al teclear; al salir del cuadro,
    si llegó algo mientras escribía, se repinta. */
 document.addEventListener('input', function(e){ var t = e.target; if (t && t.dataset && t.dataset.hojaNota) HJ.notas[t.dataset.hojaNota] = t.value; });
-/* El buscador de documentos filtra la lista sin repintar la página (no se pierde el teclado). */
+/* El buscador de documentos filtra sin repintar la página (no se pierde el teclado). */
 document.addEventListener('input', function(e){
-  if (!e.target || e.target.id !== 'docs-q' || !DOCS.lista) return;
+  if (!e.target || e.target.id !== 'docs-q' || !DOCS.estado) return;
   DOCS.q = e.target.value;
-  var pal = norm(DOCS.q).split(/\s+/).filter(Boolean), porRepo = {}, n = 0;
-  DOCS.lista.forEach(function(d){ if (DOCS.tipo !== 'todo' && tipoDoc(d) !== DOCS.tipo) return; var k = norm(d.titulo + ' ' + d.ruta + ' ' + d.repo); if (pal.every(function(w){ return k.indexOf(w) >= 0; })){ (porRepo[d.repo] = porRepo[d.repo] || []).push(d); n++; } });
-  var cont = $('#docs-lista'); if (cont) cont.innerHTML = listaDocsHTML(porRepo, n);
+  var cont = $('#docs-lista'); if (cont) cont.innerHTML = fichasDocsHTML();
 });
 document.addEventListener('focusout', function(e){ var t = e.target; if (t && t.dataset && t.dataset.hojaNota && HJ.pendiente) setTimeout(function(){ if (!(document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-hoja-nota]'))) pintarHoja(); }, 150); });
 $('#buscar-entrada').addEventListener('input', function(){ BUS.sel = 0; pintarBusqueda(); });
@@ -2750,7 +2718,7 @@ async function cargar(){
     var desde = sumar(HOY, -6);
     var r = await Promise.all([TAB.abiertas(function(n){ if (gen === GEN) avanceLectura(n); }), TAB.cerradasDesde(desde)]);
     /* Las tareas de los aparatos y de lo visto están cerradas a propósito: no son tareas hechas. */
-    var abiertas = r[0].map(recortar), cerradas = r[1].filter(function(i){ return [TAREA_APARATOS, TAREA_VISTOS, TAREA_SESIONES, TAREA_SALUD].indexOf(i.number) < 0; }).map(recortar);
+    var abiertas = r[0].map(recortar), cerradas = r[1].filter(function(i){ return [TAREA_APARATOS, TAREA_VISTOS, TAREA_SESIONES, TAREA_SALUD, TAREA_DOCS].indexOf(i.number) < 0; }).map(recortar);
     var porN = new Set(abiertas.map(function(i){ return i.number; })), cerrN = new Set(cerradas.map(function(i){ return i.number; }));
     /* Las tareas del foco que no están abiertas: se mira cómo están, una a una. */
     var focoEst = [];
@@ -2778,7 +2746,7 @@ async function cargar(){
     pintarTodo();
     if (primeraVez) aparecer();
     pintarFoto('ok');
-    leerVistosPanel(); leerSesionesPanel(true); leerHojaPanel(true); leerAvance(); leerSEO(); leerSaludPanel();
+    leerVistosPanel(); leerSesionesPanel(true); leerHojaPanel(true); leerAvance(); leerSEO(); leerSaludPanel(); leerDocsPanel();
   } catch (e){
     if (gen !== GEN) return;
     clearTimeout(RESERVA); acabarLectura();
@@ -2800,7 +2768,7 @@ var DE_AVISO = new Set(); /* cerradas que se abrieron desde un aviso: no las cer
 /* Un aviso al móvil que lleva a una tarea ya cerrada («Ya está publicado», lo que hizo un agente):
    se lee esa tarea y se abre, tachada, como las cerradas desde el panel. */
 async function abrirCerrada(nn, pend){
-  if ([TAREA_APARATOS, TAREA_VISTOS, TAREA_SESIONES, TAREA_SALUD].indexOf(nn) >= 0) return; /* las del Mac y el panel no son tareas */
+  if ([TAREA_APARATOS, TAREA_VISTOS, TAREA_SESIONES, TAREA_SALUD, TAREA_DOCS].indexOf(nn) >= 0) return; /* las del Mac y el panel no son tareas */
   var i = CERRADAS.get(nn);
   if (!i){ try { var x = await TAB.tarea(nn); if (x && x.state === 'closed' && !x.pull_request) i = recortar(x); } catch (_){ return; } } // callado: si no se puede leer, el panel se queda en la portada, como antes
   if (!i || T(nn)) return;
@@ -2887,7 +2855,7 @@ function desconectar(){
   })();
   try { localStorage.removeItem(CLAVE_LLAVE); localStorage.removeItem(CLAVE_CACHE); } catch (_) {}
   E.conectada = null; E.aparato = null; guardar(); GEN++;
-  quitarDocs();
+  DOCS.gen++; DOCS.estado = null; DOCS.error = null; DOCS.cuando = 0; DOCS.q = '';
   SES.estado = null; SES.error = null; HJ.estado = null; HJ.notas = {}; HJ.recien = {}; HJ.n = null;
   clearTimeout(VIS.t); VIS.estado = null; VIS.error = null; VIS.pendientes = new Set(); VIS.fallos = 0;
   TAB = null; ISSUES = new Map(); CERRADAS = new Map(); HECHAS_AQUI = new Map(); DET = new Map(); LEIDO = null;
