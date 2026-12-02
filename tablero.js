@@ -3,7 +3,7 @@
      no deja hablar con nadie más).
    - Una lista que no se pudo traer entera es un error, nunca una lista a medias (regla 3: como
      `scripts/gh-paginas.sh` del centro). */
-import { REPO, DUENO, NOMBRE_REPO, TAREA_APARATOS } from './modelo.js';
+import { REPO, DUENO, NOMBRE_REPO, TAREA_APARATOS, TAREA_VISTOS } from './modelo.js';
 
 const API = 'https://api.github.com';
 
@@ -124,6 +124,10 @@ export function crearTablero(llave){
        cuyo texto cambia el panel: el número va fijo aquí, no se le puede pasar otro. */
     aparatos:() => pedir(base + '/issues/' + TAREA_APARATOS),
     cambiarAparatos:texto => pedir(base + '/issues/' + TAREA_APARATOS, { method:'PATCH', body:{ body:String(texto) } }),
+    /* Lo que Jota ya vio en la campana (otra tarea cerrada): la segunda y última tarea cuyo texto
+       reescribe el panel, también con el número fijo. */
+    vistos:() => pedir(base + '/issues/' + TAREA_VISTOS),
+    cambiarVistos:texto => pedir(base + '/issues/' + TAREA_VISTOS, { method:'PATCH', body:{ body:String(texto) } }),
     /* El último comentario de cada tarea con `🗳️ para decidir`, en una sola consulta. */
     ultimosDeDecisiones:async () => {
       const q = 'query($o:String!,$r:String!){repository(owner:$o,name:$r){issues(first:100,states:OPEN,labels:["🗳️ para decidir"]){pageInfo{hasNextPage} nodes{number comments(last:1){nodes{body createdAt author{login}}}}}}}';

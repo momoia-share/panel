@@ -690,6 +690,17 @@ input,textarea,select{font-size:16px!important}
 .cambia{animation:cambia 1.2s ease-out}
 @keyframes cambia{0%{outline:4px solid var(--lima);outline-offset:3px}100%{outline:4px solid transparent;outline-offset:3px}}
 .insignia[hidden]{display:none}
+/* la campana */
+.campana-prod{margin:0 0 16px}
+.cp-cab{display:flex;align-items:center;gap:10px;margin:0 0 8px;font-size:16px}
+.cp-cab .mono{font-weight:800;opacity:.75}
+.plegado{border-top:2px solid color-mix(in srgb,var(--borde) 18%,transparent);padding:10px 0}
+.plegado>summary{display:flex;align-items:center;gap:10px;cursor:pointer;list-style:none;font-size:16.5px;padding:6px 0}
+.plegado>summary::-webkit-details-marker{display:none}
+.plegado>summary::before{content:"›";display:inline-block;font-weight:800;transition:transform .2s}
+.plegado[open]>summary::before{transform:rotate(90deg)}
+.plegado>summary .cnt{margin-left:auto;font:700 13px/1 var(--f-mono);padding:5px 8px;border:2px solid var(--borde);border-radius:8px;background:var(--papel)}
+.plegado .grupo>.grupo-cab{display:none}
 @media (prefers-reduced-motion: reduce){
   .lect-barra i.indef{opacity:0}
   .lect-mazo i,.esq::after,.lect-barra i.indef,.momo.leyendo .m-ojos,.momo.leyendo .m-todo,.inicio.aparece>section,.cambia{animation:none!important}

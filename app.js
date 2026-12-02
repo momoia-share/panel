@@ -4,7 +4,7 @@
    se escribe en el tablero de verdad (tablero.js). */
 import { PRODUCTOS, URL_TABLERO, MESES, MESES_L, ETQ, tareaDeIssue, parseFecha as leerFecha, fmtCorta as escribirFecha,
   tituloConFecha, etiquetasConUrgencia, etiquetasConFecha, leerFoco, leerCajon, fichaDe, letrasDe, origen, contestada,
-  conMarca, md, esc, partirTitulo, fechaFicha, resumenUltimo, TAREA_APARATOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato } from './modelo.js';
+  conMarca, md, esc, partirTitulo, fechaFicha, resumenUltimo, leerVistos, conVistos, avisosCampana, TAREA_APARATOS, TAREA_VISTOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato } from './modelo.js';
 import { crearTablero, llaveValida } from './tablero.js';
 
 /* Dentro de otra página no se abre: nadie puede enmarcar el panel y hacer que Jota pulse sin ver. */
@@ -442,7 +442,12 @@ function avanceLectura(n){
   if (LECTURA.total) b.style.transform = 'scaleX(' + Math.max(.08, Math.min(.92, n / LECTURA.total)) + ')';
 }
 /* El número de la campana: mientras no se sabe, ninguno (nunca un 0 inventado). */
-function pintarInsignia(){ var b = $('#insignia-avisos'); var n = cuentas().tarde.length; b.textContent = n; b.hidden = false; }
+function pintarInsignia(){
+  var b = $('#insignia-avisos'), n = VIS.estado ? nuevosCampana().length : 0;
+  /* Solo lo nuevo de la campana. Sin nada nuevo (o sin saberlo), sin número. */
+  b.textContent = n; b.hidden = !n;
+  $('#btn-avisos').setAttribute('aria-label', n ? 'Avisos: ' + n + ' nuevos' : 'Avisos');
+}
 function acabarLectura(){
   if (!LECTURA) return;
   if (narrador) narrador.classList.remove('leyendo');
@@ -496,7 +501,7 @@ function pintarCifras(){
   var c = cuentas();
   var cf = [
     { v:c.mias.length, que:'te tocan a ti', ir:'hoy' },
-    { v:c.tarde.length, que:'van con retraso', ir:'avisos' },
+    { v:c.tarde.length, que:'van con retraso', ir:'fechas' },
     { v:c.semana, que:'hechas en 7 días', ir:'avisos' },
     { v:c.dec, que:'decisiones en el mazo', ir:'decisiones' }
   ];
@@ -532,7 +537,7 @@ function datosTarjeta(id){
   if (id === 'decisiones'){ var dp = decisionesPendientes(); r.num = dp.length; r.mas = dp[0] ? 'Arriba del mazo: ' + esc(dp[0].t) : 'Mazo vacío.'; r.pi = 'Una a una'; r.pd = 'Teclas 1 · 2'; }
   if (id === 'fechas'){ var fut = porFecha(ab.filter(function(t){ return t.f && !t.f.sinDia && dias(t) >= 0; })); r.num = ab.filter(function(t){ return t.f; }).length; r.mas = fut[0] ? 'Lo próximo, ' + fmtCorta(fut[0].f.d) + ': ' + esc(fut[0].t) : ''; r.pi = 'Calendario'; r.pd = fut.filter(function(t){ return dias(t) < 7; }).length + ' esta semana'; }
   if (id === 'ideas'){ var ni = 0, nc = 0; D.productos.forEach(function(p){ ni += ideasDe(p.id).length + cajonDe(p.id).length; if (D.cajones[p.id]) nc += D.cajones[p.id].length; }); r.num = ni; r.mas = 'El cajón de cada producto. Lo que no empuja el foco espera aquí.'; r.pi = nc + (nc === 1 ? ' cajón' : ' cajones'); r.pd = 'Pasar al foco'; }
-  if (id === 'avisos'){ r.num = c.tarde.length; r.mas = c.tarde.length + ' con retraso · ' + c.semana + ' hechas en 7 días'; r.pi = 'Centro de avisos'; r.pd = ''; }
+  if (id === 'avisos'){ var nv2 = VIS.estado ? nuevosCampana().length : null; r.num = nv2; r.mas = (nv2 == null ? 'Mirando qué viste ya' : nv2 ? nv2 + ' nuevos en la campana' : 'Nada nuevo en la campana') + ' · ' + c.tarde.length + ' con retraso'; r.pi = 'La campana'; r.pd = 'Y el resumen del día'; }
   return r;
 }
 function pintarPila(){
@@ -749,14 +754,20 @@ function construirSeccion(id){
     r.cuentas = cuenta(tot, 'ideas guardadas', 'i1');
   } else if (id === 'avisos'){
     r.titulo = 'Avisos';
-    r.sub = 'Lo que va tarde, lo que vence, los avisos entre productos y lo que se cerró esta semana.';
+    r.sub = 'Arriba, la campana: solo lo nuevo que te toca, lo roto y lo que vence. Debajo, el resumen del día.';
     var semana = ab.filter(function(t){ var d = dias(t); return t.f && !t.f.sinDia && d >= 0 && d < 7; });
     var comp = ordenar(ab.filter(function(t){ return t.compartido; }));
-    r.cuentas = cuenta(c.tarde.length, 'con retraso', 'a1') + cuenta(semana.length, 'vencen en 7 días', 'a2') + cuenta(c.semana, 'hechas 7 días', 'a3');
-    r.cuerpo = grupo('Con retraso', porFecha(c.tarde), { filas:true, der:function(t){ return '<span class="chip tarde">' + esc(estadoFecha(t).txt) + '</span>'; } }) +
-      grupo('Vence en los próximos siete días', porFecha(semana), { filas:true, der:function(t){ return '<span class="chip">' + esc(estadoFecha(t).txt) + '</span>'; } }) +
-      grupo('Avisos compartidos entre productos', comp, { filas:true, nota:'Cambios que deben saber las demás sesiones' }) +
-      avisosMovilHTML() + hechoSemanaHTML() + aparatoHTML();
+    var nv = VIS.estado ? nuevosCampana().length : null;
+    r.cuentas = cuenta(nv, 'nuevos', 'a0') + cuenta(c.tarde.length, 'con retraso', 'a1') + cuenta(semana.length, 'vencen en 7 días', 'a2');
+    /* El resumen del día: recogido, sin número rojo. */
+    function plegado(titulo, n, html){ return '<details class="plegado"><summary><b>' + esc(titulo) + '</b><span class="cnt mono">' + n + '</span></summary>' + html + '</details>'; }
+    r.cuerpo = campanaHTML() +
+      '<section class="grupo"><div class="grupo-cab"><h2>El resumen del día</h2><span class="nota">Sin número rojo: lo miras cuando quieras</span></div>' +
+      plegado('Con retraso', c.tarde.length, grupo('Con retraso', porFecha(c.tarde), { filas:true, der:function(t){ return '<span class="chip tarde">' + esc(estadoFecha(t).txt) + '</span>'; } })) +
+      plegado('Vence en los próximos siete días', semana.length, grupo('Vence en los próximos siete días', porFecha(semana), { filas:true, der:function(t){ return '<span class="chip">' + esc(estadoFecha(t).txt) + '</span>'; } })) +
+      plegado('Avisos entre productos', comp.length, grupo('Avisos compartidos entre productos', comp, { filas:true, nota:'Cambios que deben saber las demás sesiones' })) +
+      plegado('Hecho en los últimos siete días', D.hechas.length, hechoSemanaHTML()) + '</section>' +
+      avisosMovilHTML() + aparatoHTML();
     r.despues = function(){ leerAparatos2(); };
   } else if (info.p){
     var p = info.p, mias = ab.filter(function(t){ return t.producto === p.id; }), used = {};
@@ -804,6 +815,82 @@ function aparatoHTML(){
     '</div><p class="th-nota">Desconectar borra de este aparato la llave, la última lectura y sus avisos. Las tareas no cambian.</p></section>';
 }
 
+
+
+/* ================= la campana (Jota, 2-dic: «las notificaciones son un caos») =================
+   Solo suenan tres cosas: lo que te toca (y no has contestado), algo roto (la tarea 🩺 de la
+   vigilancia) y lo que vence hoy o mañana. Lo demás va al «resumen del día», sin número rojo.
+   Lo visto se apunta en la tarea cerrada TAREA_VISTOS: vale en todos los aparatos. La primera vez,
+   todo lo que había se da por visto y sale UN resumen. */
+var TITULO_ROJO = '🩺 Algo en rojo en la vigilancia de cada mañana';
+var VIS = { estado:null, error:null, escribiendo:false, pendientes:new Set(), t:null };
+function huellaRojo(body){ return (String(body || '').match(/<!--\s*vigilancia-diaria\s+huella:([0-9a-f]+)\s*-->/) || [])[1] || null; }
+function itemsCampana(){
+  return avisosCampana(abiertas().map(function(t){
+    var i = ISSUES.get(t.n) || {};
+    return { n:t.n, t:t.t, producto:t.producto, f:t.f, mia:esMia(t), roto:i.title === TITULO_ROJO, huella:huellaRojo(i.body), actualizada:t.actualizada };
+  }), HOY);
+}
+function nuevosCampana(){
+  if (!VIS.estado) return [];
+  return itemsCampana().filter(function(x){ return !VIS.estado.claves.has(x.clave); });
+}
+/* Lee lo visto. La primera vez (no hay nada apuntado): todo lo de ahora se da por visto. */
+async function leerVistosPanel(){
+  if (!TAB) return;
+  try {
+    var i = await TAB.vistos(), v = leerVistos(i.body);
+    if (!v){
+      var items = itemsCampana(), cuenta = { toca:0, roto:0, vence:0 };
+      items.forEach(function(x){ cuenta[x.tipo]++; });
+      v = { desde:new Date().toISOString(), claves:new Set(items.map(function(x){ return x.clave; })), inicial:cuenta };
+      await TAB.cambiarVistos(conVistos(v.claves, v.desde, cuenta));
+    }
+    VIS.estado = v; VIS.error = null;
+  } catch (e){ VIS.error = e.message || 'error'; }
+  pintarInsignia();
+  if (ruta.sec === 'avisos') refrescarSeccion();
+}
+/* Marca como visto (todo, un producto o una tarea). Se lee fresco y se suma a lo que haya, para no
+   pisar lo que marcó otro aparato; se guarda solo lo que sigue sonando (la lista no crece). */
+function marcarVisto(claves){
+  if (!VIS.estado) return;
+  claves.forEach(function(c){ VIS.estado.claves.add(c); VIS.pendientes.add(c); });
+  pintarInsignia(); if (ruta.sec === 'avisos') refrescarSeccion();
+  clearTimeout(VIS.t); VIS.t = setTimeout(guardarVistos, 800);
+}
+async function guardarVistos(){
+  if (VIS.escribiendo || !VIS.pendientes.size || !TAB) return;
+  VIS.escribiendo = true;
+  var estos = Array.from(VIS.pendientes); VIS.pendientes.clear();
+  try {
+    var i = await TAB.vistos(), v = leerVistos(i.body) || { desde:new Date().toISOString(), claves:new Set() };
+    var vivas = new Set(itemsCampana().map(function(x){ return x.clave; }));
+    var todas = new Set(Array.from(v.claves).concat(estos).filter(function(c){ return vivas.has(c); }));
+    await TAB.cambiarVistos(conVistos(todas, v.desde, v.inicial));
+    VIS.estado.claves = new Set(Array.from(VIS.estado.claves).concat(Array.from(todas)));
+  } catch (e){
+    estos.forEach(function(c){ VIS.pendientes.add(c); });
+    tostada('<b>No he podido apuntar lo visto en el tablero.</b> En este aparato queda visto; en los demás seguirá sonando. ' + esc(e.message || ''), { gesto:'falta' });
+  } finally { VIS.escribiendo = false; if (VIS.pendientes.size){ clearTimeout(VIS.t); VIS.t = setTimeout(guardarVistos, 4000); } }
+}
+var TIPO_AVISO = { toca:{ t:'Te toca', c:'tuya' }, roto:{ t:'Algo roto', c:'tarde' }, vence:{ t:'Vence', c:'' } };
+function campanaHTML(){
+  if (VIS.error) return '<section class="grupo"><div class="grupo-cab"><h2>La campana</h2></div><div class="vacio">' + momo('var(--lima)', 40, { vivo:false, estado:'falta' }) + '<span>No he podido saber qué viste ya (' + esc(String(VIS.error).replace(/\.+$/, '')) + '). Por eso la campana no tiene número.</span></div></section>';
+  if (!VIS.estado) return '<section class="grupo"><div class="grupo-cab"><h2>La campana</h2></div><p class="th-nota cargando">Mirando qué viste ya…</p></section>';
+  var items = itemsCampana(), nuevos = items.filter(function(x){ return !VIS.estado.claves.has(x.clave); });
+  var ini = VIS.estado.inicial, recien = ini && VIS.estado.desde && Date.now() - Date.parse(VIS.estado.desde) < 2 * DIA;
+  var resumen = recien ? '<p class="th-nota">La primera vez di por visto lo que ya había: ' + [ini.toca ? ini.toca + ' que te tocan' : '', ini.vence ? ini.vence + ' que vencen hoy o mañana' : '', ini.roto ? 'algo en rojo' : ''].filter(Boolean).join(', ') + '. Desde entonces, solo suena lo nuevo. <button class="btn btn-chico" type="button" data-ir="hoy">Verlas</button></p>' : '';
+  var porProd = {}; nuevos.forEach(function(x){ (porProd[x.producto] = porProd[x.producto] || []).push(x); });
+  var cuerpo = PRODUCTOS.filter(function(p){ return porProd[p.id]; }).map(function(p){
+    var l = porProd[p.id];
+    return '<div class="campana-prod" style="--c:' + colorP(p.id) + '"><div class="cp-cab"><span class="punto-color" style="--c:' + colorP(p.id) + '"></span><b>' + esc(p.nombre) + '</b><span class="mono">' + l.length + '</span><span class="espacio"></span><button class="btn btn-chico" type="button" data-visto="' + esc(l.map(function(x){ return x.clave; }).join(' ')) + '">Visto</button></div>' +
+      '<div class="filas">' + l.map(function(x){ var ta = TIPO_AVISO[x.tipo]; return '<div class="fila"><span class="chip ' + ta.c + '">' + (x.tipo === 'vence' ? (x.dias === 0 ? 'Vence hoy' : 'Vence mañana') : ta.t) + '</span><span class="f-n">' + x.n + '</span><span class="f-t"><button type="button" data-abrir="' + x.n + '" data-visto-al-abrir="' + esc(x.clave) + '">' + esc(x.t) + '</button></span></div>'; }).join('') + '</div></div>';
+  }).join('');
+  return '<section class="grupo" id="campana"><div class="grupo-cab"><h2>La campana</h2><span class="cnt mono">' + nuevos.length + '</span><span class="nota">Solo lo que te toca, lo roto y lo que vence hoy o mañana</span>' +
+    (nuevos.length ? '<span class="espacio"></span><button class="btn btn-chico btn-lima" type="button" data-visto="' + esc(nuevos.map(function(x){ return x.clave; }).join(' ')) + '">Marcar todo como visto</button>' : '') + '</div>' +
+    resumen + (nuevos.length ? cuerpo : '<div class="vacio">' + momo('var(--lima)', 40, { vivo:false, estado:'contenta' }) + '<span>Nada nuevo. Lo que ya viste sigue en su sitio (Hoy, Fechas, cada producto).</span></div>') + '</section>';
+}
 
 /* ---------- avisos al móvil ----------
    El aparato se suscribe aquí (el navegador le da una dirección para recibir avisos) y se apunta
@@ -1547,7 +1634,7 @@ document.addEventListener('click', function(e){
   if ((el = e.target.closest('[data-meta]'))){ pasarAlFoco(el.dataset.idea, +el.dataset.meta); return; }
   if ((el = e.target.closest('[data-resp]'))){ responder(+el.dataset.resp); return; }
   if ((el = e.target.closest('[data-hecha]'))){ marcarHecha(+el.dataset.hecha, el); return; }
-  if ((el = e.target.closest('[data-tarea]'))){ abrirTarea(+el.dataset.tarea, el); return; }
+  if ((el = e.target.closest('[data-tarea]'))){ abrirTarea(+el.dataset.abrir, el); return; }
   if ((el = e.target.closest('[data-atras]'))){ atras(); return; }
   if ((el = e.target.closest('[data-ir]'))){ ir(el.dataset.ir, el); return; }
   if ((el = e.target.closest('[data-buscar]'))){ abrirBuscador(); return; }
@@ -1561,6 +1648,8 @@ document.addEventListener('click', function(e){
   if (e.target.closest('[data-recargar]') || e.target.closest('#foto')){ cargar(); return; }
   if (e.target.closest('[data-desconectar]')){ desconectar(); return; }
   if ((el = e.target.closest('[data-avisos]'))){ avisos(el.dataset.avisos, el); return; }
+  if ((el = e.target.closest('[data-visto]'))){ marcarVisto(el.dataset.visto.split(' ').filter(Boolean)); return; }
+  if ((el = e.target.closest('[data-visto-al-abrir]'))){ marcarVisto([el.dataset.vistoAlAbrir]); abrirTarea(+el.dataset.abrir, el); return; }
   if ((el = e.target.closest('[data-releer]'))){ cargarDetalle(+el.dataset.releer, true); pintarDetalle(+el.dataset.releer); return; }
   if ((el = e.target.closest('[data-coms-todos]'))){ COMS_TODOS[+el.dataset.comsTodos] = 1; pintarDetalle(+el.dataset.comsTodos); return; }
   if (e.target.closest('#llave-conectar')){ conectar(); return; }
@@ -1621,7 +1710,7 @@ document.addEventListener('keydown', function(e){
 /* Lo justo de cada tarea. El texto entero solo de las que hacen falta en las listas (el foco, los
    cajones y las fichas de decisión); el de las demás se lee al abrirlas. */
 function recortar(i){
-  var l = nombresEtq(i), conTexto = l.indexOf(ETQ.foco) >= 0 || l.indexOf(ETQ.ideas) >= 0 || l.indexOf(ETQ.decidir) >= 0;
+  var l = nombresEtq(i), conTexto = l.indexOf(ETQ.foco) >= 0 || l.indexOf(ETQ.ideas) >= 0 || l.indexOf(ETQ.decidir) >= 0 || i.title === TITULO_ROJO;
   return { number:i.number, title:i.title, labels:l, state:i.state, updated_at:i.updated_at, closed_at:i.closed_at || null, body:conTexto ? (i.body || '') : '',
     ultimo:i.ultimo === undefined ? undefined : (l.indexOf(ETQ.decidir) >= 0 || l.indexOf('espera: jota') >= 0 ? resumenUltimo(i.ultimo) : null),
     esperaDesde:i.esperaDesde || null };
@@ -1676,8 +1765,8 @@ async function cargar(){
     HOY = hoyDia();
     var desde = sumar(HOY, -6);
     var r = await Promise.all([TAB.abiertas(function(n){ if (gen === GEN) avanceLectura(n); }), TAB.cerradasDesde(desde)]);
-    /* La tarea de los aparatos está cerrada a propósito: no es una tarea hecha. */
-    var abiertas = r[0].map(recortar), cerradas = r[1].filter(function(i){ return i.number !== TAREA_APARATOS; }).map(recortar);
+    /* Las tareas de los aparatos y de lo visto están cerradas a propósito: no son tareas hechas. */
+    var abiertas = r[0].map(recortar), cerradas = r[1].filter(function(i){ return i.number !== TAREA_APARATOS && i.number !== TAREA_VISTOS; }).map(recortar);
     var porN = new Set(abiertas.map(function(i){ return i.number; })), cerrN = new Set(cerradas.map(function(i){ return i.number; }));
     /* Las tareas del foco que no están abiertas: se mira cómo están, una a una. */
     var focoEst = [];
@@ -1705,6 +1794,7 @@ async function cargar(){
     pintarTodo();
     if (primeraVez) aparecer();
     pintarFoto('ok');
+    leerVistosPanel();
   } catch (e){
     if (gen !== GEN) return;
     clearTimeout(RESERVA); acabarLectura();

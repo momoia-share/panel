@@ -365,3 +365,46 @@ export function conAparato(body, a){
 export function sinAparato(body, id){
   return [TEXTO_APARATOS, ''].concat(leerAparatos(body).filter(x => x.id !== id).map(lineaAparato)).join('\n') + '\n';
 }
+
+/* ---------- la campana (Jota, 2-dic: «las notificaciones son un caos») ----------
+   Solo suenan tres cosas: lo que te toca (y no has contestado ya), algo roto (la tarea 🩺 de la
+   vigilancia) y lo que vence hoy o mañana. Lo demás (lo atrasado, lo hecho, los avisos entre
+   productos) va a un resumen sin número rojo.
+   Lo que Jota ya vio se apunta en otra tarea CERRADA del tablero (una línea invisible
+   «<!-- vistos {…} -->»), así vale en todos sus aparatos. La primera vez, todo lo que había se da
+   por visto y sale UN resumen, no un aviso por tarea. */
+export const TAREA_VISTOS = 729; /* cerrada a propósito */
+export const TEXTO_VISTOS = '**No es una tarea.** Aquí apunta el panel de Jota lo que ya vio en su campana, para que no le vuelva a sonar en ningún aparato (lo cuenta el `CLAUDE.md` de `momoia-panel`). Lo escribe el panel solo.';
+const RE_VISTOS = /<!--\s*vistos\s+(\{[^\n]*\})\s*-->/;
+const RE_CLAVE = /^(toca|roto|vence):\d{1,6}(:[0-9a-z-]{1,40})?$/;
+/* null si nunca se ha apuntado nada (la primera vez); si no, { desde, claves:Set }. */
+export function leerVistos(body){
+  const m = String(body || '').match(RE_VISTOS);
+  if (!m) return null;
+  let j; try { j = JSON.parse(m[1]); } catch (_) { return null; } /* una línea rota cuenta como «primera vez»: se da todo por visto, nunca se inventa un aviso */
+  if (!j || !Array.isArray(j.claves)) return null;
+  const ini = j.inicial && typeof j.inicial === 'object' ? { toca:Math.max(0, +j.inicial.toca || 0), roto:Math.max(0, +j.inicial.roto || 0), vence:Math.max(0, +j.inicial.vence || 0) } : null;
+  return { desde:typeof j.desde === 'string' ? j.desde.slice(0, 30) : null, claves:new Set(j.claves.filter(c => typeof c === 'string' && RE_CLAVE.test(c)).slice(0, 3000)), inicial:ini };
+}
+export function conVistos(claves, desde, inicial){
+  const l = Array.from(claves).filter(c => RE_CLAVE.test(c)).sort();
+  const j = { desde:String(desde || '').slice(0, 30), claves:l };
+  if (inicial && typeof inicial === 'object') j.inicial = { toca:+inicial.toca || 0, roto:+inicial.roto || 0, vence:+inicial.vence || 0 };
+  return TEXTO_VISTOS + '\n\n<!-- vistos ' + JSON.stringify(j) + ' -->\n';
+}
+/* Los avisos de la campana a partir de las tareas ya leídas.
+   t: { n, t, producto, f, mia, roto, huella, actualizada }. Uno por tarea: roto > te toca > vence. */
+export function avisosCampana(tareas, hoy){
+  const out = [];
+  const d0 = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
+  const isoD = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  tareas.forEach(t => {
+    if (t.roto) out.push({ clave:'roto:' + t.n + ':' + String(t.huella || t.actualizada || '').replace(/[^0-9a-z-]/g, '').slice(0, 40), tipo:'roto', n:t.n, producto:t.producto, t:t.t });
+    else if (t.mia) out.push({ clave:'toca:' + t.n, tipo:'toca', n:t.n, producto:t.producto, t:t.t });
+    else if (t.f && !t.f.sinDia){
+      const dias = Math.round((t.f.d - d0) / 864e5);
+      if (dias === 0 || dias === 1) out.push({ clave:'vence:' + t.n + ':' + isoD(t.f.d), tipo:'vence', n:t.n, producto:t.producto, t:t.t, dias });
+    }
+  });
+  return out;
+}
