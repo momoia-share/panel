@@ -1,0 +1,16 @@
+{
+  "name": "La Agenda de Momo",
+  "short_name": "Agenda",
+  "description": "El panel de Jota: todo lo de MomoIA de un vistazo.",
+  "lang": "es",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F5F1EA",
+  "theme_color": "#F5F1EA",
+  "icons": [
+    { "src": "iconos/momo-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "iconos/momo-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "iconos/momo-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
