@@ -1174,7 +1174,7 @@ var CLAVE_LLAVE_DOCS = 'panel-jota-llave-docs';
 var DOCS = { cli:null, lista:null, error:null, leyendo:false, q:'', tipo:'todo', abierto:null, texto:null, errorDoc:null, gen:0, genDoc:0, cuando:0, aviso:null };
 try { var ld = localStorage.getItem(CLAVE_LLAVE_DOCS); if (ld && llaveDocsValida(ld)) DOCS.cli = crearDocs(ld); } catch (_) {} // callado: sin localStorage no hay llave guardada y se pide
 var URL_LLAVE_DOCS = 'https://github.com/settings/personal-access-tokens/new?name=' + encodeURIComponent('Panel de Jota · documentos') +
-  '&description=' + encodeURIComponent('El panel de Jota: leer los documentos de MomoIA (solo lectura).') + '&target_name=momoia-share&expires_in=366&contents=read';
+  '&description=' + encodeURIComponent('El panel de Jota: leer los documentos de MomoIA (solo lectura).') + '&target_name=momoia-share&expires_in=90&contents=read'; /* la organización deja como mucho 90 días (2-dic) */
 async function leerDocs(forzar){
   /* Con freno también al fallar: si no, pintar → leer → fallar → pintar sería un bucle (Fable, 2-dic). */
   if (!DOCS.cli || DOCS.leyendo || (!forzar && (DOCS.lista || (DOCS.error && Date.now() - DOCS.cuando < 60000)))) return;
@@ -1246,7 +1246,7 @@ function seccionDocs(r){
   r.cuerpo = '<div class="doc-buscar"><label class="oculto" for="docs-q">Buscar documentos</label><input id="docs-q" type="search" placeholder="Busca: «verifactu», «auditoría», «precios»…" value="' + esc(DOCS.q) + '" autocomplete="off">' +
     '<div class="seg" role="group" aria-label="Qué enseñar">' + Object.keys(TIPOS_DOC).map(function(k){ return '<button type="button" data-doc-tipo="' + k + '" aria-pressed="' + (DOCS.tipo === k) + '">' + TIPOS_DOC[k] + '</button>'; }).join('') + '</div></div>' +
     '<div id="docs-lista">' + listaDocsHTML(porRepo, l.length) + '</div>' +
-    '<p class="th-nota">Se leen de GitHub al abrirlos (lo publicado en main). ' + esc(DOCS.aviso || '') + (E.docsDesde ? ' Esta llave caduca hacia el ' + esc(fmtCorta(sumar(deIso(E.docsDesde), 366))) + ' (si se creó con el botón).' : '') + ' <button class="btn btn-chico" type="button" data-docs-quitar>Quitar la llave de los documentos</button></p>';
+    '<p class="th-nota">Se leen de GitHub al abrirlos (lo publicado en main). ' + esc(DOCS.aviso || '') + (E.docsDesde ? ' Esta llave caduca hacia el ' + esc(fmtCorta(sumar(deIso(E.docsDesde), 90))) + ' (si se creó con el botón: 90 días).' : '') + ' <button class="btn btn-chico" type="button" data-docs-quitar>Quitar la llave de los documentos</button></p>';
   return r;
 }
 var NOMBRE_REPO_DOC = { momoia:'El centro (MomoIA)', momocheck:'MomoCheck', momotpv:'MomoTPV y MomoFactu', momodoc:'MomoDoc', 'momoia-web':'Las webs' };
