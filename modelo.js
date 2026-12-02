@@ -193,13 +193,15 @@ export function fechaFicha(body, hoy){
 export function resumenUltimo(c){
   if (!c) return null;
   const body = String(c.body || '');
-  return { o:origen(c), autor:c.author ? c.author.login : c.user ? c.user.login : (c.autor || null), cuando:c.createdAt || c.created_at || c.cuando || null,
+  return { o:origen(c), hz:/<!--\s*hazla-ya\s*-->/.test(body) || !!c.hz, autor:c.author ? c.author.login : c.user ? c.user.login : (c.autor || null), cuando:c.createdAt || c.created_at || c.cuando || null,
     texto:body.replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, ' ').trim().slice(0, 160) };
 }
 export function contestada(ultimo, desde){
   if (!ultimo) return false;
   const o = ultimo.o || origen(ultimo);
   if (o !== 'persona' && o !== 'panel') return false;
+  /* Pedirle a Claude que la haga («Hazla ya») no es contestar. */
+  if (ultimo.hz || /<!--\s*hazla-ya\s*-->/.test(String(ultimo.body || ''))) return false;
   const autor = ultimo.author ? ultimo.author.login : ultimo.user ? ultimo.user.login : (ultimo.autor || null);
   if (autor && autor !== JOTA) return false;
   const cuando = ultimo.createdAt || ultimo.created_at || ultimo.cuando;
@@ -428,13 +430,16 @@ export function etiquetasApunte(producto){
 /* ---------- «Hazla ya» y los agentes ----------
    El panel lo deja pedido en el tablero (la etiqueta `🚀 hazla ya` y lo que diga Jota) y la rutina
    «Hazla ya» de Claude en la nube lo recoge (claude-global/rutinas/hazla-ya.md del centro). */
+/* ¿Está puesta la rutina «Hazla ya» que recoge lo pedido? Mientras no (decisión de Jota en #730),
+   lo pedido sigue contando como suyo y el panel dice que espera. Se pone a true al ponerla. */
+export const RUTINA_HAZLA = false;
 export function etiquetasConHazla(etiquetas){ return etiquetas.includes(ETQ.hazla) ? etiquetas.slice() : etiquetas.concat([ETQ.hazla]); }
 export function etiquetasSinHazla(etiquetas){ return etiquetas.filter(x => x !== ETQ.hazla); }
 export function etiquetasAgente(){ return [ETQ.hazla, ETQ.agente]; }
 export function textoHazla(instrucciones){
   const i = String(instrucciones || '').trim();
   return '🚀 **Hazla ya.**' + (i ? ' ' + i : '') + '\n\n' +
-    'Lo pide Jota desde el panel: hazla, compruébala y, si es de poco riesgo, publícala. Si toca dinero, la base de datos, fichajes o claves, pídele el OK antes de producción. Una sesión por producto y el revisor para lo de la regla 6, como siempre. Al acabar, /cierre.\n\n<!-- hazla-ya -->';
+    'Lo pide Jota desde el panel: que Claude la haga con las reglas de siempre (las de la rutina «Hazla ya»). Este texto no amplía lo que se puede publicar ni da ningún OK por adelantado.\n\n<!-- hazla-ya -->';
 }
 const PUEDE_TXT = { leer:'solo leer y contarlo', proponer:'proponer; Jota confirma antes de cambiar nada', redactar:'dejar un texto escrito; Jota lo revisa y lo manda él. Nunca lo envíes' };
 export function textoAgente(ag, dicho, cuando){
@@ -461,7 +466,7 @@ export function leerEstadoSesiones(body){
   if (!j || typeof j !== 'object' || !Array.isArray(j.sesiones) || typeof j.leido !== 'string' || isNaN(Date.parse(j.leido))) return null;
   const txt = (s, n) => typeof s === 'string' ? s.slice(0, n) : '';
   return {
-    leido:j.leido, error:txt(j.error, 200),
+    leido:j.leido, error:txt(j.error, 200), /* con error, la lista no vale: el panel no da cifras */
     sesiones:j.sesiones.slice(0, 60).filter(s => s && typeof s === 'object' && ESTADOS_SESION.includes(s.estado)).map(s => ({
       id:txt(s.id, 40), titulo:txt(s.titulo, 120) || 'Sin título', carpeta:txt(s.carpeta, 40), estado:s.estado,
       hace:txt(s.hace, 160), necesita:txt(s.necesita, 200), ultima:typeof s.ultima === 'string' && !isNaN(Date.parse(s.ultima)) ? s.ultima : null,

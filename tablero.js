@@ -68,7 +68,7 @@ export function crearTablero(llave){
   /* Una lista entera por GraphQL, con la misma forma que la API REST (lo que usa el resto). */
   /* Con el último comentario de cada tarea: así se sabe, en cualquier aparato, qué contestó Jota
      y espera a que Claude lo lea (sale de «te toca» hasta que una sesión vuelva a escribir). */
-  const Q_LISTA = 'query($o:String!,$r:String!,$e:[IssueState!],$c:String,$d:DateTime){repository(owner:$o,name:$r){issues(first:100,after:$c,states:$e,filterBy:{since:$d},orderBy:{field:CREATED_AT,direction:ASC}){pageInfo{hasNextPage endCursor} nodes{number title body state createdAt updatedAt closedAt labels(first:50){totalCount nodes{name}} comments(last:1){nodes{body createdAt author{login}}} timelineItems(itemTypes:[LABELED_EVENT],last:10){nodes{... on LabeledEvent{createdAt label{name}}}}}}}}';
+  const Q_LISTA = 'query($o:String!,$r:String!,$e:[IssueState!],$c:String,$d:DateTime){repository(owner:$o,name:$r){issues(first:100,after:$c,states:$e,filterBy:{since:$d},orderBy:{field:CREATED_AT,direction:ASC}){pageInfo{hasNextPage endCursor} nodes{number title body state stateReason createdAt updatedAt closedAt labels(first:50){totalCount nodes{name}} comments(last:1){nodes{body createdAt author{login}}} timelineItems(itemTypes:[LABELED_EVENT],last:10){nodes{... on LabeledEvent{createdAt label{name}}}}}}}}';
   async function porCursor(estado, desde, alLeer){
     let todo = [], c = null;
     for (let p = 0; p < 50; p++){
@@ -77,7 +77,7 @@ export function crearTablero(llave){
       const is = r.data.repository.issues;
       is.nodes.forEach(n => {
         if (n.labels.totalCount > n.labels.nodes.length) throw new ErrorTablero('otro', 'La tarea ' + n.number + ' tiene más etiquetas de las que se leen.');
-        todo.push({ number:n.number, title:n.title, body:n.body, state:n.state.toLowerCase(), created_at:n.createdAt, updated_at:n.updatedAt, closed_at:n.closedAt, labels:n.labels.nodes,
+        todo.push({ number:n.number, title:n.title, body:n.body, state:n.state.toLowerCase(), state_reason:n.stateReason ? String(n.stateReason).toLowerCase() : null, created_at:n.createdAt, updated_at:n.updatedAt, closed_at:n.closedAt, labels:n.labels.nodes,
           ultimo:n.comments && n.comments.nodes ? (n.comments.nodes[0] || null) : undefined,
           /* Cuándo se le puso «espera: jota» por última vez: un comentario de Jota anterior no la contesta. */
           esperaDesde:n.timelineItems && n.timelineItems.nodes ? (n.timelineItems.nodes.filter(x => x && x.label && x.label.name === 'espera: jota').map(x => x.createdAt).pop() || null) : undefined });
