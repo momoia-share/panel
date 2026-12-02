@@ -127,7 +127,7 @@ kbd{font:600 11px/1 var(--f-mono);padding:3px 6px;border:1.5px solid currentColo
 .portada .momo-port{display:block}
 .chat{display:flex;flex-direction:column;gap:10px;min-height:236px}
 .burbuja{align-self:flex-start;max-width:560px;padding:12px 16px;border:2.5px solid var(--borde);border-radius:18px 18px 18px 6px;background:var(--papel);box-shadow:4px 4px 0 var(--sombra);
-  font:500 17px/1.38 var(--f-texto);letter-spacing:-.01em;transform-origin:0 100%;animation:burbuja .36s cubic-bezier(.2,1.3,.4,1) both}
+  font:500 17px/1.38 var(--f-texto);letter-spacing:-.01em;transform-origin:0 100%;animation:burbuja .28s cubic-bezier(.2,1.3,.4,1) both}
 .burbuja.primera{font-family:var(--f-titulo);font-variation-settings:"opsz" 60;font-stretch:88%;font-weight:700;font-size:25px;letter-spacing:-.03em;line-height:1.1}
 .burbuja.yo{align-self:flex-end;border-radius:18px 18px 6px 18px;background:var(--lima);color:var(--sobre-lima);transform-origin:100% 100%;font-weight:600}
 .burbuja b.n{font:700 .95em/1 var(--f-mono);background:var(--lima);color:var(--sobre-lima);padding:1px 5px;border-radius:5px;border:1.5px solid var(--momo-tinta);white-space:nowrap}
@@ -172,7 +172,7 @@ button.cifra:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--sombra)}
 /* odómetro */
 .odo{display:inline-flex;overflow:hidden;height:1.1em;line-height:1.1em;vertical-align:top}
 .odo-d{display:inline-block;height:1.1em;overflow:hidden}
-.odo-col{display:flex;flex-direction:column;transition:transform 1s cubic-bezier(.2,.85,.2,1)}
+.odo-col{display:flex;flex-direction:column;transition:transform .7s cubic-bezier(.2,.85,.2,1)}
 .odo-col span{height:1.1em;display:block;text-align:center}
 
 /* ---------- pila tipo cartera ---------- */
@@ -349,7 +349,7 @@ button.cifra:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--sombra)}
 .carta .cara{grid-area:1/1;position:relative;padding:22px 24px;display:flex;flex-direction:column;gap:14px;backface-visibility:hidden;border-radius:21px;background:var(--papel)}
 .carta .dorso{transform:rotateY(180deg);background:var(--falta);color:var(--momo-tinta);justify-content:center;align-items:flex-start}
 .carta.girada{transform:rotateY(180deg)}
-.carta.sube{animation:carta-sube .45s cubic-bezier(.2,.9,.25,1) both}
+.carta.sube{animation:carta-sube .32s cubic-bezier(.2,.9,.25,1) both}
 @keyframes carta-sube{from{transform:translateY(16px) scale(.96) rotate(-1.6deg)}}
 .carta .c-texto{margin:0;color:var(--suave);font-size:14.5px}
 .carta .c-enlaces{display:flex;gap:10px;flex-wrap:wrap}
@@ -491,18 +491,18 @@ button.cifra:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--sombra)}
 @keyframes pega{0%{transform:scale(0) rotate(-30deg)}100%{transform:scale(1) rotate(0)}}
 
 /* ---------- transiciones de vista ---------- */
-::view-transition-group(*){animation-duration:.46s;animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+::view-transition-group(*){animation-duration:.32s;animation-timing-function:cubic-bezier(.2,.8,.2,1)}
 ::view-transition-group(hoja),::view-transition-group(ficha){overflow:clip;border-radius:24px}
 ::view-transition-old(hoja),::view-transition-new(hoja),::view-transition-old(ficha),::view-transition-new(ficha){height:100%;width:100%;object-fit:cover;object-position:top left}
-::view-transition-old(pila){animation:pila-baja .42s cubic-bezier(.5,0,.75,0) both}
-::view-transition-new(pila){animation:pila-sube .52s cubic-bezier(.2,.8,.2,1) both}
-::view-transition-new(ficha):only-child{animation:entra-hoja .4s cubic-bezier(.2,.9,.25,1) both}
-::view-transition-old(ficha):only-child{animation:sale-hoja .28s ease-in both}
+::view-transition-old(pila){animation:pila-baja .3s cubic-bezier(.5,0,.75,0) both}
+::view-transition-new(pila){animation:pila-sube .36s cubic-bezier(.2,.8,.2,1) both}
+::view-transition-new(ficha):only-child{animation:entra-hoja .3s cubic-bezier(.2,.9,.25,1) both}
+::view-transition-old(ficha):only-child{animation:sale-hoja .2s ease-in both}
 @keyframes pila-baja{to{transform:translateY(70vh) rotate(2deg)}}
 @keyframes pila-sube{from{transform:translateY(70vh) rotate(2deg)}}
 @keyframes entra-hoja{from{transform:translateY(60px) scale(.94)}}
 @keyframes sale-hoja{to{transform:translateY(80px) scale(.94);opacity:0}}
-.entrando{animation:entra-hoja .4s cubic-bezier(.2,.9,.25,1) both}
+.entrando{animation:entra-hoja .3s cubic-bezier(.2,.9,.25,1) both}
 
 /* ---------- móvil ---------- */
 @media (max-width:1100px){
@@ -639,3 +639,15 @@ html.con-llave body{overflow:hidden}
 @media (max-width:520px){.llave-caja{padding:22px 18px;border-radius:20px;box-shadow:5px 5px 0 var(--sombra)}}
 
 .otra-fecha{display:inline-flex;gap:8px;flex-wrap:wrap;align-items:center}
+
+/* ================= que el móvil no se descuadre (Jota, 2-dic) =================
+   - Sin zoom por pellizco ni por doble toque: la página solo se desplaza (arriba/abajo, y de lado
+     donde hay algo que se desliza, como el río del tiempo).
+   - Sin rebote de lado: el rebote al llegar arriba o abajo se queda, que gusta.
+   - Los campos de texto con letra de 16 o más: con menos, el iPhone hace zoom al tocarlos y la
+     página se queda ampliada. */
+html{touch-action:pan-x pan-y;overscroll-behavior-x:none;-webkit-text-size-adjust:100%}
+body{overscroll-behavior-x:none}
+input,textarea,select{font-size:16px!important}
+.hoja,.capa-tarea .tarea-hoja,.llave,.paleta-res,.carta .c-ficha{overflow-x:hidden;overscroll-behavior-x:none}
+.rio-vista{overscroll-behavior-x:none}

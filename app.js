@@ -367,10 +367,10 @@ async function narrar(){
   var l = lineasParte();
   $('#chat').innerHTML = '';
   for (var i = 0; i < l.length; i++){
-    if (MOV() && i > 0){ var e = escribiendo(); await espera(560); e.remove(); }
+    if (MOV() && i > 0){ var e = escribiendo(); await espera(300); e.remove(); }
     burbuja(l[i].html, l[i].clase);
     if (l[i].gesto) gesto(narrador, l[i].gesto);
-    if (MOV()) await espera(i === 0 ? 350 : 240);
+    if (MOV()) await espera(i === 0 ? 220 : 150);
   }
   narrando = false;
 }
@@ -386,10 +386,10 @@ function pintarRespuestas(){
 async function responder(i){
   var r = RESPUESTAS[i];
   burbuja(esc(r.txt), 'yo');
-  if (MOV()){ var e = escribiendo(); await espera(420); e.remove(); }
+  if (MOV()){ var e = escribiendo(); await espera(260); e.remove(); }
   burbuja(r.momo());
   gesto(narrador, 'contenta');
-  await espera(MOV() ? 380 : 0);
+  await espera(MOV() ? 220 : 0);
   r.hacer();
 }
 
@@ -815,8 +815,8 @@ async function accionMazo(tipo){
     if (tipo === 'lunes'){
       E.lunes[nn] = iso(proximoLunes()); guardar();
       var s = $('.sello', c);
-      if (MOV()){ s.animate([{ transform:'rotate(-8deg) scale(2.2)' }, { transform:'rotate(-8deg) scale(.92)' }, { transform:'rotate(-8deg) scale(1)' }], { duration:320, fill:'forwards', easing:'cubic-bezier(.3,1.4,.5,1)' }); await espera(520);
-        await animar(c, [{ transform:'none' }, { transform:'translateY(70%) scale(.82) rotate(-5deg)' }], { duration:420, easing:'cubic-bezier(.5,0,.75,0)', fill:'forwards' }); }
+      if (MOV()){ s.animate([{ transform:'rotate(-8deg) scale(2.2)' }, { transform:'rotate(-8deg) scale(.92)' }, { transform:'rotate(-8deg) scale(1)' }], { duration:260, fill:'forwards', easing:'cubic-bezier(.3,1.4,.5,1)' }); await espera(360);
+        await animar(c, [{ transform:'none' }, { transform:'translateY(70%) scale(.82) rotate(-5deg)' }], { duration:300, easing:'cubic-bezier(.5,0,.75,0)', fill:'forwards' }); }
       gesto(mp, 'parpadea');
       tostada('<b>Para el lunes ' + esc(fmtCorta(proximoLunes())) + '.</b> No se escribe nada en el tablero: el lunes ya sale en tu cita.', { gesto:'contenta', deshacer:function(){ delete E.lunes[nn]; guardar(); refrescar({ cartaNueva:true }); } });
     } else if (tipo === 'nolose' || tipo === 'apuntar'){
@@ -835,11 +835,11 @@ async function accionMazo(tipo){
       ULTIMO[nn] = com;
       if (tipo === 'nolose'){
         gesto(mp, 'falta');
-        if (MOV()){ c.classList.add('girada'); await espera(1500); await animar(c, [{ transform:'rotateY(180deg)' }, { transform:'rotateY(180deg) translateX(130%) rotate(10deg)' }], { duration:420, easing:'cubic-bezier(.5,0,.75,0)', fill:'forwards' }); }
+        if (MOV()){ c.classList.add('girada'); await espera(900); await animar(c, [{ transform:'rotateY(180deg)' }, { transform:'rotateY(180deg) translateX(130%) rotate(10deg)' }], { duration:300, easing:'cubic-bezier(.5,0,.75,0)', fill:'forwards' }); }
         tostada('<b>Apuntado en la tarea: «No lo sé».</b> Una sesión se lo pregunta a quien lo sepa.', { gesto:'falta', deshacer:function(){ deshacerComentario(nn, com.id, function(){ ULTIMO[nn] = antes; }); } });
       } else {
         gesto(mp, 'contenta');
-        if (MOV()) await animar(c, [{ transform:'none' }, { transform:'translateX(130%) rotate(14deg)' }], { duration:440, easing:'cubic-bezier(.5,0,.75,0)', fill:'forwards' });
+        if (MOV()) await animar(c, [{ transform:'none' }, { transform:'translateX(130%) rotate(14deg)' }], { duration:300, easing:'cubic-bezier(.5,0,.75,0)', fill:'forwards' });
         tostada('<b>Apuntado en la tarea: «' + esc(texto) + '».</b> Una sesión lo aplica con /decidir.', { gesto:'hecho', deshacer:function(){ deshacerComentario(nn, com.id, function(){ ULTIMO[nn] = antes; }); } });
       }
     }
@@ -1071,6 +1071,8 @@ function aplicarRuta(nr){
   try { vt = document.startViewTransition(cambioUnaVez); }
   catch (_) { cambioUnaVez(); enfocar(); return; }
   vtActual = vt;
+  /* Si la transición se salta (pestaña oculta, otra encima), sus promesas fallan: es normal, no un error. */
+  try { vt.ready.catch(function(){}); if (vt.updateCallbackDone) vt.updateCallbackDone.catch(function(){}); } catch (_) {}
   vt.finished.then(fin, fin);
   /* si el navegador no pinta (pestaña en segundo plano), no se queda esperando: se salta la animación */
   setTimeout(function(){ if (!hecho){ try { vt.skipTransition(); } catch (_) {} setTimeout(function(){ if (!hecho){ cambioUnaVez(); fin(); } }, 250); } }, 500);
@@ -1519,7 +1521,7 @@ async function conectar(){
     i.value = '';
     TAB = prueba;
     gesto($('#llave-momo'), 'hecho');
-    await espera(MOV() ? 600 : 0);
+    await espera(MOV() ? 400 : 0);
     quitarPantallaLlave();
     if (!guardada) tostada('<b>Conectado, pero este aparato no deja guardar la llave</b> (¿navegación privada?). Habrá que pegarla cada vez que lo abras.', { gesto:'falta' });
     cargar();
