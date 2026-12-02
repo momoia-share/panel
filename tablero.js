@@ -3,7 +3,7 @@
      no deja hablar con nadie más).
    - Una lista que no se pudo traer entera es un error, nunca una lista a medias (regla 3: como
      `scripts/gh-paginas.sh` del centro). */
-import { REPO, DUENO, NOMBRE_REPO, TAREA_APARATOS, TAREA_VISTOS, TAREA_SESIONES, etiquetasApunte, etiquetasAgente } from './modelo.js';
+import { REPO, DUENO, NOMBRE_REPO, TAREA_APARATOS, TAREA_VISTOS, TAREA_SESIONES, etiquetasApunte, etiquetasAgente, consultaSemanas } from './modelo.js';
 
 const API = 'https://api.github.com';
 
@@ -138,6 +138,12 @@ export function crearTablero(llave){
     cambiarAparatos:texto => pedir(base + '/issues/' + TAREA_APARATOS, { method:'PATCH', body:{ body:String(texto) } }),
     /* Lo que Jota ya vio en la campana (otra tarea cerrada): la segunda y última tarea cuyo texto
        reescribe el panel, también con el número fijo. */
+    /* Lo que entra y sale cada semana: todas las cuentas en una sola consulta al buscador. */
+    semanas:async (semanas) => {
+      const r = await pedir('/graphql', { method:'POST', body:{ query:consultaSemanas(REPO, semanas) } });
+      if (!r || r.errors || !r.data) throw new ErrorTablero('otro', 'El buscador del tablero no ha contestado bien.');
+      return r.data;
+    },
     /* Cómo están las sesiones de IA (lo escribe el Mac; el panel solo lo lee). */
     sesiones:() => pedir(base + '/issues/' + TAREA_SESIONES),
     vistos:() => pedir(base + '/issues/' + TAREA_VISTOS),

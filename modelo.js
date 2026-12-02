@@ -532,3 +532,40 @@ export function textoHoja(h){
   const legible = h.bloques.map(b => '### ' + b.titulo + (b.tiempo ? ' · ' + b.tiempo : '') + '\n' + b.items.map(i => '- [ ] **' + i.titulo + '**' + (i.tiempo ? ' (' + i.tiempo + ')' : '') + (i.tareas.length ? ' — ' + i.tareas.map(n => '#' + n).join(' ') : '')).join('\n')).join('\n\n');
   return '**La hoja de Jota:** lo que le toca hacer, en orden. Se marca desde el panel (las casillas y notas llegan como comentarios suyos). Nunca una contraseña, una llave ni nombres de trabajadores.\n\n' + legible + '\n\n<!-- hoja ' + JSON.stringify(h).replace(/-->/g, '--\\u003e') + ' -->\n';
 }
+
+/* ---------- ¿avanzamos o se acumula? ----------
+   Por semana (de lunes a domingo): cuántas tareas entran, cuántas salen hechas y cuántas se cierran
+   en total (hechas + «no hacer»), contadas por el buscador de GitHub en UNA consulta. Con las
+   abiertas de hoy se reconstruye cuántas había abiertas al acabar cada semana. */
+function isoL(d){ return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+export function semanasAtras(hoy, n){
+  const d = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
+  const lunes = new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7));
+  const out = [];
+  for (let k = n - 1; k >= 0; k--){
+    const a = new Date(lunes.getFullYear(), lunes.getMonth(), lunes.getDate() - 7 * k), b = new Date(a.getFullYear(), a.getMonth(), a.getDate() + 6);
+    out.push({ desde:isoL(a), hasta:isoL(b), lunes:a, actual:k === 0 });
+  }
+  return out;
+}
+export function consultaSemanas(repo, semanas){
+  return '{' + semanas.map((s, i) => {
+    const r = 'repo:' + repo + ' is:issue ';
+    return 'e' + i + ':search(query:"' + r + 'created:' + s.desde + '..' + s.hasta + '",type:ISSUE){issueCount} ' +
+      'h' + i + ':search(query:"' + r + 'closed:' + s.desde + '..' + s.hasta + ' reason:completed",type:ISSUE){issueCount} ' +
+      'c' + i + ':search(query:"' + r + 'closed:' + s.desde + '..' + s.hasta + '",type:ISSUE){issueCount}';
+  }).join(' ') + '}';
+}
+/* datos: la respuesta de la consulta; abiertasHoy: cuántas hay abiertas ahora. */
+export function serieSemanas(semanas, datos, abiertasHoy){
+  const v = (k, i) => { const x = datos && datos[k + i]; return x && Number.isInteger(x.issueCount) ? x.issueCount : null; };
+  const filas = semanas.map((s, i) => ({ desde:s.desde, hasta:s.hasta, actual:s.actual, entran:v('e', i), hechas:v('h', i), cerradas:v('c', i) }));
+  /* Hacia atrás: al acabar la semana anterior había las de ahora menos lo que entró después más lo que salió después. */
+  let abiertas = Number.isInteger(abiertasHoy) ? abiertasHoy : null;
+  for (let i = filas.length - 1; i >= 0; i--){
+    filas[i].abiertas = abiertas;
+    const f = filas[i];
+    abiertas = abiertas == null || f.entran == null || f.cerradas == null ? null : abiertas - f.entran + f.cerradas;
+  }
+  return filas;
+}

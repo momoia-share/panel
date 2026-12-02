@@ -4,7 +4,7 @@
    se escribe en el tablero de verdad (tablero.js). */
 import { PRODUCTOS, URL_TABLERO, MESES, MESES_L, ETQ, tareaDeIssue, parseFecha as leerFecha, fmtCorta as escribirFecha,
   tituloConFecha, etiquetasConUrgencia, etiquetasConFecha, leerFoco, leerCajon, fichaDe, letrasDe, origen, contestada,
-  conMarca, md, esc, enLinea, partirTitulo, fechaFicha, resumenUltimo, tituloDeApunte, TITULO_HOJA, leerHoja, estadoHoja, comentarioRecado, RUTINA_HAZLA, TAREA_SESIONES, leerEstadoSesiones, enlaceSesion, etiquetasConHazla, etiquetasSinHazla, textoHazla, textoAgente, agenteDe, leerVistos, conVistos, avisosCampana, TAREA_APARATOS, TAREA_VISTOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato } from './modelo.js';
+  conMarca, md, esc, enLinea, semanasAtras, serieSemanas, partirTitulo, fechaFicha, resumenUltimo, tituloDeApunte, TITULO_HOJA, leerHoja, estadoHoja, comentarioRecado, RUTINA_HAZLA, TAREA_SESIONES, leerEstadoSesiones, enlaceSesion, etiquetasConHazla, etiquetasSinHazla, textoHazla, textoAgente, agenteDe, leerVistos, conVistos, avisosCampana, TAREA_APARATOS, TAREA_VISTOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato } from './modelo.js';
 import { crearTablero, llaveValida } from './tablero.js';
 import { AGENTES, PUEDE } from './agentes.js';
 
@@ -347,11 +347,12 @@ var SECC = {
   fechas:{ nombre:'Fechas', c:'var(--hueco)', s:'var(--texto)', ico:'cal' },
   ideas:{ nombre:'Ideas', c:'var(--papel)', s:'var(--texto)', ico:'bombilla' },
   agentes:{ nombre:'Agentes', c:'var(--tinta)', s:'var(--fondo)', ico:'sube' },
+  avance:{ nombre:'¿Avanzamos?', c:'var(--papel)', s:'var(--texto)', ico:'sube' },
   hoja:{ nombre:'La hoja', c:'var(--lima)', s:'var(--sobre-lima)', ico:'check' },
   sesiones:{ nombre:'Sesiones de IA', c:'var(--hueco)', s:'var(--texto)', ico:'libro' },
   avisos:{ nombre:'Avisos', c:'var(--hueco)', s:'var(--texto)', ico:'campana' }
 };
-var ORDEN_PILA = ['hoy','hoja','foco','decisiones','sesiones','agentes','fechas','producto-momocheck','producto-momotpv','producto-momofactu','producto-momodoc','producto-negocio','producto-personal','ideas','avisos'];
+var ORDEN_PILA = ['hoy','hoja','foco','avance','decisiones','sesiones','agentes','fechas','producto-momocheck','producto-momotpv','producto-momofactu','producto-momodoc','producto-negocio','producto-personal','ideas','avisos'];
 function infoSec(id){
   if (id.indexOf('producto-') === 0){ var p = PROD[id.slice(9)]; return { nombre:p.nombre, c:colorP(p.id), s:'var(--s-' + p.id + ')', p:p }; }
   return SECC[id];
@@ -546,6 +547,12 @@ function datosTarjeta(id){
   if (id === 'decisiones'){ var dp = decisionesPendientes(); r.num = dp.length; r.mas = dp[0] ? 'Arriba del mazo: ' + esc(dp[0].t) : 'Mazo vacío.'; r.pi = 'Una a una'; r.pd = 'Teclas 1 · 2'; }
   if (id === 'fechas'){ var fut = porFecha(ab.filter(function(t){ return t.f && !t.f.sinDia && dias(t) >= 0; })); r.num = ab.filter(function(t){ return t.f; }).length; r.mas = fut[0] ? 'Lo próximo, ' + fmtCorta(fut[0].f.d) + ': ' + esc(fut[0].t) : ''; r.pi = 'Calendario'; r.pd = fut.filter(function(t){ return dias(t) < 7; }).length + ' esta semana'; }
   if (id === 'ideas'){ var ni = 0, nc = 0; D.productos.forEach(function(p){ ni += ideasDe(p.id).length + cajonDe(p.id).length; if (D.cajones[p.id]) nc += D.cajones[p.id].length; }); r.num = ni; r.mas = 'El cajón de cada producto. Lo que no empuja el foco espera aquí.'; r.pi = nc + (nc === 1 ? ' cajón' : ' cajones'); r.pd = 'Pasar al foco'; }
+  if (id === 'avance'){
+    var fa = AVN.filas, an = fa ? fa[fa.length - 2] : null;
+    r.num = fa ? fa[fa.length - 1].abiertas : null; r.unidad = '';
+    r.mas = an && an.entran != null && an.cerradas != null ? 'La semana pasada: ' + an.entran + ' entraron, ' + an.cerradas + ' salieron' : (AVN.error ? 'No he podido contar las semanas' : 'Lo que entra y sale cada semana');
+    r.pi = 'Abiertas ahora'; r.pd = an && an.entran != null && an.cerradas != null ? (an.entran > an.cerradas ? 'crece' : an.entran < an.cerradas ? 'baja' : 'igual') : '';
+  }
   if (id === 'hoja'){
     var hi = tareaHoja(), hh = hi ? leerHoja(hi.body) : null, tot = 0; if (hh) hh.bloques.forEach(function(b){ tot += b.items.length; });
     var hechosH = hh && HJ.n === hi.number && HJ.estado ? hh.bloques.reduce(function(a, b){ return a + b.items.filter(function(x){ return HJ.estado[x.id] && HJ.estado[x.id].hecho; }).length; }, 0) : null;
@@ -778,6 +785,8 @@ function construirSeccion(id){
         (todo > 6 ? '<button class="btn btn-chico" type="button" data-cajon="' + p.id + '" style="justify-self:start">' + (abierto ? 'Recoger' : 'Ver las ' + todo) + '</button>' : '') + '</div></section>';
     }).join('') + '</div>';
     r.cuentas = cuenta(tot, 'ideas guardadas', 'i1');
+  } else if (id === 'avance'){
+    seccionAvance(r);
   } else if (id === 'hoja'){
     seccionHoja(r);
   } else if (id === 'sesiones'){
@@ -972,6 +981,86 @@ function seccionSesiones(r){
   return r;
 }
 
+
+
+/* ================= ¿avanzamos o se acumula? (Jota, 2-dic) =================
+   Cuántas tareas entran y salen hechas cada semana (el buscador del tablero, una consulta), cuántas
+   había abiertas al acabar cada una y cómo va el foco del mes. Lo que no se pudo contar, «—». */
+var AVN = { filas:null, error:null, cuando:0, leyendo:false };
+var SEMANAS_AV = 10;
+async function leerAvance(forzar){
+  if (!TAB || AVN.leyendo || (!forzar && AVN.filas && Date.now() - AVN.cuando < 600000)) return;
+  AVN.leyendo = true;
+  var sem = semanasAtras(HOY, SEMANAS_AV);
+  try { var d = await TAB.semanas(sem); AVN.filas = serieSemanas(sem, d, ISSUES.size); AVN.error = null; AVN.cuando = Date.now(); }
+  catch (e){ AVN.error = e.message || 'error'; }
+  AVN.leyendo = false;
+  if (ruta.sec === 'avance') refrescarSeccion();
+  pintarPila();
+}
+function fechaSem(s){ return fmtCorta(deIso(s)); }
+function graficaBarras(filas){
+  var W = 640, H = 220, izq = 34, abajo = 30, arriba = 14, n = filas.length, ancho = (W - izq - 8) / n;
+  var max = Math.max.apply(null, filas.map(function(f){ return Math.max(f.entran || 0, f.hechas || 0); }).concat([5]));
+  var tope = Math.ceil(max / 10) * 10, y = function(v){ return arriba + (H - arriba - abajo) * (1 - v / tope); };
+  var lineas = [0, tope / 2, tope].map(function(v){ return '<line x1="' + izq + '" x2="' + W + '" y1="' + y(v) + '" y2="' + y(v) + '" class="g-guia"/><text x="' + (izq - 6) + '" y="' + (y(v) + 4) + '" class="g-eje" text-anchor="end">' + v + '</text>'; }).join('');
+  var barras = filas.map(function(f, i){
+    var x = izq + i * ancho, b = Math.min(18, (ancho - 10) / 2);
+    var e = f.entran == null ? '' : '<rect x="' + (x + ancho / 2 - b - 1) + '" y="' + y(f.entran) + '" width="' + b + '" height="' + (y(0) - y(f.entran)) + '" rx="3" class="g-entran"><title>Entraron ' + f.entran + '</title></rect>';
+    var h = f.hechas == null ? '' : '<rect x="' + (x + ancho / 2 + 1) + '" y="' + y(f.hechas) + '" width="' + b + '" height="' + (y(0) - y(f.hechas)) + '" rx="3" class="g-salen"><title>Salieron hechas ' + f.hechas + '</title></rect>';
+    var et = (i % 2 === (n - 1) % 2) || n <= 6 ? '<text x="' + (x + ancho / 2) + '" y="' + (H - 10) + '" class="g-eje" text-anchor="middle">' + esc(f.actual ? 'esta' : fechaSem(f.desde)) + '</text>' : '';
+    return e + h + et;
+  }).join('');
+  return '<svg class="grafica" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Tareas que entran y que salen hechas, por semana">' + lineas + barras + '</svg>';
+}
+function graficaLinea(filas){
+  var W = 640, H = 160, izq = 34, abajo = 26, arriba = 14, n = filas.length, paso = (W - izq - 16) / Math.max(1, n - 1);
+  var vals = filas.map(function(f){ return f.abiertas; }).filter(function(v){ return v != null; });
+  if (vals.length < 2) return '';
+  var mn = Math.floor(Math.min.apply(null, vals) / 10) * 10, mx = Math.ceil(Math.max.apply(null, vals) / 10) * 10 || 10;
+  if (mx === mn) mx = mn + 10;
+  var y = function(v){ return arriba + (H - arriba - abajo) * (1 - (v - mn) / (mx - mn)); };
+  var pts = filas.map(function(f, i){ return f.abiertas == null ? null : [izq + 8 + i * paso, y(f.abiertas), f]; }).filter(Boolean);
+  var d = pts.map(function(p, i){ return (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join(' ');
+  var guia = [mn, mx].map(function(v){ return '<line x1="' + izq + '" x2="' + W + '" y1="' + y(v) + '" y2="' + y(v) + '" class="g-guia"/><text x="' + (izq - 6) + '" y="' + (y(v) + 4) + '" class="g-eje" text-anchor="end">' + v + '</text>'; }).join('');
+  var ult = pts[pts.length - 1];
+  return '<svg class="grafica" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Tareas abiertas al acabar cada semana">' + guia + '<path d="' + d + '" class="g-linea"/>' +
+    pts.map(function(p){ return '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="4" class="g-punto"><title>' + p[2].abiertas + ' abiertas</title></circle>'; }).join('') +
+    '<text x="' + Math.min(W - 4, ult[0]) + '" y="' + (ult[1] - 10) + '" class="g-valor" text-anchor="end">' + ult[2].abiertas + '</text></svg>';
+}
+function veredictoAvance(f){
+  var esta = f[f.length - 1], ant = f[f.length - 2];
+  if (!ant || ant.entran == null || ant.cerradas == null) return 'No he podido contar la semana pasada.';
+  var neto = ant.entran - ant.cerradas;
+  var s = 'La semana pasada entraron ' + n(ant.entran) + ' tareas y salieron ' + n(ant.cerradas) + ' (' + n(ant.hechas == null ? '—' : ant.hechas) + ' hechas). ';
+  s += neto > 0 ? 'El tablero creció en ' + n(neto) + '.' : neto < 0 ? 'El tablero bajó en ' + n(-neto) + '. Vamos ganando.' : 'Quedó igual.';
+  if (esta && esta.entran != null && esta.cerradas != null) s += ' Esta semana, de momento: ' + esta.entran + ' entran y ' + esta.cerradas + ' salen.';
+  return s;
+}
+function seccionAvance(r){
+  r.titulo = '¿Avanzamos?';
+  r.sub = 'Lo que entra y lo que sale del tablero cada semana, y cómo va el foco del mes.';
+  var f = AVN.filas;
+  if (!f){
+    r.cuerpo = AVN.error ? '<div class="vacio">' + momo('var(--lima)', 44, { vivo:false, estado:'falta' }) + '<span>No he podido contar las semanas: ' + esc(AVN.error) + ' <button class="btn btn-chico" type="button" data-avance-releer>Probar otra vez</button></span></div>' : '<p class="th-nota cargando">Contando las semanas…</p>';
+    r.despues = function(){ leerAvance(); }; return r;
+  }
+  var ant = f[f.length - 2] || {};
+  r.cuentas = cuenta(ant.entran, 'entraron', 'v1') + cuenta(ant.cerradas, 'salieron', 'v2') + cuenta(f[f.length - 1].abiertas, 'abiertas', 'v3');
+  var ms = metas();
+  var foco = !D.foco ? '<p class="th-nota">No hay tarea de foco abierta.</p>' : ms.length ? '<div class="foco-barras">' + ms.map(function(x){
+    return '<div class="fb"><div class="fb-t"><b>' + esc(x.m.t) + '</b><span class="mono">' + (x.pct == null ? '—' : x.pct + ' %') + '</span></div><div class="fb-barra"><i style="width:' + (x.pct || 0) + '%"></i></div><span class="fb-n">' + (x.pct == null ? (x.dudas ? 'No sé cómo están ' + x.dudas + ' de sus tareas' : 'Sin tareas') : x.hechas + ' de ' + x.total + ' tareas hechas') + '</span></div>';
+  }).join('') + '</div>' : '<p class="th-nota">No sé leer las metas de la tarea del foco.</p>';
+  var tabla = '<details class="plegado"><summary><b>Las cifras de cada semana</b></summary><div class="md-tabla"><table><thead><tr><th>Semana</th><th>Entran</th><th>Hechas</th><th>Cerradas</th><th>Abiertas al final</th></tr></thead><tbody>' +
+    f.slice().reverse().map(function(x){ var q = function(v){ return v == null ? '—' : v; }; return '<tr><td>' + esc(x.actual ? 'Esta (hasta hoy)' : 'Del ' + fechaSem(x.desde) + ' al ' + fechaSem(x.hasta)) + '</td><td>' + q(x.entran) + '</td><td>' + q(x.hechas) + '</td><td>' + q(x.cerradas) + '</td><td>' + q(x.abiertas) + '</td></tr>'; }).join('') + '</tbody></table></div></details>';
+  r.cuerpo = '<div class="parte-mini">' + momo('var(--lima)', 46, { vivo:false, estado:(ant.entran > ant.cerradas ? 'falta' : 'contenta') }) + '<div class="burbuja">' + veredictoAvance(f) + '</div></div>' +
+    '<section class="grupo"><div class="grupo-cab"><h2>Entran y salen, cada semana</h2><span class="leyenda"><i class="l-entran"></i>entran <i class="l-salen"></i>salen hechas</span></div>' + graficaBarras(f) + '</section>' +
+    '<section class="grupo"><div class="grupo-cab"><h2>Abiertas al acabar cada semana</h2><span class="nota">Si baja, avanzamos</span></div>' + graficaLinea(f) + '</section>' +
+    '<section class="grupo"><div class="grupo-cab"><h2>' + esc(SECC.foco.nombre) + '</h2><span class="nota">Quedan ' + diasQuedanMes() + ' días</span></div>' + foco + '</section>' + tabla +
+    '<p class="th-nota">«Salen» son las cerradas; «hechas», las cerradas como hechas (sin las de «no hacer»). Lo cuenta el buscador de GitHub' + (AVN.cuando ? ', ' + esc(haceTxt(new Date(AVN.cuando).toISOString())) : '') + '.</p>';
+  r.despues = function(){ leerAvance(); };
+  return r;
+}
 
 /* ================= la hoja de la semana (Jota, 2-dic: «dentro del panel, con sus casillas») =================
    La hoja vive en una tarea del tablero (scripts/hoja.mjs). Cada casilla o nota que Jota guarda es un
@@ -2015,6 +2104,7 @@ document.addEventListener('click', function(e){
   if ((el = e.target.closest('[data-avisos]'))){ avisos(el.dataset.avisos, el); return; }
   if ((el = e.target.closest('[data-hoja-casilla]'))){ guardarRecado(el.dataset.hojaCasilla, true); return; }
   if ((el = e.target.closest('[data-hoja-guardar]'))){ guardarRecado(el.dataset.hojaGuardar, false); return; }
+  if (e.target.closest('[data-avance-releer]')){ leerAvance(true); return; }
   if (e.target.closest('[data-hoja-releer]')){ leerHojaPanel(true); return; }
   if ((el = e.target.closest('[data-hoja-copiar]'))){ var rh = itemHoja(el.dataset.hojaCopiar); if (rh.x){ var bt = el; (navigator.clipboard ? navigator.clipboard.writeText(rh.x.msg) : Promise.reject()).then(function(){ bt.textContent = 'Copiado'; }, function(){ var pre = bt.previousElementSibling, rg = document.createRange(); rg.selectNodeContents(pre); var sl = getSelection(); sl.removeAllRanges(); sl.addRange(rg); bt.textContent = 'Seleccionado: cópialo'; }); setTimeout(function(){ bt.textContent = 'Copiar el texto'; }, 2500); } return; }
   if ((el = e.target.closest('#th-hazla-ok'))){ hazlaYa(ruta.tarea, el); return; }
@@ -2176,7 +2266,7 @@ async function cargar(){
     pintarTodo();
     if (primeraVez) aparecer();
     pintarFoto('ok');
-    leerVistosPanel(); leerSesionesPanel(true); leerHojaPanel(true);
+    leerVistosPanel(); leerSesionesPanel(true); leerHojaPanel(true); leerAvance();
   } catch (e){
     if (gen !== GEN) return;
     clearTimeout(RESERVA); acabarLectura();
