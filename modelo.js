@@ -607,6 +607,23 @@ export function serieSemanas(semanas, datos, abiertasHoy){
 export const TAREA_SEO = 721;
 const numES = s => { const v = Number(String(s).replace(/\./g, '').replace(',', '.')); return isFinite(v) ? v : null; };
 const RE_FILA = /^\s*([\d.]+)\s+clics\s+·\s+([\d.]+)\s+impr\.\s+·\s+CTR\s+([\d,]+)\s+%\s+·\s+pos\.\s+([\d,]+)\s+·\s+(.+?)\s*$/;
+/* Los retoques de SEO que propone Claude cada mes (rutina marketing-mes del centro, Jota 2-dic): el
+   último comentario de #721 que empieza por «**🔧 Retoques de SEO del mes**», uno por línea. Uno está
+   hecho si un comentario posterior que empieza por «🔧 Hecho:» nombra su misma página. null si no hay. */
+const RE_RETOQUES = /^\s*\*\*🔧 Retoques de SEO del mes\*\*/;
+/* La página de un retoque: la primera dirección con ruta (momotpv.es/precios); si no hay, la web. */
+const paginaDe = t => {
+  const l = Array.from(String(t).matchAll(/(?:https?:\/\/)?((?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/[^\s)\]»>`*,;]*)?)/gi)).map(m => m[1].replace(/^www\./i, '').replace(/[.\/]+$/, '').toLowerCase());
+  return l.find(x => x.includes('/')) || l[0] || null;
+};
+export function leerRetoquesSEO(comentarios){
+  const cs = (comentarios || []).filter(c => c && typeof c.body === 'string');
+  const i = cs.map(c => RE_RETOQUES.test(c.body)).lastIndexOf(true); if (i < 0) return null;
+  const c = cs[i];
+  const lineas = c.body.replace(/<!--[\s\S]*?-->/g, '').split('\n').slice(1).map(l => l.trim()).filter(l => l && !/^#/.test(l)).map(l => l.replace(/^(?:[-*]|\d+[.)])\s+/, '')).slice(0, 10);
+  const hechos = cs.slice(i + 1).filter(x => /^\s*🔧 Hecho:/.test(x.body)).map(x => x.body.toLowerCase());
+  return { cuando:c.created_at || c.createdAt || null, retoques:lineas.map(t => { const pg = paginaDe(t); return { texto:t, hecho:!!(pg && hechos.some(h => pg.includes('/') ? h.includes(pg) : new RegExp(pg.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\/\\w.-])').test(h))) }; }) };
+}
 export function leerInformeSEO(body){
   const b = String(body || '');
   const f = b.match(/📈 Google,\s*(\d{2})-(\d{2})-(\d{4})/);

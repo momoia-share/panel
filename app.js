@@ -4,7 +4,7 @@
    se escribe en el tablero de verdad (tablero.js). */
 import { PRODUCTOS, URL_TABLERO, MESES, MESES_L, ETQ, tareaDeIssue, parseFecha as leerFecha, fmtCorta as escribirFecha,
   tituloConFecha, etiquetasConUrgencia, etiquetasConFecha, leerFoco, leerCajon, fichaDe, letrasDe, origen, contestada,
-  conMarca, md, esc, enLinea, finHazla, semanasAtras, serieSemanas, TAREA_SEO, leerInformeSEO, leerSalud, TAREA_SALUD, ingresosDe, partirTitulo, fechaFicha, resumenUltimo, tituloDeApunte, TITULO_HOJA, leerHoja, estadoHoja, comentarioRecado, RUTINA_HAZLA, TAREA_SESIONES, leerEstadoSesiones, etiquetasConHazla, etiquetasSinHazla, textoHazla, textoAgente, agenteDe, leerVistos, conVistos, avisosCampana, TAREA_APARATOS, TAREA_VISTOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato } from './modelo.js';
+  conMarca, md, esc, enLinea, finHazla, semanasAtras, serieSemanas, TAREA_SEO, leerInformeSEO, leerRetoquesSEO, leerSalud, TAREA_SALUD, ingresosDe, partirTitulo, fechaFicha, resumenUltimo, tituloDeApunte, TITULO_HOJA, leerHoja, estadoHoja, comentarioRecado, RUTINA_HAZLA, TAREA_SESIONES, leerEstadoSesiones, etiquetasConHazla, etiquetasSinHazla, textoHazla, textoAgente, agenteDe, leerVistos, conVistos, avisosCampana, TAREA_APARATOS, TAREA_VISTOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato } from './modelo.js';
 import { crearTablero, llaveValida } from './tablero.js';
 import { AGENTES, PUEDE } from './agentes.js';
 import { crearDocs, llaveDocsValida, tipoDoc, ORG } from './docs.js';
@@ -1242,6 +1242,7 @@ async function leerSEO(forzar){
   try {
     var cs = await TAB.comentarios(TAREA_SEO);
     SEOP.informes = cs.map(function(c){ return leerInformeSEO(c.body); }).filter(Boolean).sort(function(a, b){ return a.fecha < b.fecha ? -1 : 1; });
+    SEOP.retoques = leerRetoquesSEO(cs);
     SEOP.error = null; SEOP.cuando = Date.now();
   } catch (e){ SEOP.error = e.message || 'error'; SEOP.cuando = Date.now(); }
   SEOP.leyendo = false;
@@ -1264,6 +1265,13 @@ function lineaSEO(serie){
     '<path d="' + pts.map(function(p, i){ return (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join(' ') + '" class="g-linea"/>' +
     pts.map(function(p, i){ return '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="3.5" class="g-punto"><title>' + serie[i].v + ' impresiones · ' + esc(serie[i].f) + '</title></circle>'; }).join('') +
     '<text x="5" y="' + (H - 2) + '" class="g-eje">' + esc(serie[0].f) + '</text><text x="' + (W - 5) + '" y="' + (H - 2) + '" class="g-eje" text-anchor="end">' + esc(serie[serie.length - 1].f) + '</text></svg>';
+}
+/* Las mejoras que propone Claude cada mes (Jota, 2-dic; #740). */
+function retoquesHTML(){
+  var x = SEOP.retoques, cab = '<section class="grupo"><div class="grupo-cab"><h2>Lo que propone Claude este mes</h2>' + (x && x.retoques.length ? '<span class="cnt mono">' + x.retoques.length + '</span>' : '') + (x && x.cuando ? '<span class="nota">Del ' + esc(fmtCorta(deIso(String(x.cuando).slice(0, 10)))) + '</span>' : '') + '</div>';
+  if (!x || !x.retoques.length) return cab + '<p class="th-nota" style="border:0;padding:0;margin:0">Aún no hay propuestas: llegan a principios de mes.</p></section>';
+  return cab + '<div class="filas">' + x.retoques.map(function(t){ return '<div class="fila"><span class="f-t">' + enLinea(t.texto) + '</span><span class="f-der">' + (t.hecho ? '<span class="chip" style="background:var(--ok);color:var(--momo-tinta)">✓ Publicado</span>' : '<span class="chip">Por hacer</span>') + '</span></div>'; }).join('') + '</div>' +
+    '<p class="th-nota">Tres retoques al mes que salen de estos números; cada uno dice qué mirar en cuatro semanas. «Publicado» sale cuando la sesión que lo monta lo apunta en la tarea ' + TAREA_SEO + '.</p></section>';
 }
 function seccionSEO(r){
   r.titulo = 'Google';
@@ -1294,7 +1302,7 @@ function seccionSEO(r){
       (pags.length ? '<h3 class="seo-h">Qué páginas salen</h3><div class="filas">' + pags.map(function(x){ return '<div class="fila"><span class="f-t"><a href="' + esc(x.url) + '" target="_blank" rel="noopener noreferrer">' + esc(x.url.replace(/^https:\/\//, '')) + '</a></span><span class="f-der"><span class="chip">' + x.impr + ' veces · puesto ' + q(x.pos) + '</span></span></div>'; }).join('') + '</div>' : '') + '</section>';
   }).join('');
   r.cuentas = cuenta(l.length, 'informes', 's1');
-  r.cuerpo = viejo + webs + '<p class="th-nota">Lo saca cada semana el programa de Search Console (tarea <a href="' + TABLERO(TAREA_SEO) + '" target="_blank" rel="noopener noreferrer">' + TAREA_SEO + '</a>). Google va unos 3 días por detrás. Informe del ' + esc(fmtCorta(deIso(ult.fecha))) + '.</p>';
+  r.cuerpo = viejo + webs + retoquesHTML() + '<p class="th-nota">Lo saca cada semana el programa de Search Console (tarea <a href="' + TABLERO(TAREA_SEO) + '" target="_blank" rel="noopener noreferrer">' + TAREA_SEO + '</a>). Google va unos 3 días por detrás. Informe del ' + esc(fmtCorta(deIso(ult.fecha))) + '.</p>';
   r.despues = function(){ leerSEO(); };
   return r;
 }
@@ -1622,6 +1630,7 @@ function avisosMovilHTML(){
   if (AP.aviso) otros += '<p class="th-nota">' + esc(AP.aviso) + '</p>';
   return '<section class="grupo" id="avisos-movil"><div class="grupo-cab"><h2>Avisos al móvil</h2></div><div class="filas">' + fila1 + '</div>' +
     '<p class="th-nota">Te aviso cuando algo vence, te toca o se rompe' + (RUTINA_HAZLA ? ', cuando Claude termina lo que le pediste con «Hazla ya»' : '') + ', y por la mañana un parte corto. De 22 a 8, nada. Los manda tu Mac: si está apagado o dormido, no salen.</p>' +
+    (TAB && TAB.lenta ? '<p class="th-nota">La última lectura del tablero fue por el camino lento (tarda unos segundos más): ' + esc(TAB.lenta) + '</p>' : '') +
     (SES.estado ? '<p class="th-nota">' + (minutosDesde(SES.estado.leido) > 25 ? '⚠️ Tu Mac no da señales desde ' + esc(haceTxt(SES.estado.leido)) + ': mientras tanto no salen avisos.' : 'Tu Mac miró por última vez ' + esc(haceTxt(SES.estado.leido)) + '.') + '</p>' : '') + otros + '</section>';
 }
 function repintarAvisosMovil(){ var g = $('#avisos-movil'); if (g){ var t = document.createElement('div'); t.innerHTML = avisosMovilHTML(); g.replaceWith(t.firstChild); } }
@@ -2703,7 +2712,8 @@ setInterval(function(){ if (document.visibilityState === 'visible' && TAB && LEI
   /* Con conexión: Momo lee y la pantalla aparece una vez, ya con lo nuevo. Si tarda mucho, se
      enseña lo de la última vez (diciendo de cuándo es) y lo nuevo entra después sin repintar todo. */
   empezarLectura(cache ? cache.abiertas.length : 0);
-  if (cache) RESERVA = setTimeout(function(){ if (!PINTADO && LEIDO){ acabarLectura(); pintarTodo(); aparecer(); pintarFoto('viejo'); } }, 7000);
+  /* Si GitHub tarda (red lenta), a los 3 s se enseña lo de la última vez con su hora (#739; antes, 7 s). */
+  if (cache) RESERVA = setTimeout(function(){ if (!PINTADO && LEIDO){ acabarLectura(); pintarTodo(); aparecer(); pintarFoto('viejo'); } }, 3000);
   cargar();
 })();
 

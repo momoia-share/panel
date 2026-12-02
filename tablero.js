@@ -69,10 +69,13 @@ export function crearTablero(llave){
   /* Con el último comentario de cada tarea: así se sabe, en cualquier aparato, qué contestó Jota
      y espera a que Claude lo lea (sale de «te toca» hasta que una sesión vuelva a escribir). */
   const Q_LISTA = 'query($o:String!,$r:String!,$e:[IssueState!],$c:String,$d:DateTime){repository(owner:$o,name:$r){issues(first:100,after:$c,states:$e,filterBy:{since:$d},orderBy:{field:CREATED_AT,direction:ASC}){pageInfo{hasNextPage endCursor} nodes{number title body state stateReason createdAt updatedAt closedAt labels(first:50){totalCount nodes{name}} comments(last:1){nodes{body createdAt author{login}}} timelineItems(itemTypes:[LABELED_EVENT],last:10){nodes{... on LabeledEvent{createdAt label{name}}}}}}}}';
+  /* Las cerradas no necesitan ni el último comentario ni las etiquetas puestas: sin ellos, cada
+     tanda tarda la mitad (#739). */
+  const Q_CERRADAS = Q_LISTA.replace(' comments(last:1){nodes{body createdAt author{login}}} timelineItems(itemTypes:[LABELED_EVENT],last:10){nodes{... on LabeledEvent{createdAt label{name}}}}', '');
   async function porCursor(estado, desde, alLeer){
     let todo = [], c = null;
     for (let p = 0; p < 50; p++){
-      const r = await pedir('/graphql', { method:'POST', body:{ query:Q_LISTA, variables:{ o:DUENO, r:NOMBRE_REPO, e:[estado], c, d:desde ? desde.toISOString() : null } } });
+      const r = await pedir('/graphql', { method:'POST', body:{ query:estado === 'CLOSED' ? Q_CERRADAS : Q_LISTA, variables:{ o:DUENO, r:NOMBRE_REPO, e:[estado], c, d:desde ? desde.toISOString() : null } } });
       if (!r || r.errors || !r.data || !r.data.repository) throw new ErrorTablero('otro', 'La consulta del tablero falló.');
       const is = r.data.repository.issues;
       is.nodes.forEach(n => {
@@ -92,6 +95,49 @@ export function crearTablero(llave){
   }
   const base = '/repos/' + REPO;
 
+  /* Lo rápido (#739, 2-dic): por cursor, GraphQL lee las abiertas en tres tandas SEGUIDAS de unos
+     2,5 s (unos 8 s al abrir). Aquí van a la vez: las páginas REST y una consulta pequeña con lo que
+     solo hace falta en las que esperan a Jota (su último comentario y cuándo se les puso la
+     etiqueta) y cuántas abiertas hay. Si la cuenta no cuadra (la lista REST va con retraso, o algo
+     cambió entre páginas), error: `abiertas` lee entonces por cursor. Nunca una lista a medias. */
+  /* Además del total, lo último que se movió (abiertas y cerradas): si la lista REST va con retraso
+     justo después de un cambio, se nota ahí (el revisor, 2-dic: el total solo no basta). */
+  const Q_EXTRA = 'query($o:String!,$r:String!){repository(owner:$o,name:$r){total:issues(states:OPEN){totalCount} ' +
+    'recientes:issues(first:30,states:OPEN,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number updatedAt}} ' +
+    'cerradas:issues(first:30,states:CLOSED,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number}} ' +
+    'ej:issues(first:100,states:OPEN,labels:["espera: jota"]){pageInfo{hasNextPage} nodes{...E}} ' +
+    'dec:issues(first:100,states:OPEN,labels:["🗳️ para decidir"]){pageInfo{hasNextPage} nodes{...E}}}} ' +
+    'fragment E on Issue{number comments(last:1){nodes{body createdAt author{login}}} timelineItems(itemTypes:[LABELED_EVENT],last:10){nodes{... on LabeledEvent{createdAt label{name}}}}}';
+  const PAGINAS_A_LA_VEZ = 4;
+  async function abiertasRapido(alLeer){
+    const pags = [];
+    for (let p = 1; p <= PAGINAS_A_LA_VEZ; p++) pags.push(pedir(base + '/issues?state=open&sort=created&direction=asc&per_page=100&page=' + p));
+    const [x, ...l] = await Promise.all([pedir('/graphql', { method:'POST', body:{ query:Q_EXTRA, variables:{ o:DUENO, r:NOMBRE_REPO } } })].concat(pags));
+    if (!x || x.errors || !x.data || !x.data.repository) throw new ErrorTablero('otro', 'La consulta del tablero falló.');
+    const R = x.data.repository;
+    if (R.ej.pageInfo.hasNextPage || R.dec.pageInfo.hasNextPage) throw new ErrorTablero('otro', 'Más de 100 tareas esperándote: se lee por el camino lento.');
+    if (!l.every(Array.isArray)) throw new ErrorTablero('otro', 'El tablero devolvió algo que no es una lista.');
+    let todo = l.flat();
+    /* Más de 400 abiertas (hoy hay unas 270): por el camino lento, que las lee todas. */
+    if (l[l.length - 1].length === 100) throw new ErrorTablero('otro', 'Demasiadas tareas para leerlas a la vez.');
+    const vistos = new Set();
+    todo = soloTareas(todo).filter(i => !vistos.has(i.number) && vistos.add(i.number));
+    if (todo.length !== R.total.totalCount) throw new ErrorTablero('otro', 'La lista rápida no cuadra (' + todo.length + ' de ' + R.total.totalCount + ').');
+    const porN = new Map(todo.map(i => [i.number, i]));
+    if (R.recientes.nodes.some(n => !porN.has(n.number) || Date.parse(porN.get(n.number).updated_at) !== Date.parse(n.updatedAt))) throw new ErrorTablero('otro', 'La lista rápida va por detrás de un cambio reciente.');
+    if (R.cerradas.nodes.some(n => porN.has(n.number))) throw new ErrorTablero('otro', 'La lista rápida trae abierta una tarea ya cerrada.');
+    /* Las que esperan a Jota: las mismas en las dos lecturas, o su último comentario no se sabe. */
+    const etq = (i, e) => (i.labels || []).some(x => (x && x.name) === e);
+    const mismas = (nodos, e) => { const a = new Set(nodos.map(n => n.number)), b = todo.filter(i => etq(i, e)).map(i => i.number); return a.size === b.length && b.every(n => a.has(n)); };
+    if (!mismas(R.ej.nodes, 'espera: jota') || !mismas(R.dec.nodes, '🗳️ para decidir')) throw new ErrorTablero('otro', 'Las que esperan a Jota no coinciden entre las dos lecturas.');
+    const info = {};
+    const desde = (n, e) => (n.timelineItems.nodes || []).filter(y => y && y.label && y.label.name === e).map(y => y.createdAt).pop() || null;
+    R.ej.nodes.concat(R.dec.nodes).forEach(n => { info[n.number] = { ultimo:n.comments.nodes[0] || null, esperaDesde:desde(n, 'espera: jota'), decidirDesde:desde(n, '🗳️ para decidir') }; });
+    if (alLeer) alLeer(todo.length);
+    /* Las que no esperan a Jota no necesitan su último comentario: null (sabido: no hace falta). */
+    return todo.map(i => Object.assign(i, { ultimo:info[i.number] ? info[i.number].ultimo : null, esperaDesde:info[i.number] ? info[i.number].esperaDesde : null, decidirDesde:info[i.number] ? info[i.number].decidirDesde : null }));
+  }
+
   return {
     /* Comprobar la llave: una lectura pequeña. */
     comprobar:() => pedir(base + '/issues?state=open&per_page=1', { de404:true }),
@@ -99,7 +145,11 @@ export function crearTablero(llave){
        entretanto se cree o se cierre algo, y no tiene el retraso de minutos de la lista REST.
        Si GraphQL falla (por ejemplo, porque la llave no lo admite), se lee por páginas REST, sin
        repetidas; y si una lista no se pudo leer entera, error. */
-    abiertas:async (alLeer) => {
+    /* Por qué la última lectura fue por el camino lento (null si fue rápida): el panel lo dice en Avisos. */
+    lenta:null,
+    abiertas:async function(alLeer){
+      try { const l = await abiertasRapido(alLeer); this.lenta = null; return l; }
+      catch (e){ if (e.tipo === 'llave' || e.tipo === 'red') throw e; this.lenta = e.message || 'error'; }
       try { return await porCursor('OPEN', null, alLeer); }
       catch (e){ if (e.tipo === 'llave' || e.tipo === 'red') throw e; return soloTareas(await todas(base + '/issues?state=open&sort=created&direction=asc')); }
     },
