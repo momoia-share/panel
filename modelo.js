@@ -446,3 +446,35 @@ export function textoAgente(ag, dicho, cuando){
     'Cuando acabe: el resultado como comentario en esta tarea, en español y con palabras de todos los días (arriba, cinco líneas como mucho; debajo, el detalle), y se cierra. Si necesita una decisión de Jota, se queda abierta con la pregunta.\n\n<!-- agente:' + ag.id + ' -->';
 }
 export function agenteDe(body){ const m = String(body || '').match(/<!--\s*agente:([a-z0-9-]{1,30})\s*-->/); return m ? m[1] : null; }
+
+/* ---------- las sesiones de IA ----------
+   El Mac (scripts/vigia.mjs) escribe cómo están sus sesiones en otra tarea CERRADA del tablero,
+   en una línea invisible «<!-- sesiones {…} -->». El panel solo la lee. Todo lo que trae se trata
+   como texto (se escapa al pintarlo) y se comprueba su forma. */
+export const TAREA_SESIONES = 731; /* cerrada a propósito */
+const ESTADOS_SESION = ['espera', 'trabaja', 'revisar', 'terminada', 'otra'];
+const RE_SESIONES = /<!--\s*sesiones\s+(\{[^\n]*\})\s*-->/;
+export function leerEstadoSesiones(body){
+  const m = String(body || '').match(RE_SESIONES);
+  if (!m) return null;
+  let j; try { j = JSON.parse(m[1]); } catch (_) { return null; }
+  if (!j || typeof j !== 'object' || !Array.isArray(j.sesiones) || typeof j.leido !== 'string' || isNaN(Date.parse(j.leido))) return null;
+  const txt = (s, n) => typeof s === 'string' ? s.slice(0, n) : '';
+  return {
+    leido:j.leido, error:txt(j.error, 200),
+    sesiones:j.sesiones.slice(0, 60).filter(s => s && typeof s === 'object' && ESTADOS_SESION.includes(s.estado)).map(s => ({
+      id:txt(s.id, 40), titulo:txt(s.titulo, 120) || 'Sin título', carpeta:txt(s.carpeta, 40), estado:s.estado,
+      hace:txt(s.hace, 160), necesita:txt(s.necesita, 200), ultima:typeof s.ultima === 'string' && !isNaN(Date.parse(s.ultima)) ? s.ultima : null,
+      programada:!!s.programada, abierta:!!s.abierta,
+      remota:typeof s.remota === 'string' && /^session_[A-Za-z0-9]{10,40}$/.test(s.remota) ? s.remota : null
+    }))
+  };
+}
+/* La dirección para abrir una sesión en Claude (Remote Control): solo con la forma que debe tener. */
+export function enlaceSesion(remota){ return remota && /^session_[A-Za-z0-9]{10,40}$/.test(remota) ? 'https://claude.ai/code/' + remota : null; }
+export function textoSesiones(estado){
+  const n = k => estado.sesiones.filter(s => s.estado === k).length;
+  return '**No es una tarea.** Aquí escribe el Mac de Jota, cada pocos minutos, cómo están sus sesiones de IA, y el panel lo lee (lo cuenta el `CLAUDE.md` de `momoia-panel`). No hace falta tocarlo.\n\n' +
+    'Leído ' + estado.leido.slice(0, 16).replace('T', ' a las ') + ' (hora UTC): ' + n('espera') + ' esperan a Jota · ' + n('trabaja') + ' trabajando · ' + n('revisar') + ' para revisar.\n\n' +
+    '<!-- sesiones ' + JSON.stringify(estado).replace(/-->/g, '--\\u003e') + ' -->\n';
+}

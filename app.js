@@ -4,7 +4,7 @@
    se escribe en el tablero de verdad (tablero.js). */
 import { PRODUCTOS, URL_TABLERO, MESES, MESES_L, ETQ, tareaDeIssue, parseFecha as leerFecha, fmtCorta as escribirFecha,
   tituloConFecha, etiquetasConUrgencia, etiquetasConFecha, leerFoco, leerCajon, fichaDe, letrasDe, origen, contestada,
-  conMarca, md, esc, partirTitulo, fechaFicha, resumenUltimo, tituloDeApunte, etiquetasConHazla, etiquetasSinHazla, textoHazla, textoAgente, agenteDe, leerVistos, conVistos, avisosCampana, TAREA_APARATOS, TAREA_VISTOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato } from './modelo.js';
+  conMarca, md, esc, partirTitulo, fechaFicha, resumenUltimo, tituloDeApunte, leerEstadoSesiones, enlaceSesion, etiquetasConHazla, etiquetasSinHazla, textoHazla, textoAgente, agenteDe, leerVistos, conVistos, avisosCampana, TAREA_APARATOS, TAREA_VISTOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato } from './modelo.js';
 import { crearTablero, llaveValida } from './tablero.js';
 import { AGENTES, PUEDE } from './agentes.js';
 
@@ -345,9 +345,10 @@ var SECC = {
   fechas:{ nombre:'Fechas', c:'var(--hueco)', s:'var(--texto)', ico:'cal' },
   ideas:{ nombre:'Ideas', c:'var(--papel)', s:'var(--texto)', ico:'bombilla' },
   agentes:{ nombre:'Agentes', c:'var(--tinta)', s:'var(--fondo)', ico:'sube' },
+  sesiones:{ nombre:'Sesiones de IA', c:'var(--hueco)', s:'var(--texto)', ico:'libro' },
   avisos:{ nombre:'Avisos', c:'var(--hueco)', s:'var(--texto)', ico:'campana' }
 };
-var ORDEN_PILA = ['hoy','foco','decisiones','agentes','fechas','producto-momocheck','producto-momotpv','producto-momofactu','producto-momodoc','producto-negocio','producto-personal','ideas','avisos'];
+var ORDEN_PILA = ['hoy','foco','decisiones','sesiones','agentes','fechas','producto-momocheck','producto-momotpv','producto-momofactu','producto-momodoc','producto-negocio','producto-personal','ideas','avisos'];
 function infoSec(id){
   if (id.indexOf('producto-') === 0){ var p = PROD[id.slice(9)]; return { nombre:p.nombre, c:colorP(p.id), s:'var(--s-' + p.id + ')', p:p }; }
   return SECC[id];
@@ -542,6 +543,13 @@ function datosTarjeta(id){
   if (id === 'decisiones'){ var dp = decisionesPendientes(); r.num = dp.length; r.mas = dp[0] ? 'Arriba del mazo: ' + esc(dp[0].t) : 'Mazo vacío.'; r.pi = 'Una a una'; r.pd = 'Teclas 1 · 2'; }
   if (id === 'fechas'){ var fut = porFecha(ab.filter(function(t){ return t.f && !t.f.sinDia && dias(t) >= 0; })); r.num = ab.filter(function(t){ return t.f; }).length; r.mas = fut[0] ? 'Lo próximo, ' + fmtCorta(fut[0].f.d) + ': ' + esc(fut[0].t) : ''; r.pi = 'Calendario'; r.pd = fut.filter(function(t){ return dias(t) < 7; }).length + ' esta semana'; }
   if (id === 'ideas'){ var ni = 0, nc = 0; D.productos.forEach(function(p){ ni += ideasDe(p.id).length + cajonDe(p.id).length; if (D.cajones[p.id]) nc += D.cajones[p.id].length; }); r.num = ni; r.mas = 'El cajón de cada producto. Lo que no empuja el foco espera aquí.'; r.pi = nc + (nc === 1 ? ' cajón' : ' cajones'); r.pd = 'Pasar al foco'; }
+  if (id === 'sesiones'){
+    var se = SES.estado, esp = se ? se.sesiones.filter(function(x){ return x.estado === 'espera'; }) : [];
+    r.num = se ? esp.length : null;
+    r.mas = se ? (esp.length ? 'Te esperan: ' + esp.slice(0, 2).map(function(x){ return esc(x.titulo); }).join(' · ') : 'Ninguna te espera') : (SES.error ? 'No sé cómo están: ' + esc(SES.error) : 'Leyendo lo que dejó el Mac…');
+    r.pi = se ? se.sesiones.filter(function(x){ return x.estado === 'trabaja'; }).length + ' trabajando' : '—';
+    r.pd = se ? 'Mac: ' + haceTxt(se.leido) : '';
+  }
   if (id === 'agentes'){ var ta = tareasAgente(), enM = ta.filter(function(x){ return x.abierta; }).length; r.num = AGENTES.length; r.mas = enM ? enM + ' en marcha · ' + (ta.length - enM) + ' hechos esta semana' : 'Encargos para Claude: cómo está todo, el foco de hoy, preparar una visita…'; r.pi = 'Lánzalos cuando quieras'; r.pd = enM ? enM + ' esperando' : ''; }
   if (id === 'avisos'){ var nv2 = VIS.estado ? nuevosCampana().length : null; r.num = nv2; r.mas = (nv2 == null ? (VIS.error ? 'No sé qué viste ya' : 'Mirando qué viste ya') : nv2 ? nv2 + ' nuevos en la campana' : 'Nada nuevo en la campana') + ' · ' + c.tarde.length + ' con retraso'; r.pi = 'La campana'; r.pd = 'Y el resumen del día'; }
   return r;
@@ -758,6 +766,9 @@ function construirSeccion(id){
         (todo > 6 ? '<button class="btn btn-chico" type="button" data-cajon="' + p.id + '" style="justify-self:start">' + (abierto ? 'Recoger' : 'Ver las ' + todo) + '</button>' : '') + '</div></section>';
     }).join('') + '</div>';
     r.cuentas = cuenta(tot, 'ideas guardadas', 'i1');
+  } else if (id === 'sesiones'){
+    seccionSesiones(r);
+    r.despues = function(){ leerSesionesPanel(); };
   } else if (id === 'agentes'){
     seccionAgentes(r);
   } else if (id === 'avisos'){
@@ -882,6 +893,65 @@ async function deshacerApunte(nn){
   catch (e){ avisoError(e, 'No se ha podido quitar'); }
 }
 
+
+
+/* ---------- las sesiones de IA ----------
+   Las lee el Mac de la app de Claude y las deja en una tarea cerrada (TAREA_SESIONES): el panel
+   las enseña. «Darle el OK» es abrir esa sesión en Claude (Remote Control): ahí se le contesta. */
+var SES = { estado:null, error:null, leyendo:false, cuando:0 };
+var EST_SES = {
+  espera:{ t:'Te espera', c:'tuya' }, trabaja:{ t:'Trabajando', c:'ia' }, revisar:{ t:'Para revisar', c:'' }, terminada:{ t:'Terminada', c:'' }, otra:{ t:'Parada', c:'' }
+};
+async function leerSesionesPanel(forzar){
+  if (!TAB || SES.leyendo || (!forzar && Date.now() - SES.cuando < 60000)) return;
+  SES.leyendo = true;
+  try { var i = await TAB.sesiones(); var e = leerEstadoSesiones(i.body); if (!e) throw new Error('El Mac todavía no ha escrito cómo están las sesiones.'); SES.estado = e; SES.error = null; }
+  catch (e){ SES.error = e.message || 'error'; }
+  SES.leyendo = false; SES.cuando = Date.now();
+  if (ruta.sec === 'sesiones' || ruta.sec === 'avisos') refrescarSeccion();
+  pintarPila();
+}
+function minutosDesde(ts){ return Math.round((Date.now() - Date.parse(ts)) / 60000); }
+function haceTxt(ts){
+  if (!ts) return '';
+  var m = minutosDesde(ts); if (m < 1) return 'ahora';
+  if (m < 60) return 'hace ' + m + ' min';
+  var d = new Date(ts); if (iso(d) === iso(new Date())) return 'a las ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  return 'el ' + fmtCorta(new Date(d.getFullYear(), d.getMonth(), d.getDate()));
+}
+function productoDeCarpeta(c){ c = String(c || '').toLowerCase(); var p = PRODUCTOS.filter(function(x){ return c.indexOf(x.id) === 0; })[0]; return p ? p.id : (/^momoia/.test(c) ? 'negocio' : null); }
+function filaSesion(s){
+  var e = EST_SES[s.estado], pid = productoDeCarpeta(s.carpeta), url = enlaceSesion(s.remota);
+  var der = url ? '<a class="btn btn-chico' + (s.estado === 'espera' ? ' btn-lima' : '') + '" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + (s.estado === 'espera' ? 'Contestar en Claude' : 'Abrir en Claude') + ' ' + ico('flecha') + '</a>'
+    : (s.estado === 'espera' ? '<span class="chip" title="Esta sesión no está conectada a Remote Control">Contéstale en el Mac</span>' : '');
+  return '<div class="fila sesion"><span class="punto-color" style="--c:' + (pid ? colorP(pid) : 'var(--suave)') + '"></span>' +
+    '<span class="f-t"><b>' + esc(s.titulo) + '</b>' +
+    '<span class="ses-sub"><span class="chip ' + e.c + '">' + e.t + '</span> ' + esc(s.carpeta) + (s.programada ? ' · programada' : '') + ' · ' + esc(haceTxt(s.ultima)) + '</span>' +
+    (s.necesita ? '<span class="ses-nec">Necesita: ' + esc(s.necesita) + '</span>' : (s.estado === 'espera' ? '<span class="ses-nec">Espera a que le contestes.</span>' : '')) +
+    (s.hace && !s.necesita ? '<span class="ses-hace">' + esc(s.hace) + '</span>' : '') + '</span><span class="f-der">' + der + '</span></div>';
+}
+function seccionSesiones(r){
+  r.titulo = 'Sesiones de IA';
+  r.sub = 'Lo que hace cada sesión de tu Mac y cuál te espera. Para darle el OK, ábrela en Claude y contéstale.';
+  var e = SES.estado;
+  if (!e){
+    r.cuerpo = '<div class="vacio">' + momo('var(--lima)', 44, { vivo:false, estado:SES.error ? 'falta' : '' }) + '<span>' + esc(SES.error ? 'No sé cómo están las sesiones: ' + SES.error : 'Leyendo las sesiones…') + '</span></div>';
+    return r;
+  }
+  var l = e.sesiones, de = function(k){ return l.filter(function(s){ return s.estado === k; }); };
+  var viejo = minutosDesde(e.leido);
+  r.cuentas = cuenta(de('espera').length, 'te esperan', 's1') + cuenta(de('trabaja').length, 'trabajando', 's2') + cuenta(de('revisar').length, 'para revisar', 's3');
+  function g(tit, lista, nota){ return lista.length ? '<section class="grupo"><div class="grupo-cab"><h2>' + esc(tit) + '</h2><span class="cnt mono">' + lista.length + '</span>' + (nota ? '<span class="nota">' + esc(nota) + '</span>' : '') + '</div><div class="filas">' + lista.map(filaSesion).join('') + '</div></section>' : ''; }
+  var sinRemota = l.some(function(s){ return s.estado === 'espera' && !s.remota; });
+  r.cuerpo = (viejo > 15 ? '<div class="vacio" style="margin-bottom:20px">' + momo('var(--lima)', 40, { vivo:false, estado:'falta' }) + '<span>Esto es de ' + esc(haceTxt(e.leido)) + ': el Mac no lo ha vuelto a mirar (¿está apagado o dormido?).</span></div>' : '') +
+    (e.error ? '<p class="th-nota">' + esc(e.error) + '</p>' : '') +
+    g('Te esperan', de('espera'), 'Quieren tu OK o que elijas algo') + g('Trabajando ahora', de('trabaja')) + g('Para revisar', de('revisar'), 'Terminaron algo que conviene mirar') +
+    g('Terminadas', de('terminada').concat(de('otra')), 'Los últimos tres días') +
+    (l.length ? '' : '<div class="vacio">' + momo('var(--lima)', 40, { vivo:false, estado:'contenta' }) + '<span>No hay sesiones de los últimos tres días.</span></div>') +
+    (sinRemota ? '<p class="th-nota">Las que dicen «Contéstale en el Mac» no están conectadas a Remote Control, así que desde el móvil no se abren.</p>' : '') +
+    '<p class="th-nota">Lo escribe tu Mac cada cinco minutos. Leído ' + esc(haceTxt(e.leido)) + '.</p>';
+  return r;
+}
 
 /* ================= «Hazla ya» y los agentes (Jota, 2-dic) =================
    El panel lo deja pedido en el tablero; lo hace la rutina «Hazla ya» de Claude en la nube, con las
@@ -1102,7 +1172,8 @@ function avisosMovilHTML(){
   else if (AP.lista) otros = '<p class="th-nota">' + (AP.lista.length ? 'Reciben avisos: ' + AP.lista.map(function(a){ return esc(a.nombre) + (mio && a.id === mio.id ? ' (este)' : '') + (a.desde ? ' desde el ' + esc(fmtCorta(deIso(a.desde))) : ''); }).join(' · ') + '.' : 'Ningún aparato recibe avisos todavía.') + '</p>';
   if (AP.aviso) otros += '<p class="th-nota">' + esc(AP.aviso) + '</p>';
   return '<section class="grupo" id="avisos-movil"><div class="grupo-cab"><h2>Avisos al móvil</h2></div><div class="filas">' + fila1 + '</div>' +
-    '<p class="th-nota">Te aviso cuando algo vence, te toca o se rompe, y por la mañana un parte corto. De 22 a 8, nada. Los manda tu Mac: si está apagado o dormido, no salen.</p>' + otros + '</section>';
+    '<p class="th-nota">Te aviso cuando algo vence, te toca, se rompe o una sesión te espera, y por la mañana un parte corto. De 22 a 8, nada. Los manda tu Mac: si está apagado o dormido, no salen.</p>' +
+    (SES.estado ? '<p class="th-nota">' + (minutosDesde(SES.estado.leido) > 20 ? '⚠️ Tu Mac no da señales desde ' + esc(haceTxt(SES.estado.leido)) + ': mientras tanto no salen avisos.' : 'Tu Mac miró por última vez ' + esc(haceTxt(SES.estado.leido)) + '.') + '</p>' : '') + otros + '</section>';
 }
 function repintarAvisosMovil(){ var g = $('#avisos-movil'); if (g){ var t = document.createElement('div'); t.innerHTML = avisosMovilHTML(); g.replaceWith(t.firstChild); } }
 async function leerAparatos2(){
@@ -1995,7 +2066,7 @@ async function cargar(){
     pintarTodo();
     if (primeraVez) aparecer();
     pintarFoto('ok');
-    leerVistosPanel();
+    leerVistosPanel(); leerSesionesPanel(true);
   } catch (e){
     if (gen !== GEN) return;
     clearTimeout(RESERVA); acabarLectura();
@@ -2091,6 +2162,7 @@ function desconectar(){
   })();
   try { localStorage.removeItem(CLAVE_LLAVE); localStorage.removeItem(CLAVE_CACHE); } catch (_) {}
   E.conectada = null; E.aparato = null; guardar(); GEN++;
+  SES.estado = null; SES.error = null;
   clearTimeout(VIS.t); VIS.estado = null; VIS.error = null; VIS.pendientes = new Set(); VIS.fallos = 0;
   TAB = null; ISSUES = new Map(); CERRADAS = new Map(); HECHAS_AQUI = new Map(); DET = new Map(); LEIDO = null;
   try { history.replaceState(null, '', '#inicio'); } catch (_) {}

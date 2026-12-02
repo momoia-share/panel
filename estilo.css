@@ -717,6 +717,9 @@ input,textarea,select{font-size:16px!important}
 .agente-botones{display:flex;gap:10px;flex-wrap:wrap}
 .agente-res .texto-md{margin-top:8px}
 .ses-sub{display:block;margin-top:4px}
+.fila.sesion .f-t{display:flex;flex-direction:column;gap:3px}
+.ses-nec{font-weight:600}
+.ses-hace{color:var(--suave);font-size:14px}
 @media (max-width:760px){
   .btn-apuntar{display:none}
   .fab-apuntar{display:grid;place-items:center;position:fixed;right:18px;bottom:calc(18px + env(safe-area-inset-bottom));z-index:40;width:60px;height:60px;border-radius:20px;border:var(--g) solid var(--borde);background:var(--lima);color:var(--sobre-lima);box-shadow:4px 4px 0 var(--sombra);transition:transform .12s}
