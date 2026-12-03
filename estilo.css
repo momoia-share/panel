@@ -543,22 +543,23 @@ button.cifra:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--sombra)}
 @keyframes pega{0%{transform:scale(0) rotate(-30deg)}100%{transform:scale(1) rotate(0)}}
 
 /* ---------- transiciones de vista ---------- */
-::view-transition-group(*){animation-duration:.32s;animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+/* Menos de un cuarto de segundo y sin rebote (3-dic, #768): para ver qué cambió sin esperar. Lo vigila la guarda 13. */
+::view-transition-group(*){animation-duration:.22s;animation-timing-function:cubic-bezier(.2,.8,.2,1)}
 ::view-transition-group(hoja),::view-transition-group(ficha){overflow:clip;border-radius:24px}
 ::view-transition-old(hoja),::view-transition-new(hoja),::view-transition-old(ficha),::view-transition-new(ficha){height:100%;width:100%;object-fit:cover;object-position:top left}
-::view-transition-old(pila){animation:pila-baja .3s cubic-bezier(.5,0,.75,0) both}
-::view-transition-new(pila){animation:pila-sube .36s cubic-bezier(.2,.8,.2,1) both}
-::view-transition-new(ficha):only-child{animation:entra-hoja .3s cubic-bezier(.2,.9,.25,1) both}
-::view-transition-old(ficha):only-child{animation:sale-hoja .2s ease-in both}
+::view-transition-old(pila){animation:pila-baja .2s cubic-bezier(.5,0,.75,0) both}
+::view-transition-new(pila){animation:pila-sube .24s cubic-bezier(.2,.8,.2,1) both}
+::view-transition-new(ficha):only-child{animation:entra-hoja .22s cubic-bezier(.2,.9,.25,1) both}
+::view-transition-old(ficha):only-child{animation:sale-hoja .18s ease-in both}
 @keyframes pila-baja{to{transform:translateY(70vh) rotate(2deg)}}
 @keyframes pila-sube{from{transform:translateY(70vh) rotate(2deg)}}
 @keyframes entra-hoja{from{transform:translateY(60px) scale(.94)}}
 @keyframes sale-hoja{to{transform:translateY(80px) scale(.94);opacity:0}}
-.entrando{animation:entra-hoja .3s cubic-bezier(.2,.9,.25,1) both}
-/* Al abrir una sección, lo de dentro sube un poco, en cascada corta (6 bloques como mucho, 45 ms entre uno y otro). */
+/* Al abrir una sección, lo de dentro sube un poco, en cascada corta (5 bloques como mucho, 15 ms entre uno y
+   otro, y todo dentro del cuarto de segundo). */
 @keyframes sube-suave{from{opacity:0;transform:translateY(12px)}}
-.hoja.estrena .hoja-cuerpo>.dentro>*{animation:sube-suave .34s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--n,0) * 45ms + 60ms)}
-.hoja.estrena .portada .cuentas>*{animation:sube-suave .3s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--n,0) * 40ms + 120ms)}
+.hoja.estrena .hoja-cuerpo>.dentro>*{animation:sube-suave .18s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--n,0) * 15ms)}
+.hoja.estrena .portada .cuentas>*{animation:sube-suave .18s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--n,0) * 15ms)}
 
 
 /* ---------- móvil ---------- */
@@ -996,3 +997,15 @@ a.ref-cerrada{text-decoration:line-through;opacity:.75}
 .ped-pasos li{padding:6px 10px;border:2px solid var(--borde);border-radius:10px;font:600 12.5px/1.3 var(--f-mono);color:var(--suave)}
 .ped-pasos li.hecho{color:var(--texto);background:var(--papel)}
 .ped-pasos li.ahora{color:var(--texto);border-style:dashed}
+
+/* ================= el panel quieto (3-dic, #768) =================
+   El interruptor de Avisos → Este aparato pone html.quieto: lo mismo que cada bloque de
+   «prefers-reduced-motion: reduce» de arriba, regla por regla. La guarda 11 no deja añadir uno sin su gemelo. */
+html.quieto .baldosa,html.quieto .baldosa.pulsado{transition:none}
+html.quieto .b-aviso,html.quieto .rj-grupo.entra .baldosa,html.quieto .rj-grupo.entra.ya .baldosa,html.quieto .rj-grupo.entra.ya .baldosa::after{animation:none;opacity:1;transform:none}
+html.quieto *,html.quieto *::before,html.quieto *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+html.quieto::view-transition-group(*),html.quieto::view-transition-old(*),html.quieto::view-transition-new(*){animation:none!important}
+html.quieto #apuntar-voz.oyendo,html.quieto .apuntar-caja{animation:none}
+html.quieto .lect-barra i.indef{opacity:0}
+html.quieto .lect-mazo i,html.quieto .esq::after,html.quieto .lect-barra i.indef,html.quieto .momo.leyendo .m-ojos,html.quieto .momo.leyendo .m-todo,html.quieto .inicio.aparece>section,html.quieto .cambia::before{animation:none!important}
+html.quieto .th-bloque.resalta{animation:none}

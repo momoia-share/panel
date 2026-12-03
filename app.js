@@ -8,6 +8,10 @@ import { PRODUCTOS, URL_TABLERO, MESES, MESES_L, ETQ, tareaDeIssue, parseFecha a
 import { crearTablero, llaveValida } from './tablero.js';
 import { AGENTES, PUEDE } from './agentes.js';
 import { listaPedidos, activoPedido, cuandoPedido, siguientePasada, pasadasDesde, leerPedido } from './modelo.js';
+/* Motion (motion.dev), la versión pequeña: solo para que las filas que cambian de sitio se vean ir a su
+   sitio nuevo (moverFilas) y el cambio de pantalla en los navegadores sin transiciones de vista. Lo hace
+   scripts/rehacer-motion.mjs; la guarda 12 vigila su huella. */
+import { animate as motion } from './vendor/motion-mini.js';
 
 /* Dentro de otra página no se abre: nadie puede enmarcar el panel y hacer que Jota pulse sin ver. */
 if (window.top !== window.self){ document.body.textContent = 'El panel no se abre dentro de otra página.'; throw new Error('enmarcado'); }
@@ -15,7 +19,9 @@ if (window.top !== window.self){ document.body.textContent = 'El panel no se abr
 function $(s, el){ return (el||document).querySelector(s); }
 function $$(s, el){ return Array.prototype.slice.call((el||document).querySelectorAll(s)); }
 var MQ_MOV = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : null;
-function MOV(){ return !(MQ_MOV && MQ_MOV.matches); }
+/* Con movimiento, salvo que el aparato tenga «Reducir movimiento» o Jota haya puesto el panel quieto
+   (Avisos → Este aparato → Movimiento; se recuerda en este aparato). `E` aún no existe al cargar. */
+function MOV(){ return !(MQ_MOV && MQ_MOV.matches) && !(E && E.quieto); }
 function hoyDia(){ var d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
 var HOY = hoyDia();
 var DIA = 864e5;
@@ -57,12 +63,15 @@ var LEIDO = null, DESDE_CACHE = false, TAB = null;
 var HECHAS_DATOS = new Map();
 
 var CLAVE = 'panel-jota-v1', CLAVE_LLAVE = 'panel-jota-llave', CLAVE_CACHE = 'panel-jota-cache';
-var E = { tema:null, lunes:{}, conectada:null, aparato:null, llaveFin:null, llaveDias:null };
+var E = { tema:null, quieto:false, lunes:{}, conectada:null, aparato:null, llaveFin:null, llaveDias:null };
 try {
   var guardado = JSON.parse(localStorage.getItem(CLAVE) || 'null');
   if (guardado && typeof guardado === 'object'){ for (var k in E){ if (guardado[k] != null) E[k] = guardado[k]; } }
 } catch (_) {}
 function guardar(){ try { localStorage.setItem(CLAVE, JSON.stringify(E)); } catch (_) {} }
+/* «Quieto» hace en el CSS lo mismo que «Reducir movimiento» del sistema (html.quieto; guarda 11). */
+function ponerQuieto(){ document.documentElement.classList.toggle('quieto', !!E.quieto); }
+ponerQuieto();
 
 /* ================= tareas efectivas ================= */
 var TT = [], TTN = new Map();
@@ -184,7 +193,9 @@ function animar(el, kf, op){
 var CUERPO = 'M12 5H32L50 23L68 5H88Q95 5 95 12V88Q95 95 88 95H12Q5 95 5 88V12Q5 5 12 5Z';
 function momo(color, tam, o){
   o = o || {};
-  var vivo = o.vivo !== false && MOV();
+  /* «vivo» no depende del movimiento: lo que se mueve ya lo para el CSS (html.quieto y «Reducir movimiento»)
+     y vidaMomos/mirarA miran MOV(). Así, al volver a «Poner movimiento», el Momo del parte revive sin recargar. */
+  var vivo = o.vivo !== false;
   return '<span class="momo ' + (vivo ? 'vivo ' : '') + (o.toca ? 'toca ' : '') + (o.estado || '') + '"' + (/falta/.test(o.estado || '') ? ' data-falta="1"' : '') + (o.id ? ' id="' + o.id + '"' : '') + ' style="width:' + tam + 'px;height:' + tam + 'px" aria-hidden="true">' +
   '<svg viewBox="-8 -16 126 126" focusable="false"><g class="m-todo">' +
   '<path d="' + CUERPO + '" transform="translate(8 8)" fill="var(--momo-sombra)" stroke="var(--momo-sombra)" stroke-width="8" stroke-linejoin="round"/>' +
@@ -1052,10 +1063,25 @@ function hechoSemanaHTML(){
    se dice así; el aviso de verdad es la tarea ⏰ del tablero. */
 var DIAS_LLAVE = 90;
 function diasLlave(){ if (!E.conectada) return null; var d = sumar(deIso(E.conectada), E.llaveDias || 30); return Math.round((d - HOY) / DIA); }
+/* El interruptor del movimiento (3-dic, #768): se recuerda en este aparato. Si el sistema tiene
+   «Reducir movimiento», el panel ya va quieto y se dice; el interruptor no lo puede encender. */
+function filaMovimiento(){
+  var sis = !!(MQ_MOV && MQ_MOV.matches);
+  var txt = sis ? 'Quieto: este aparato tiene «Reducir movimiento»' : E.quieto ? 'Quieto: nada se mueve' : 'Con movimiento';
+  return '<div class="fila" id="fila-movimiento"><span class="f-t">' + esc(txt) + '</span><span class="f-der">' + (sis ? '' :
+    '<button class="btn btn-chico" type="button" data-movimiento aria-pressed="' + (!E.quieto) + '">' + (E.quieto ? 'Poner movimiento' : 'Quitar movimiento') + '</button>') + '</span></div>';
+}
+function cambiarMovimiento(){
+  E.quieto = !E.quieto; guardar(); ponerQuieto();
+  momoDeNoche(); /* el Momo dormido respira con !important: hay que quitarle «dormido» ya, no al minuto */
+  var f = $('#fila-movimiento'); if (f){ f.outerHTML = filaMovimiento(); var b = $('[data-movimiento]'); if (b) b.focus({ preventScroll:true }); }
+  tostada(E.quieto ? '<b>Panel quieto.</b> Nada se mueve en este aparato.' : '<b>Movimiento puesto.</b> Las pantallas y las listas se mueven un poco.');
+}
 function aparatoHTML(){
   var cad = diasLlave(), cd = cad == null ? null : sumar(HOY, cad);
   return '<section class="grupo"><div class="grupo-cab"><h2>Este aparato</h2></div><div class="filas">' +
     '<div class="fila"><span class="f-t">Tablero leído ' + esc(textoLeido()) + '</span><span class="f-der"><button class="btn btn-chico" type="button" data-recargar>Leer ahora</button></span></div>' +
+    filaMovimiento() +
     '<div class="fila"><span class="f-t">' + (cd ? 'Si la llave se creó con el botón del panel, caduca hacia el ' + esc(fmtLarga(cd)) + ' de ' + cd.getFullYear() : 'No sé cuándo se conectó este aparato, así que no sé cuándo caduca la llave') + '</span><span class="f-der"><button class="btn btn-chico" type="button" data-desconectar>Desconectar este aparato</button></span></div>' +
     '</div><p class="th-nota">Desconectar borra de este aparato la llave, la última lectura y sus avisos. Las tareas no cambian.</p></section>';
 }
@@ -2203,13 +2229,6 @@ function fechasHTML(conF){
 /* ================= capas: pintar y quitar ================= */
 function pintarSeccion(id){
   FLIP_PREV.clear();
-  FLIP_PREV.clear();
-  FLIP_PREV.clear();
-  FLIP_PREV.clear();
-  FLIP_PREV.clear();
-  FLIP_PREV.clear();
-  FLIP_PREV.clear();
-  FLIP_PREV.clear();
   var info = infoSec(id), s = construirSeccion(id), capa = $('#capa-seccion');
   capa.innerHTML = '<div class="velo" data-atras></div><article class="hoja" id="hoja" role="dialog" aria-modal="true" aria-labelledby="hoja-titulo" data-sec="' + id + '" style="--c:' + info.c + ';--s:' + info.s + '">' +
     '<header class="hoja-cab" id="hoja-cab"><span class="agarradera" aria-hidden="true"></span><button class="btn btn-chico btn-atras" type="button" data-atras id="hoja-atras">' + ico('atras') + 'Atrás <kbd>Esc</kbd></button>' +
@@ -2221,9 +2240,9 @@ function pintarSeccion(id){
   /* el contenido entra en cascada corta al abrir (no al refrescar); sin «Reducir movimiento» */
   if (MOV()){
     var hj = $('#hoja');
-    $$('#hoja-cuerpo > *').forEach(function(el, k){ el.style.setProperty('--n', Math.min(k, 7)); });
-    $$('#hoja-cuentas > *').forEach(function(el, k){ el.style.setProperty('--n', k); });
-    hj.classList.add('estrena'); setTimeout(function(){ hj.classList.remove('estrena'); }, 900);
+    $$('#hoja-cuerpo > *').forEach(function(el, k){ el.style.setProperty('--n', Math.min(k, 4)); });
+    $$('#hoja-cuentas > *').forEach(function(el, k){ el.style.setProperty('--n', Math.min(k, 4)); });
+    hj.classList.add('estrena'); setTimeout(function(){ hj.classList.remove('estrena'); }, 400);
   }
   capa.hidden = false;
   document.documentElement.classList.add('con-capa');
@@ -2243,6 +2262,7 @@ function refrescarSeccion(o){
   var valorAct = idAct ? $('#' + idAct).value : null;
   /* Si Jota estaba decidiendo en el mazo, la carta vuelve igual: abierta, con su letra y lo escrito. */
   var ct = $('#carta-top'), decid = ct && ct.classList.contains('decidiendo') ? { n:ct.dataset.n, letra:ct.dataset.eleccion || '', txt:$('#decidir-texto') ? $('#decidir-texto').value : '' } : null;
+  var antes = o && o.foto !== undefined ? o.foto : fotoFilas(cuerpo);
   cuerpo.innerHTML = s.cuerpo;
   if (decid){ var nc = $('#carta-top'); if (nc && nc.dataset.n === decid.n){ nc.classList.add('decidiendo'); if (decid.letra){ nc.dataset.eleccion = decid.letra; $$('[data-letra]', nc).forEach(function(b){ b.setAttribute('aria-pressed', b.dataset.letra === decid.letra); }); } var ti = $('#decidir-texto'); if (ti) ti.value = decid.txt; } }
   /* Lo que se estaba escribiendo sigue igual y con el cursor en su sitio (no se cierra el teclado). */
@@ -2251,6 +2271,70 @@ function refrescarSeccion(o){
   odos(h); tacharHechas(cuerpo);
   if (s.despues) s.despues();
   if (o && o.cartaNueva){ var c = $('#carta-top'); if (c && MOV()) c.classList.add('sube'); }
+  /* En el siguiente fotograma, antes de pintarlo: la página se coloca una sola vez (la que iba a hacer el
+     navegador de todos modos) y la fila nueva nunca se llega a ver en su sitio antes de salir del viejo. */
+  /* Un solo movimiento pendiente: si llegan dos repintados antes del fotograma, vale la foto más vieja
+     (si no, el segundo mediría las filas ya movidas por el primero y saldrían del lado contrario). */
+  if (antes && antes.size){
+    /* De otra sección (se cambió de pantalla en el mismo fotograma), la foto vieja no vale: la nueva. */
+    if (FILAS_PEND && FILAS_PEND.cuerpo !== cuerpo){ FILAS_PEND.foto = antes; FILAS_PEND.cuerpo = cuerpo; }
+    else if (!FILAS_PEND){
+      FILAS_PEND = { foto:antes, cuerpo:cuerpo };
+      requestAnimationFrame(function(){ var pe = FILAS_PEND; FILAS_PEND = null; if (pe && pe.cuerpo.isConnected) moverFilas(pe.cuerpo, pe.foto); });
+    }
+  }
+}
+/* ---------- las listas que se reordenan (Motion) ----------
+   Al releer el tablero o tras una acción, la sección se vuelve a pintar entera: una tarea que cambia de
+   fecha o de urgencia saltaba a su sitio nuevo sin que se viera de dónde venía. Se apunta dónde estaba
+   cada fila antes (por su tarea, `data-vt`) y la fila nueva sale de allí y llega a su sitio en 0,22 s,
+   sin rebote (Jota: ver qué cambió sin esperar). Solo `transform` y `opacity` (no repintan) y solo lo
+   que se ve:
+   - la que llega de lejos (más de media pantalla arriba o abajo, o de fuera de la vista) no cruza la
+     pantalla: aparece con un fundido de 0,18 s (un grupo de arriba que desaparece sería un barrido);
+   - nada si la ficha de una tarea está encima (no se vería; al cerrarla, la ficha ya vuela a su sitio);
+   - como mucho 30 filas, y ninguna con «Reducir movimiento» o el panel quieto. */
+var FILAS_MAX = 30, FILAS_PEND = null;
+/* Qué se mueve: las filas y fichas de tareas (`data-vt`), no la carta del mazo (tiene sus animaciones). */
+var SEL_FILAS = '[data-vt^="t-"]:not(.carta)';
+/* Las posiciones van respecto al cuerpo de la sección, no a la pantalla: si Jota se está desplazando
+   entre la foto y el fotograma siguiente, eso no cuenta como «la fila se movió» (revisor, 3-dic). */
+function fotoFilas(cuerpo){
+  if (!cuerpo || !MOV() || !$('#capa-tarea').hidden) return null;
+  var foto = new Map(), cuenta = {}, alto = innerHeight, c = cuerpo.getBoundingClientRect();
+  $$(SEL_FILAS, cuerpo).forEach(function(el){
+    var k = el.dataset.vt; cuenta[k] = (cuenta[k] || 0) + 1;
+    var r = el.getBoundingClientRect();
+    if (r.height && r.bottom > -alto / 2 && r.top < alto * 1.5) foto.set(k, { x:r.left - c.left, y:r.top - c.top });
+  });
+  /* Una tarea que sale dos veces (Fechas: la lista y el día elegido) no se sabe cuál es cuál: no se mueve. */
+  Object.keys(cuenta).forEach(function(k){ if (cuenta[k] > 1) foto.set(k, null); });
+  return foto;
+}
+/* Motion deja escrito el último fotograma en el estilo del elemento; se quita al acabar para que sigan
+   valiendo los efectos por clase (la ficha que se levanta al pasar por encima o se hunde al pulsar). */
+function limpiarAlAcabar(a, el, prop){ function q(){ el.style[prop] = ''; } if (a && a.finished) a.finished.then(q, q); }
+function moverFilas(cuerpo, foto){
+  if (!foto || !foto.size || !MOV()) return 0;
+  var alto = innerHeight, c = cuerpo.getBoundingClientRect(), movidas = [], cuenta = {}, els = $$(SEL_FILAS, cuerpo);
+  els.forEach(function(el){ cuenta[el.dataset.vt] = (cuenta[el.dataset.vt] || 0) + 1; });
+  els.forEach(function(el){
+    var k = el.dataset.vt, a = foto.get(k);
+    if (a === null || cuenta[k] > 1) return;
+    var r = el.getBoundingClientRect();
+    if (!r.height || r.bottom < 0 || r.top > alto) return;
+    if (!a){ movidas.push([el]); return; }
+    var dx = a.x - (r.left - c.left), dy = a.y - (r.top - c.top);
+    if (Math.abs(dx) < 2 && Math.abs(dy) < 2) return;
+    movidas.push(Math.abs(dy) > alto / 2 ? [el] : [el, dx, dy]);
+  });
+  movidas.slice(0, FILAS_MAX).forEach(function(m){
+    try {
+      if (m.length === 1) limpiarAlAcabar(motion(m[0], { opacity:[0, 1] }, { duration:.18, ease:'easeOut' }), m[0], 'opacity');
+      else limpiarAlAcabar(motion(m[0], { transform:['translate(' + Math.round(m[1]) + 'px,' + Math.round(m[2]) + 'px)', 'none'] }, { duration:.22, ease:[.2, .8, .2, 1] }), m[0], 'transform');
+    } catch (_) {} // callado: si no se puede animar, la fila ya está en su sitio
+  });
+  return movidas.length;
 }
 function quitarSeccion(){ var c = $('#capa-seccion'); c.hidden = true; c.innerHTML = ''; if ($('#capa-tarea').hidden) document.documentElement.classList.remove('con-capa'); }
 function cerradaTxt(i){ return (i.state_reason === 'not_planned' ? 'Cerrada sin hacer' : i.state_reason === 'duplicate' ? 'Cerrada como repetida' : 'Hecha') + (i.closed_at ? ' el ' + fmtCorta(deIso(diaLocal(i.closed_at))) : ''); }
@@ -2461,7 +2545,7 @@ function prepararArrastre(asa, panel){
   function fin(){
     if (y0 == null) return; y0 = null;
     if (dy > 110){ panel.style.transition = 'transform .22s ease-in'; panel.style.transform = 'translateY(110vh)'; setTimeout(function(){ atras({ sinTransicion:true }); }, 200); }
-    else { panel.style.transition = 'transform .32s cubic-bezier(.2,1.3,.4,1)'; panel.style.transform = ''; }
+    else { panel.style.transition = 'transform .2s cubic-bezier(.2,.8,.2,1)'; panel.style.transform = ''; }
   }
   asa.addEventListener('pointerup', fin); asa.addEventListener('pointercancel', fin);
 }
@@ -2543,7 +2627,8 @@ function aplicarRuta(nr){
   }
   if (!usar){
     cambio();
-    if (MOV()){ var el = tipo === 'abreTarea' ? $('#tarea-hoja') : (tipo === 'abreSec' || (tipo === 'otro' && nr.sec) ? $('#hoja') : null); if (el && tipo !== 'cierraTarea' && tipo !== 'cierraSec'){ el.classList.add('entrando'); setTimeout(function(){ el.classList.remove('entrando'); }, 450); } }
+    /* Sin transiciones de vista (navegadores viejos): la hoja sube un poco, con Motion y en 0,22 s. */
+    if (MOV()){ var el = tipo === 'abreTarea' ? $('#tarea-hoja') : (tipo === 'abreSec' || (tipo === 'otro' && nr.sec) ? $('#hoja') : null); if (el && tipo !== 'cierraTarea' && tipo !== 'cierraSec'){ try { limpiarAlAcabar(motion(el, { transform:['translateY(40px) scale(.96)', 'none'] }, { duration:.22, ease:[.2, .8, .2, 1] }), el, 'transform'); } catch (_) {} } } // callado: si no se puede animar, la hoja ya está puesta
     enfocar(); return;
   }
   if (tipo === 'abreSec'){ nombrar(tarjeta(nr.sec), 'hoja'); if (!enMovil()) nombrar($('#pila'), 'pila'); }
@@ -2760,12 +2845,15 @@ async function pasarAlFoco(clave, i){
 
 /* ================= refresco general ================= */
 function refrescar(o){
+  /* Dónde estaba cada fila de la sección, antes de tocar nada de la página: si se mira después de
+     repintar la portada, el navegador tiene que colocarlo todo dos veces (medido: tirón de ~100 ms más). */
+  var foto = !$('#capa-seccion').hidden ? fotoFilas($('#hoja-cuerpo')) : null;
   calcular();
   pintarCifras(); pintarPila();
   tacharHechas($('#inicio'));
   pintarInsignia();
   if (NARRADO) actualizarParte();
-  if (!$('#capa-seccion').hidden) refrescarSeccion(o);
+  if (!$('#capa-seccion').hidden) refrescarSeccion(Object.assign({}, o, { foto:foto }));
   if (!$('#capa-tarea').hidden && ruta.tarea != null){
     if (!T(ruta.tarea)){ /* se cerró desde fuera (una sesión, el móvil): se dice y se vuelve atrás */
       tostada('<b>La tarea ' + (+ruta.tarea) + ' ya no está abierta</b> en el tablero.', { gesto:'contenta' });
@@ -2870,6 +2958,7 @@ document.addEventListener('click', function(e){
   if ((el = e.target.closest('[data-foco-cajon]'))){ menuFoco(el, el.dataset.focoCajon); return; }
   if (e.target.closest('[data-recargar]') || e.target.closest('#foto')){ cargar(); return; }
   if (e.target.closest('[data-desconectar]')){ desconectar(); return; }
+  if (e.target.closest('[data-movimiento]')){ cambiarMovimiento(); return; }
   if ((el = e.target.closest('[data-avisos]'))){ avisos(el.dataset.avisos, el); return; }
   if ((el = e.target.closest('[data-hoja-casilla]'))){ guardarRecado(el.dataset.hojaCasilla, true); return; }
   if ((el = e.target.closest('[data-hoja-guardar]'))){ guardarRecado(el.dataset.hojaGuardar, false); return; }
