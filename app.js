@@ -417,12 +417,6 @@ function ticket(t, o){
     (o.grande || t.tipo === 'foco' || t.tipo === 'ideas' ? '' : (t.hecha ? '' : '<button class="t-check" type="button" data-hecha="' + t.n + '" aria-label="Marcar hecha: ' + esc(t.t.slice(0, 60)) + '" title="Marcar hecha">' + ico('check') + '</button>')) +
     '</article>';
 }
-function fichaRio(t){
-  var f = estadoFecha(t);
-  return '<button class="ficha-rio" type="button" data-tarea="' + t.n + '" data-vt="t-' + t.n + '" style="--c:' + colorP(t.producto) + '">' +
-    '<span class="fr-n"><span>' + t.n + '</span><span>' + esc(PROD[t.producto].nombre) + '</span>' + (f && f.tarde ? '<span class="tarde">' + esc(f.txt) + '</span>' : '') + '</span>' +
-    '<span class="fr-t">' + tituloT(t) + '</span></button>';
-}
 function fila(t, der){
   return '<div class="fila" data-vt="t-' + t.n + '"><span class="punto-color" style="--c:' + colorP(t.producto) + '"></span><span class="f-n">' + t.n + '</span>' +
     '<span class="f-t"><button type="button" data-tarea="' + t.n + '">' + tituloT(t) + '</button>' + lineaTu(t, true) + '</span><span class="f-der">' + (der || '') + '</span></div>';
@@ -539,8 +533,6 @@ function pintarEsqueleto(){
   $('#cifras').innerHTML = '<div class="esq esq-cifra"></div><div class="esq esq-cifra"></div><div class="esq esq-cifra"></div><div class="esq esq-cifra"></div>';
   $('#pila').innerHTML = ORDEN_PILA.slice(0, 7).map(function(){ return '<div class="esq esq-tarjeta"></div>'; }).join('');
   if ($('#mazo-escena')){ MZ.listo = false; $('#mazo-escena').innerHTML = '<div class="esq esq-mazo"></div>'; $('#mazo-riel').innerHTML = ''; $('#mazo-puntos').innerHTML = ''; $('#mazo-puntos').dataset.d = ''; $('#mazo-cuenta').textContent = ''; }
-  $('#rio-pista').innerHTML = '<div class="esq esq-rio"></div>';
-  $('#rio-v').innerHTML = '<div class="esq esq-rio"></div>';
 }
 function empezarLectura(total){
   if (LECTURA) return;
@@ -992,128 +984,9 @@ function iniciarMazo(){
 }
 iniciarMazo();
 
-/* ---------- inicio: el río del tiempo ---------- */
-function datosRio(){
-  var FIN_RIO = new Date(HOY.getFullYear(), HOY.getMonth() + 2, 0);
-  var con = abiertas().filter(function(t){ return t.f; });
-  var porDia = new Map(), cubos = new Map();
-  var primero = sumar(HOY, -6);
-  con.forEach(function(t){
-    if (t.f.sinDia){ var k = 'sin-' + t.f.y + '-' + t.f.mes; if (!cubos.has(k)) cubos.set(k, { k:k, orden:new Date(t.f.y, t.f.mes, 28).getTime(), nombre:MESES_L[t.f.mes] + ', sin día', l:[] }); cubos.get(k).l.push(t); return; }
-    if (t.f.d > FIN_RIO){ var k2 = 'mes-' + t.f.d.getFullYear() + '-' + t.f.d.getMonth(); if (!cubos.has(k2)) cubos.set(k2, { k:k2, orden:new Date(t.f.d.getFullYear(), t.f.d.getMonth(), 1).getTime() + 1, nombre:MESES_L[t.f.d.getMonth()] + ' ' + t.f.d.getFullYear(), l:[] }); cubos.get(k2).l.push(t); return; }
-    var key = iso(t.f.d); if (!porDia.has(key)) porDia.set(key, []); porDia.get(key).push(t);
-    if (t.f.d < primero) primero = t.f.d;
-  });
-  primero = sumar(primero, -2);
-  var cols = [];
-  for (var d = primero; d <= FIN_RIO; d = sumar(d, 1)){ cols.push({ d:d, l:ordenar(porDia.get(iso(d)) || []) }); }
-  var cub = Array.from(cubos.values()).sort(function(a, b){ return a.orden - b.orden; });
-  return { cols:cols, cubos:cub, max:Math.max.apply(null, cols.map(function(c){ return c.l.length; }).concat([1])) };
-}
+/* Los cuadraditos de cuántas tareas tiene un día (el calendario de «Fechas»). El río del tiempo
+   de la portada se quitó el 3-dic (Jota: «no me convence… puedo entrar si lo necesito»). */
 function densidad(l){ return '<div class="densidad" aria-hidden="true">' + l.map(function(t){ return '<i class="' + (esTarde(t) ? 'tarde' : '') + '"></i>'; }).join('') + '</div>'; }
-function pintarRio(){
-  var r = datosRio(), hoyK = iso(HOY);
-  var html = r.cols.map(function(c){
-    var esHoy = iso(c.d) === hoyK, lleno = c.l.length > 0 || esHoy, pasado = c.d < HOY, finde = c.d.getDay() === 0 || c.d.getDay() === 6;
-    var mes = c.d.getDate() === 1 || c === r.cols[0] ? '<span class="d-mes">' + MESES_L[c.d.getMonth()].toUpperCase() + (c.d.getFullYear() !== HOY.getFullYear() ? ' ' + c.d.getFullYear() : '') + '</span>' : '';
-    var cls = 'dia' + (lleno ? ' lleno' : ' vacio') + (esHoy ? ' hoy' : '') + (pasado ? ' pasado' : '') + (finde && !lleno ? ' finde' : '') + (c.d.getDate() === 1 ? ' inicio-mes' : '');
-    var cab = '<span class="d-cab"><span class="d-num">' + c.d.getDate() + '</span>' + (lleno ? '<span class="d-sem">' + SEM[c.d.getDay()] + '</span>' : '') + '</span>';
-    if (!lleno) return '<div class="' + cls + '" data-dia="' + iso(c.d) + '" title="' + fmtLarga(c.d) + ': nada">' + mes + cab + '</div>';
-    var vis = c.l.slice(0, 3), resto = c.l.length - vis.length;
-    return '<div class="' + cls + '" data-dia="' + iso(c.d) + '"' + (esHoy ? ' id="rio-hoy-col"' : '') + '>' + mes + cab + densidad(c.l) +
-      '<div class="fichas">' + vis.map(fichaRio).join('') + (resto > 0 ? '<button class="ficha-mas" type="button" data-ver-dia="' + iso(c.d) + '">+' + resto + ' más este día</button>' : '') +
-      (esHoy && !c.l.length ? '<span class="mono" style="font-size:12px">Nada con fecha hoy.</span>' : '') + '</div>' + (esHoy ? '<span class="hoy-rotulo">HOY</span>' : '') + '</div>';
-  }).join('') + r.cubos.map(function(c){
-    var vis = c.l.slice(0, 3), resto = c.l.length - vis.length;
-    return '<div class="dia cubo"><span class="d-cab">' + esc(c.nombre) + '</span>' + densidad(c.l) + '<div class="fichas">' + vis.map(fichaRio).join('') + (resto > 0 ? '<button class="ficha-mas" type="button" data-ir="fechas">+' + resto + ' más</button>' : '') + '</div></div>';
-  }).join('');
-  var vista = $('#rio-vista'), sl = vista.scrollLeft, primera = !$('#rio-pista .dia');
-  ponerHijos($('#rio-pista'), html).forEach(function(el){ tacharHechas(el); });
-  if (primera) centrarHoy(false); else vista.scrollLeft = sl;
-  rango();
-  pintarRioV(r);
-}
-function centrarHoy(suave){
-  var v = $('#rio-vista'), h = $('#rio-hoy-col'); if (!v || !h) return;
-  var x = h.offsetLeft - (v.clientWidth - h.offsetWidth) / 2;
-  if (suave && MOV()) v.scrollTo({ left:x, behavior:'smooth' }); else v.scrollLeft = x;
-}
-function rango(){
-  var v = $('#rio-vista'), cols = $$('#rio-pista .dia[data-dia]'); if (!cols.length) return;
-  var a = v.scrollLeft, b = a + v.clientWidth, ini = null, fin = null;
-  for (var i = 0; i < cols.length; i++){ var c = cols[i]; if (c.offsetLeft + c.offsetWidth > a && ini == null) ini = c; if (c.offsetLeft < b) fin = c; }
-  if (ini && fin) $('#rio-rango').textContent = (fmtCorta(deIso(ini.dataset.dia)) + '  —  ' + fmtCorta(deIso(fin.dataset.dia))).toUpperCase();
-}
-function irARio(){
-  var z = $('.z-rio'); z.scrollIntoView({ behavior:MOV() ? 'smooth' : 'auto', block:'start' });
-  setTimeout(function(){ centrarHoy(true); var h = $('#rio-hoy-col'); if (h && h.animate && MOV()) h.animate([{ transform:'scaleY(1)' }, { transform:'scaleY(1.03)' }, { transform:'scaleY(1)' }], { duration:500 }); }, 380);
-}
-/* arrastre con inercia */
-function prepararRio(){
-  var v = $('#rio-vista'), st = null, raf = 0, movido = false;
-  v.addEventListener('pointerdown', function(e){
-    if (e.pointerType === 'touch' || e.button !== 0) return;
-    cancelAnimationFrame(raf);
-    st = { x:e.clientX, sl:v.scrollLeft, lx:e.clientX, lt:performance.now(), vel:0, id:e.pointerId };
-    movido = false;
-  });
-  window.addEventListener('pointermove', function(e){
-    if (!st || e.pointerId !== st.id) return;
-    var dx = e.clientX - st.x;
-    if (!movido && Math.abs(dx) > 5){ movido = true; v.classList.add('arrastrando'); try { v.setPointerCapture(st.id); } catch (_) {} }
-    if (!movido) return;
-    var now = performance.now(), dt = Math.max(1, now - st.lt);
-    st.vel = .8 * ((st.lx - e.clientX) / dt) + .2 * st.vel; st.lx = e.clientX; st.lt = now;
-    v.scrollLeft = st.sl - dx;
-  });
-  function soltar(){
-    if (!st) return;
-    var vel = st.vel; st = null;
-    v.classList.remove('arrastrando');
-    if (!movido || !MOV()) return;
-    var last = performance.now();
-    (function paso(now){
-      var dt = Math.min(32, now - last); last = now;
-      v.scrollLeft += vel * dt; vel *= Math.pow(.94, dt / 16);
-      if (Math.abs(vel) > .02) raf = requestAnimationFrame(paso);
-    })(last);
-  }
-  window.addEventListener('pointerup', soltar); window.addEventListener('pointercancel', soltar);
-  v.addEventListener('click', function(e){ if (movido){ e.stopPropagation(); e.preventDefault(); movido = false; } }, true);
-  var pend = false; v.addEventListener('scroll', function(){ if (pend) return; pend = true; requestAnimationFrame(function(){ pend = false; rango(); }); }, { passive:true });
-  v.addEventListener('keydown', function(e){
-    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft'){ e.preventDefault(); v.scrollBy({ left:(e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 900 : 300), behavior:MOV() ? 'smooth' : 'auto' }); }
-    if (e.key === 'Home'){ e.preventDefault(); centrarHoy(true); }
-  });
-  $('#rio-hoy').addEventListener('click', function(){ centrarHoy(true); });
-  $('#rio-izq').addEventListener('click', function(){ v.scrollBy({ left:-Math.round(v.clientWidth * .7), behavior:MOV() ? 'smooth' : 'auto' }); });
-  $('#rio-der').addEventListener('click', function(){ v.scrollBy({ left:Math.round(v.clientWidth * .7), behavior:MOV() ? 'smooth' : 'auto' }); });
-}
-/* río vertical (móvil) */
-var RV = { tarde:false, lejos:false };
-function pintarRioV(r){
-  var tarde = [], prox = [], lejos = [], hoyK = iso(HOY);
-  r.cols.forEach(function(c){
-    var d = Math.round((c.d - HOY) / DIA), k = iso(c.d);
-    if (d < 0 && c.l.length) tarde.push(c);
-    else if (d >= 0 && d <= 14 && (c.l.length || k === hoyK)) prox.push(c);
-    else if (d > 14 && c.l.length) lejos.push(c);
-  });
-  function filaDia(c){
-    var esHoy = iso(c.d) === hoyK;
-    return '<div class="rv-dia' + (esHoy ? ' hoy' : '') + '"><div class="rv-fecha">' + c.d.getDate() + '<small>' + SEM[c.d.getDay()] + ' ' + MESES[c.d.getMonth()] + '</small></div><div class="fichas">' +
-      (c.l.length ? c.l.map(fichaRio).join('') : '<span class="mono" style="font-size:12.5px;padding-top:8px">Nada con fecha hoy.</span>') + '</div></div>';
-  }
-  var nt = tarde.reduce(function(a, c){ return a + c.l.length; }, 0);
-  var nl = lejos.reduce(function(a, c){ return a + c.l.length; }, 0) + r.cubos.reduce(function(a, c){ return a + c.l.length; }, 0);
-  var tardeVis = RV.tarde ? tarde : tarde.slice(-2);
-  var html = '';
-  if (tarde.length) html += '<div class="rv-grupo"><button class="rv-cab" type="button" data-rv="tarde" aria-expanded="' + RV.tarde + '">Con retraso <span class="cnt">' + nt + ' · ' + (RV.tarde ? 'recoger' : 'ver todo') + '</span></button>' + tardeVis.map(filaDia).join('') + '</div>';
-  html += '<div class="rv-grupo"><div class="rv-cab hoy">Hoy y las dos semanas que vienen <span class="cnt">' + prox.reduce(function(a, c){ return a + c.l.length; }, 0) + '</span></div>' + prox.map(filaDia).join('') + '</div>';
-  if (nl) html += '<div class="rv-grupo"><button class="rv-cab" type="button" data-rv="lejos" aria-expanded="' + RV.lejos + '">Más adelante <span class="cnt">' + nl + ' · ' + (RV.lejos ? 'recoger' : 'ver') + '</span></button>' +
-    (RV.lejos ? lejos.map(filaDia).join('') + r.cubos.map(function(c){ return '<div class="rv-dia"><div class="rv-fecha" style="font-size:12px;letter-spacing:0">' + esc(c.nombre) + '</div><div class="fichas">' + c.l.map(fichaRio).join('') + '</div></div>'; }).join('') : '') + '</div>';
-  ponerHijos($('#rio-v'), html);
-}
 
 /* ================= hojas de sección ================= */
 function cuenta(v, et, clave){ return '<div class="cuenta"><b data-odo="' + clave + '" data-v="' + (v == null ? '' : v) + '"></b><span>' + esc(et) + '</span></div>'; }
@@ -2861,7 +2734,7 @@ async function pasarAlFoco(clave, i){
 /* ================= refresco general ================= */
 function refrescar(o){
   calcular();
-  pintarDestacadas(); pintarCifras(); pintarPila(); pintarRio();
+  pintarDestacadas(); pintarCifras(); pintarPila();
   tacharHechas($('#inicio'));
   pintarInsignia();
   if (NARRADO) actualizarParte();
@@ -2963,10 +2836,8 @@ document.addEventListener('click', function(e){
   if ((el = e.target.closest('[data-atras]'))){ atras(); return; }
   if ((el = e.target.closest('[data-ir]'))){ ir(el.dataset.ir, el); return; }
   if ((el = e.target.closest('[data-buscar]'))){ abrirBuscador(); return; }
-  if ((el = e.target.closest('[data-ver-dia]'))){ CAL.y = +el.dataset.verDia.slice(0, 4); CAL.m = +el.dataset.verDia.slice(5, 7) - 1; CAL.dia = el.dataset.verDia; ir('fechas'); return; }
   if ((el = e.target.closest('[data-cal-dia]'))){ CAL.dia = CAL.dia === el.dataset.calDia ? null : el.dataset.calDia; refrescarSeccion(); var fd = $('#fechas-dia'); if (fd && innerWidth < 760) fd.scrollIntoView({ behavior:MOV() ? 'smooth' : 'auto', block:'start' }); return; }
   if ((el = e.target.closest('[data-cal-mes]'))){ var dm = +el.dataset.calMes; if (dm === 0){ CAL.y = HOY.getFullYear(); CAL.m = HOY.getMonth(); } else { var nd = new Date(CAL.y, CAL.m + dm, 1); CAL.y = nd.getFullYear(); CAL.m = nd.getMonth(); } refrescarSeccion(); return; }
-  if ((el = e.target.closest('[data-rv]'))){ RV[el.dataset.rv] = !RV[el.dataset.rv]; pintarRio(); return; }
   if ((el = e.target.closest('[data-cajon]'))){ CAJON_ABIERTO[el.dataset.cajon] = !CAJON_ABIERTO[el.dataset.cajon]; refrescarSeccion(); return; }
   if ((el = e.target.closest('[data-foco-idea]'))){ menuFoco(el, el.dataset.focoIdea); return; }
   if ((el = e.target.closest('[data-foco-cajon]'))){ menuFoco(el, el.dataset.focoCajon); return; }
@@ -3189,7 +3060,7 @@ async function cargar(){
   } finally { if (CARGANDO === gen) CARGANDO = false; }
 }
 function pintarError(e){
-  ['#destacadas', '#cifras', '#pila', '#rio-pista', '#rio-v', '#mazo-escena'].forEach(function(s){ if ($(s + ' .esq')) $(s).innerHTML = ''; });
+  ['#destacadas', '#cifras', '#pila', '#mazo-escena'].forEach(function(s){ if ($(s + ' .esq')) $(s).innerHTML = ''; });
   $('#chat').innerHTML = '';
   burbuja('No he podido leer el tablero. ' + esc(e && e.message || '') + ' <button class="btn btn-chico" type="button" data-recargar>Probar otra vez</button>');
   gesto(narrador, 'falta');
@@ -3268,7 +3139,7 @@ async function abrirDeEnlace(nn, el){
 function pintarTodo(){
   calcular();
   if (!PINTADO){
-    pintarRespuestas(); pintarDestacadas(); pintarCifras(); pintarPila(); pintarRio();
+    pintarRespuestas(); pintarDestacadas(); pintarCifras(); pintarPila();
     tacharHechas($('#inicio'));
     pintarInsignia();
     PINTADO = true;
@@ -3363,8 +3234,6 @@ $('#momo-barra').innerHTML = momo('var(--lima)', 34, { vivo:false });
 $('#momo-buscador').innerHTML = momo('var(--lima)', 34, { vivo:false });
 $('#momo-narrador').innerHTML = momo('var(--lima)', 138, { id:'narrador', toca:true }); momoDeNoche();
 narrador = $('#narrador');
-prepararRio();
-window.addEventListener('resize', function(){ rango(); });
 /* Al volver a la app (el móvil la deja dormida), se lee otra vez si hace más de dos minutos. */
 /* Al volver al panel (otra pestaña, otra ventana o la app del Dock) se vuelve a leer si hace más de
    30 s: Jota contesta en GitHub y vuelve, y no puede seguirle saliendo lo que ya contestó (3-dic). */
