@@ -4,7 +4,7 @@
    se escribe en el tablero de verdad (tablero.js). */
 import { PRODUCTOS, URL_TABLERO, MESES, MESES_L, ETQ, tareaDeIssue, parseFecha as leerFecha, fmtCorta as escribirFecha,
   tituloConFecha, etiquetasConUrgencia, etiquetasConFecha, leerFoco, leerCajon, fichaDe, letrasDe, origen, contestada,
-  conMarca, md, esc, enLinea, finHazla, semanasAtras, serieSemanas, TAREA_SEO, leerInformeSEO, leerRetoquesSEO, TAREA_DOCS, leerDocs as leerDocsTarea, enlaceDoc, leerSalud, TAREA_SALUD, ingresosDe, partirTitulo, fechaFicha, resumenUltimo, tituloDeApunte, TITULO_HOJA, leerHoja, estadoHoja, comentarioRecado, RUTINA_HAZLA, TAREA_SESIONES, leerEstadoSesiones, etiquetasConHazla, etiquetasSinHazla, textoHazla, textoAgente, agenteDe, leerVistos, conVistos, avisosCampana, TAREA_APARATOS, TAREA_VISTOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato } from './modelo.js';
+  conMarca, md, esc, enLinea, finHazla, semanasAtras, serieSemanas, TAREA_SEO, leerInformeSEO, leerRetoquesSEO, TAREA_DOCS, leerDocs as leerDocsTarea, enlaceDoc, leerSalud, TAREA_SALUD, ingresosDe, partirTitulo, fechaFicha, partirFicha, fichaViva, letraDecidida, resumenUltimo, tituloDeApunte, TITULO_HOJA, leerHoja, estadoHoja, comentarioRecado, RUTINA_HAZLA, TAREA_SESIONES, leerEstadoSesiones, etiquetasConHazla, etiquetasSinHazla, textoHazla, textoAgente, agenteDe, leerVistos, conVistos, avisosCampana, TAREA_APARATOS, TAREA_VISTOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato } from './modelo.js';
 import { crearTablero, llaveValida } from './tablero.js';
 import { AGENTES, PUEDE } from './agentes.js';
 
@@ -49,6 +49,7 @@ var ULT_SABIDO = false;
 var ISSUES = new Map();      /* abiertas, por número */
 var CERRADAS = new Map();    /* cerradas en los últimos 7 días */
 var HECHAS_AQUI = new Map(); /* cerradas desde el panel en esta visita (siguen a la vista, tachadas) */
+var VISTAS = new Map();      /* cerradas abiertas solo para mirarlas (un aviso, un enlace «#N»): no las cerró Jota aquí y no cuentan como hechas */
 var FOCO_EST = new Map();    /* tareas del foco que no están abiertas: 'cerrada' | 'abierta' | '?' */
 var ULTIMO = {}, DEC_SABIDO = false; /* el último comentario de cada decisión */
 var LEIDO = null, DESDE_CACHE = false, TAB = null;
@@ -89,6 +90,7 @@ function calcular(){
   TT = [];
   ISSUES.forEach(function(i){ TT.push(tareaViva(i, false)); });
   HECHAS_AQUI.forEach(function(i){ TT.push(tareaViva(i, true)); });
+  VISTAS.forEach(function(i, nn){ if (!ISSUES.has(nn) && !HECHAS_AQUI.has(nn)) TT.push(Object.assign(tareaViva(i, true), { vista:true })); });
   TTN = new Map(TT.map(function(t){ return [t.n, t]; }));
   /* Hechas: las cerradas como hechas; lo cerrado como «no hacer» o repetido no cuenta. */
   D.hechas = Array.from(CERRADAS.values()).filter(function(i){ return i.state_reason !== 'not_planned' && i.state_reason !== 'duplicate'; }).map(function(i){ var t = tareaDeIssue(i); return { n:i.number, t:t.t, producto:t.producto, cerrada:diaLocal(i.closed_at) }; })
@@ -1040,7 +1042,7 @@ function construirSeccion(id){
     var tuyo = sin(ordenar(c.mias)), urg = sin(ordenar(ab.filter(function(t){ return t.urgencia === 'urgente'; })));
     var vence = sin(porFecha(ab.filter(function(t){ return t.f && !t.f.sinDia && dias(t) >= 0 && dias(t) <= 1; })));
     var tarde = sin(porFecha(ab.filter(esTarde)));
-    var hechasHoy = TT.filter(function(t){ return t.hecha; });
+    var hechasHoy = TT.filter(function(t){ return t.hecha && !t.vista; });
     r.titulo = 'Hoy';
     r.sub = esc(fmtLarga(HOY).replace(/^./, function(x){ return x.toUpperCase(); })) + '. Primero lo tuyo, luego lo urgente, lo que vence y lo que va tarde.';
     r.cuentas = cuenta(c.mias.length, 'te tocan', 'h1') + cuenta(c.tarde.length, 'con retraso', 'h2') + cuenta(c.hoy, 'hechas hoy', 'h3');
@@ -1164,7 +1166,7 @@ function hechoSemanaHTML(){
   var porD = {}; D.hechas.forEach(function(h){ porD[h.cerrada] = (porD[h.cerrada] || 0) + 1; });
   var max = Math.max.apply(null, dias7.map(function(d){ return porD[iso(d)] || 0; }).concat([1]));
   var barras = '<div class="barras-semana" role="img" aria-label="Tareas cerradas por día en los últimos siete días">' + dias7.map(function(d){ var v = porD[iso(d)] || 0; return '<div class="b"><span>' + v + '</span><i style="height:' + Math.max(3, Math.round(v / max * 70)) + 'px"></i><em>' + SEM[d.getDay()] + ' ' + d.getDate() + '</em></div>'; }).join('') + '</div>';
-  var mis = TT.filter(function(t){ return t.hecha && !DE_AVISO.has(t.n); });
+  var mis = TT.filter(function(t){ return t.hecha && !t.vista; });
   var lista = '<div class="filas" style="margin-top:14px">' + mis.map(function(t){ return fila(t, '<span class="chip">Desde el panel</span>'); }).join('') +
     D.hechas.filter(function(h){ return !HECHAS_AQUI.has(h.n); }).map(function(h){ return '<div class="fila"><span class="punto-color" style="--c:' + colorP(h.producto) + '"></span><span class="f-n">' + h.n + '</span><span class="f-t" style="color:var(--suave)">' + esc(h.t) + '</span><span class="f-der"><span class="chip">' + esc(fmtCorta(deIso(h.cerrada))) + '</span><a class="btn btn-chico" href="' + TABLERO(h.n) + '" target="_blank" rel="noopener" aria-label="Abrir la ' + h.n + ' en el tablero">' + ico('flecha') + '</a></span></div>'; }).join('') + '</div>';
   return '<section class="grupo"><div class="grupo-cab"><h2>Hecho en los últimos siete días</h2><span class="cnt mono">' + D.hechas.length + '</span></div>' + barras + lista + '</section>';
@@ -2210,6 +2212,7 @@ function refrescarSeccion(o){
   if (o && o.cartaNueva){ var c = $('#carta-top'); if (c && MOV()) c.classList.add('sube'); }
 }
 function quitarSeccion(){ var c = $('#capa-seccion'); c.hidden = true; c.innerHTML = ''; if ($('#capa-tarea').hidden) document.documentElement.classList.remove('con-capa'); }
+function cerradaTxt(i){ return (i.state_reason === 'not_planned' ? 'Cerrada sin hacer' : i.state_reason === 'duplicate' ? 'Cerrada como repetida' : 'Hecha') + (i.closed_at ? ' el ' + fmtCorta(deIso(diaLocal(i.closed_at))) : ''); }
 function pintarTarea(nn){
   var t = T(nn); if (!t) return false;
   var p = PROD[t.producto], capa = $('#capa-tarea'), f = estadoFecha(t), d = dias(t);
@@ -2233,7 +2236,7 @@ function pintarTarea(nn){
     '<div class="th-cuerpo"><div class="th-arriba">' + momo(colorP(p.id), 66, { id:'momo-tarea', estado:t.hecha ? 'hecho' : ((t.urgencia === 'urgente' || esTarde(t)) ? 'falta' : '') }) +
     '<div style="min-width:0"><div class="chips">' + chipsDe(t) + '</div><h2 class="th-titulo" id="th-titulo">' + tituloT(t) + '</h2></div></div>' +
     '<div class="th-datos">' + datos.map(function(x){ return '<div class="th-dato"><span>' + x[0] + '</span><b>' + x[1] + '</b></div>'; }).join('') + '</div>' +
-    '<div class="th-bloque"><h3>¿Está hecha?</h3><div class="th-acciones">' + (t.hecha ? '<span class="chip" style="background:var(--ok);color:var(--momo-tinta)">' + (DE_AVISO.has(t.n) && (HECHAS_AQUI.get(t.n) || {}).state_reason === 'not_planned' ? 'Cerrada sin hacer' : 'Hecha') + '</span>' + (DE_AVISO.has(t.n) ? '' : '<button class="btn" type="button" id="th-deshacer">Deshacer</button>') : (t.tipo === 'foco' || t.tipo === 'ideas') ? '<span class="th-nota" style="border:0;margin:0;padding:0">' + (t.tipo === 'foco' ? 'La tarea del foco la cierran las sesiones a final de mes.' : 'El cajón de ideas no se cierra: se vacía.') + '</span>' : '<button class="btn btn-lima" type="button" id="th-hecha">' + ico('check') + 'Marcar hecha</button>') + '</div></div>' +
+    '<div class="th-bloque"><h3>¿Está hecha?</h3><div class="th-acciones">' + (t.hecha ? '<span class="chip" style="background:var(--ok);color:var(--momo-tinta)">' + (t.vista ? cerradaTxt(VISTAS.get(t.n) || {}) : 'Hecha') + '</span>' + (t.vista ? '' : '<button class="btn" type="button" id="th-deshacer">Deshacer</button>') : (t.tipo === 'foco' || t.tipo === 'ideas') ? '<span class="th-nota" style="border:0;margin:0;padding:0">' + (t.tipo === 'foco' ? 'La tarea del foco la cierran las sesiones a final de mes.' : 'El cajón de ideas no se cierra: se vacía.') + '</span>' : '<button class="btn btn-lima" type="button" id="th-hecha">' + ico('check') + 'Marcar hecha</button>') + '</div></div>' +
     (t.hecha ? '' : '<div class="th-bloque"><h3>Aplazar</h3><div class="fila-fechas">' +
       [[hoy7, 'Mañana'], [lunes, 'El lunes'], [semana, 'En una semana'], [finMes, 'Fin de mes']].map(function(x){ return '<button class="btn btn-chico" type="button" data-aplazar="' + iso(x[0]) + '">' + x[1] + ' <span class="mono" style="opacity:.7">' + fmtCorta(x[0]) + '</span></button>'; }).join('') +
       '<span class="otra-fecha"><label class="oculto" for="th-fecha">Otra fecha</label><input type="date" id="th-fecha" min="' + iso(HOY) + '" max="' + (HOY.getFullYear() + 3) + '-12-31" value="' + (t.f && !t.f.sinDia ? iso(t.f.d) : '') + '"><button class="btn btn-chico" type="button" id="th-fecha-ok">Aplazar a ese día</button></span></div></div>' +
@@ -2271,11 +2274,39 @@ function detalleHTML(nn){
   if (fin) finHTML = '<div class="th-bloque hazla-fin"><h3>' + (fin.texto ? 'Claude no pudo: ' + esc(fin.texto) : 'Lo que dijo Claude') + '</h3><div class="texto-md">' + md(fin.body) + '</div>' +
     (fin.texto ? '<p class="th-nota">Puedes volver a pedírselo con «Hazla ya» (con instrucciones si hace falta) o hacerla tú.</p>' : '') + '</div>';
   var lista = x.coms, ocultos = COMS_TODOS[nn] ? 0 : Math.max(0, lista.length - 8);
-  return finHTML + '<div class="th-bloque"><h3>Lo que pone la tarea</h3>' + (cuerpo ? '<div class="texto-md">' + md(cuerpo) + '</div>' : '<p class="th-nota">La tarea no tiene texto, solo el título.</p>') + '</div>' +
+  return finHTML + fichaHechaHTML(x) + '<div class="th-bloque"><h3>Lo que pone la tarea</h3>' + (cuerpo ? cuerpoHTML(x, cuerpo) : '<p class="th-nota">La tarea no tiene texto, solo el título.</p>') + '</div>' +
     '<div class="th-bloque"><h3>Comentarios <span class="mono" style="font-size:13px;opacity:.7">' + lista.length + '</span></h3>' +
     (ocultos ? '<button class="btn btn-chico" type="button" data-coms-todos="' + nn + '">Ver los ' + ocultos + ' más antiguos</button>' : '') +
     (lista.length ? lista.slice(ocultos).map(function(c){ var o = origen(c); return '<div class="comentario de-' + o + '"><div class="cuando">' + esc(quien(c)) + ' · ' + esc(cuandoTxt(c.created_at)) + '</div><div class="texto-md">' + md(c.body) + '</div></div>'; }).join('') : '<p class="th-nota">Sin comentarios.</p>') + '</div>';
 }
+/* Una ficha de decisión que ya no espera a Jota (la tarea se cerró, o se le quitó «🗳️ para decidir»)
+   sigue en el texto de la tarea: nadie la borra al decidir. Se dice arriba qué se decidió y la ficha
+   va plegada, como lo que fue: si no, se lee «Contesta con la letra» y parece pendiente (#70, 3-dic). */
+function fichaPasada(x){
+  var p = partirFicha(x.issue && x.issue.body); if (!p || fichaViva(x.issue)) return null;
+  var letra = letraDecidida(x.coms, letrasDe(p.ficha), fechaFicha(x.issue.body, HOY));
+  /* Abierta y sin las etiquetas pero sin letra a la vista: puede ser una sesión que se cortó entre
+     escribir la ficha y etiquetarla. Ahí no se pliega nada: mejor una ficha de más que una pregunta escondida. */
+  if (x.issue.state !== 'closed' && !letra) return null;
+  return Object.assign({ letra:letra }, p);
+}
+function fichaHechaHTML(x){
+  var p = fichaPasada(x); if (!p) return '';
+  var cerrada = x.issue.state === 'closed';
+  var cuando = cerrada && x.issue.closed_at ? 'Cerrada el ' + fmtCorta(deIso(diaLocal(x.issue.closed_at))) : cerrada ? 'Cerrada' : '';
+  return '<div class="th-bloque ficha-pasada"><h3>' + (p.letra ? 'Ya decidido' : 'Ya no espera tu respuesta') + '</h3><p>' +
+    (p.letra ? '<b>Decidido: ' + p.letra + '</b>' + (cuando ? ' · ' + esc(cuando) : '') + '. ' : '<b>' + esc(cuando) + '</b>. ') +
+    'No tienes que contestar nada: la ficha de abajo es de cuando se preguntó' + (p.letra ? '' : ', y lo que pasó después está en los comentarios') + '.</p></div>';
+}
+var FICHA_ABIERTA = new Set(); /* la ficha plegada que Jota abrió sigue abierta cuando se vuelve a pintar */
+function cuerpoHTML(x, cuerpo){
+  var p = fichaPasada(x), nn = x.issue.number;
+  if (!p) return '<div class="texto-md">' + md(cuerpo) + '</div>';
+  return (p.antes ? '<div class="texto-md">' + md(p.antes) + '</div>' : '') +
+    '<details class="ficha-vieja" data-ficha="' + nn + '"' + (FICHA_ABIERTA.has(nn) ? ' open' : '') + '><summary>La ficha de entonces' + (p.letra ? ' (ya decidida)' : '') + '</summary><div class="texto-md">' + md(p.ficha) + '</div></details>' +
+    (p.despues ? '<div class="texto-md">' + md(p.despues) + '</div>' : '');
+}
+document.addEventListener('toggle', function(e){ var d = e.target; if (d && d.matches && d.matches('details[data-ficha]')){ if (d.open) FICHA_ABIERTA.add(+d.dataset.ficha); else FICHA_ABIERTA.delete(+d.dataset.ficha); } }, true);
 async function cargarDetalle(nn, forzar){
   var x = DET.get(nn);
   if (x && !forzar && (x.estado === 'cargando' || (x.estado === 'ok' && Date.now() - x.cuando < 60000))) return;
@@ -2601,7 +2632,7 @@ function refrescar(o){
       atras({ sinTransicion:true }); return;
     }
     var sc = $('#tarea-hoja').scrollTop; pintarTarea(ruta.tarea); $('#tarea-hoja').scrollTop = sc;
-    var mt = $('#momo-tarea'); if (mt && HECHAS_AQUI.has(ruta.tarea)) gesto(mt, 'hecho');
+    var mt = $('#momo-tarea'); if (mt && (HECHAS_AQUI.has(ruta.tarea) || VISTAS.has(ruta.tarea))) gesto(mt, 'hecho');
   }
 }
 
@@ -2678,7 +2709,13 @@ function elegirBusqueda(i){ var r = BUS.items[i]; if (!r) return; $('#buscador')
 document.addEventListener('click', function(e){
   var el;
   if (MENU && !e.target.closest('.menu-foco') && !e.target.closest('[data-foco-idea],[data-foco-cajon]')) cerrarMenu();
-  if ((el = e.target.closest('a[data-ref]'))){ if (TTN.has(+el.dataset.ref)){ e.preventDefault(); abrirTarea(+el.dataset.ref, el); } return; }
+  /* Un enlace a una tarea que no está en lo leído (cerrada hace más de una semana) se abre aquí, tachada
+     y con lo que se decidió, no en GitHub, donde su ficha parece pendiente (#70, 3-dic). */
+  if ((el = e.target.closest('a[data-ref]'))){
+    var nr = +el.dataset.ref;
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || INTERNAS().indexOf(nr) >= 0) return; /* lo de siempre: GitHub */
+    e.preventDefault(); if (TTN.has(nr)) abrirTarea(nr, el); else abrirDeEnlace(nr, el); return;
+  }
   if ((el = e.target.closest('[data-meta]'))){ pasarAlFoco(el.dataset.idea, +el.dataset.meta); return; }
   if ((el = e.target.closest('[data-resp]'))){ responder(+el.dataset.resp); return; }
   if ((el = e.target.closest('[data-hecha]'))){ marcarHecha(+el.dataset.hecha, el); return; }
@@ -2899,16 +2936,44 @@ function pintarError(e){
   gesto(narrador, 'falta');
 }
 var NARRADO = false, PENDIENTE = null;
-var DE_AVISO = new Set(); /* cerradas que se abrieron desde un aviso: no las cerró Jota aquí, así que sin «Deshacer» */
-/* Un aviso al móvil que lleva a una tarea ya cerrada («Ya está publicado», lo que hizo un agente):
-   se lee esa tarea y se abre, tachada, como las cerradas desde el panel. */
-async function abrirCerrada(nn, pend){
-  if ([TAREA_APARATOS, TAREA_VISTOS, TAREA_SESIONES, TAREA_SALUD, TAREA_DOCS].indexOf(nn) >= 0) return; /* las del Mac y el panel no son tareas */
+var INTERNAS = function(){ return [TAREA_APARATOS, TAREA_VISTOS, TAREA_SESIONES, TAREA_SALUD, TAREA_DOCS]; }; /* las del Mac y el panel no son tareas */
+/* Lee una tarea cerrada que no está en lo leído y la deja a la vista, tachada (VISTAS). Devuelve
+   { ok } o { motivo } con lo que pasó de verdad, para quien tenga que decirlo. */
+async function leerCerrada(nn){
+  if (INTERNAS().indexOf(nn) >= 0) return { motivo:'interna' };
+  if (T(nn)) return { ok:true };
   var i = CERRADAS.get(nn);
-  if (!i){ try { var x = await TAB.tarea(nn); if (x && x.state === 'closed' && !x.pull_request) i = recortar(x); } catch (_){ return; } } // callado: si no se puede leer, el panel se queda en la portada, como antes
-  if (!i || T(nn)) return;
-  DE_AVISO.add(nn); HECHAS_AQUI.set(nn, i); calcular();
+  if (!i){
+    var x; try { x = await TAB.tarea(nn); } catch (e){ return { motivo:'error', error:e && e.message || 'error' }; }
+    if (!x || x.pull_request) return { motivo:'pr' };
+    if (x.state !== 'closed') return { motivo:'abierta' };
+    i = recortar(x);
+  }
+  if (!T(nn)){ VISTAS.set(nn, i); calcular(); }
+  return { ok:true };
+}
+/* Un aviso al móvil que lleva a una tarea ya cerrada («Ya está publicado», lo que hizo un agente):
+   se lee esa tarea y se abre, tachada. Si no se puede, el panel se queda en la portada, como antes. */
+async function abrirCerrada(nn, pend){
+  var r = await leerCerrada(nn); if (!r.ok || !T(nn)) return;
   if (pend === (location.hash || '').slice(1)){ saltarVT = true; aplicarRuta({ sec:ruta.sec, tarea:nn }); } else ir(pend);
+}
+/* Un enlace «#N» del texto de una tarea a otra que no está en lo leído (cerrada hace más de una
+   semana): se abre aquí, tachada y con lo que se decidió, no en GitHub, donde su ficha parece
+   pendiente (#70, 3-dic). Si Jota se fue a otro sitio mientras se leía, no se le lleva. */
+var ABRIENDO_ENLACE = null;
+async function abrirDeEnlace(nn, el){
+  if (ABRIENDO_ENLACE === nn) return; ABRIENDO_ENLACE = nn;
+  var antes = location.hash;
+  try {
+    var r = await leerCerrada(nn);
+    if (location.hash !== antes) return;
+    if (r.ok){ abrirTarea(nn, el); return; }
+    var ver = ' <a href="' + TABLERO(nn) + '" target="_blank" rel="noopener noreferrer">Verla en el tablero</a>';
+    tostada(r.motivo === 'pr' ? 'La ' + nn + ' no es una tarea: es un cambio de código.' + ver.replace('Verla en el tablero', 'Verlo en GitHub')
+      : r.motivo === 'abierta' ? 'La ' + nn + ' está abierta, pero no estaba en lo que leí: vuelve a cargar el panel para verla aquí.' + ver
+      : 'No he podido leer la ' + nn + ': ' + esc(r.error) + '.' + ver, { gesto:'falta' });
+  } finally { ABRIENDO_ENLACE = null; }
 }
 function pintarTodo(){
   calcular();
@@ -2993,7 +3058,7 @@ function desconectar(){
   DOCS.gen++; DOCS.estado = null; DOCS.error = null; DOCS.cuando = 0; DOCS.q = '';
   SES.estado = null; SES.error = null; HJ.estado = null; HJ.notas = {}; HJ.recien = {}; HJ.n = null;
   clearTimeout(VIS.t); VIS.estado = null; VIS.error = null; VIS.pendientes = new Set(); VIS.fallos = 0;
-  TAB = null; ISSUES = new Map(); CERRADAS = new Map(); HECHAS_AQUI = new Map(); DET = new Map(); LEIDO = null;
+  TAB = null; ISSUES = new Map(); CERRADAS = new Map(); HECHAS_AQUI = new Map(); VISTAS = new Map(); DET = new Map(); LEIDO = null;
   try { history.replaceState(null, '', '#inicio'); } catch (_) {}
   aplicarRuta({ sec:null, tarea:null });
   PINTADO = false; NARRADO = false;

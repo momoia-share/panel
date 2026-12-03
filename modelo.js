@@ -175,6 +175,63 @@ export function letrasDe(ficha){
   const l = Array.from(s).sort();
   return l.length >= 2 ? l : [];
 }
+/* Al decidir, nadie borra la ficha del texto de la tarea (#70, 3-dic: Jota la leyó cerrada y con
+   «Contesta con la letra» y no sabía qué hacer). Se parte para enseñarla plegada, como lo que fue. */
+export function partirFicha(body){
+  const b = String(body || '');
+  const m = b.match(/<!--\s*ficha:inicio[^>]*-->([\s\S]*?)<!--\s*ficha:fin[^>]*-->/);
+  if (!m) return null;
+  /* Una marca escrita como código («`<!-- ficha:inicio -->`») es alguien contando el formato. */
+  if (b[m.index - 1] === '`') return null;
+  /* Si las marcas van dentro de un bloque de código, es un ejemplo, no una ficha. */
+  if (((b.slice(0, m.index).match(/```/g)) || []).length % 2) return null;
+  return { antes:b.slice(0, m.index).trim(), ficha:m[1].trim(), despues:b.slice(m.index + m[0].length).trim() };
+}
+/* ¿La ficha espera todavía a Jota? Solo si la tarea está abierta y sigue con «🗳️ para decidir» o
+   «espera: jota» (/decidir §6 quita las dos al aplicar). La del foco no es una decisión: sus metas. */
+export function fichaViva(issue){
+  const l = (issue && issue.labels || []).map(x => typeof x === 'string' ? x : x && x.name);
+  if (l.includes(ETQ.foco) || l.includes(ETQ.ideas)) return true;
+  return !!issue && issue.state === 'open' && (l.includes(ETQ.decidir) || l.includes('espera: jota'));
+}
+/* La letra que se eligió, de los comentarios. Manda el más nuevo de Jota o de una sesión (de nadie más),
+   posterior a la ficha si se sabe su día, que nombre una letra de la ficha: si dice cuál con la forma
+   de siempre («Decidido por Jota el 11-nov: B», «Decidido B», o Jota contestando «B» / «B. Y además…»),
+   esa; si la nombra de otra forma («No, mejor B», «la A queda descartada»), null. No se inventa. */
+export function letraDecidida(coms, letras, desde){
+  const ok = new Set(letras || []);
+  if (!ok.size) return null;
+  const suelta = new RegExp('(?:^|[^\\p{L}\\p{N}])([' + Array.from(ok).join('') + '])(?![\\p{L}\\p{N}])', 'u');
+  const forma = /(?<!\p{L})[Dd]ecid(?:id[oa]s?|ió|o)(?!\p{L})(?:\s+por\s+[^:\n.]{1,60}?\s*:)?\s*:?\s*(?:[Ll]a\s+)?(?:[Oo]pción\s+)?([A-E])(?=$|\s*[.,;:)!·(—–-]|\s*\n|\s+(?:el|y|en|del|por|que|con|para|porque)(?!\p{L}))/gu;
+  for (let i = (coms || []).length - 1; i >= 0; i--){
+    const c = coms[i], o = origen(c);
+    if (o === 'codex') continue;
+    if (o !== 'sesion'){
+      const autor = c.author ? c.author.login : c.user ? c.user.login : null;
+      if (autor !== JOTA) continue;
+    }
+    const cuando = c.createdAt || c.created_at;
+    if (desde && cuando && new Date(cuando) < desde) continue;
+    const t = String(c.body || '').replace(/<!--[\s\S]*?-->/g, '').replace(/[*_`~]/g, '').trim();
+    /* Una letra suelta de Jota solo vale si se sabe desde cuándo pregunta la ficha. */
+    if (o !== 'sesion' && desde){
+      const ini = t.match(/^(?:[Oo]pción\s+)?([A-Ea-e])(?:\.(?=\s|$)|!?$)/);
+      if (ini && ok.has(ini[1].toUpperCase())) return ini[1].toUpperCase();
+    }
+    let m, l = null; forma.lastIndex = 0;
+    while ((m = forma.exec(t))){
+      if (/(?:^|[\s¿¡])(?:no|aún|todavía|sin|nada)(?![\p{L}])[^.\n]{0,15}$/iu.test(t.slice(Math.max(0, m.index - 25), m.index))) return null;
+      if (!ok.has(m[1])) continue;
+      /* «Decidido: A, B o C según el bar»: si la frase nombra otra letra, no se sabe. */
+      const resto = t.slice(m.index + m[0].length).split(/[.\n]/)[0], otra = new RegExp(suelta.source, 'gu'); let r;
+      while ((r = otra.exec(resto))) if (r[1] !== m[1]) return null;
+      if (l && l !== m[1]) return null; l = m[1];
+    }
+    if (l) return l;
+    if (suelta.test(t)) return null;
+  }
+  return null;
+}
 
 /* ---------- comentarios: quién lo escribió ----------
    Regla del tablero: los de las sesiones llevan <!-- claude -->, los de Codex <!-- codex -->.

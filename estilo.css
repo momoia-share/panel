@@ -913,3 +913,8 @@ input,textarea,select{font-size:16px!important}
   .lect-barra i.indef{opacity:0}
   .lect-mazo i,.esq::after,.lect-barra i.indef,.momo.leyendo .m-ojos,.momo.leyendo .m-todo,.inicio.aparece>section,.cambia{animation:none!important}
 }
+/* La ficha de una decisión ya tomada (#70): arriba lo decidido, la ficha plegada */
+.ficha-pasada p{margin:0;padding:12px 14px;border:2px solid var(--borde);border-radius:12px;background:var(--papel);box-shadow:3px 3px 0 var(--sombra);font:500 14.5px/1.45 var(--f-texto)}
+.ficha-vieja{margin:12px 0;border:2px dashed var(--borde);border-radius:12px;padding:10px 14px}
+.ficha-vieja>summary{cursor:pointer;font:700 13px/1.3 var(--f-mono);color:var(--suave);min-height:28px;display:flex;align-items:center}
+.ficha-vieja[open]>summary{margin-bottom:8px}
