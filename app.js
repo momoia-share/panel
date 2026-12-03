@@ -235,8 +235,14 @@ var ICO = {
   flecha:'<path d="M7 17 17 7M8 7h9v9"/>',
   atras:'<path d="m15 6-6 6 6 6"/>',
   buscar:'<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>',
-  sube:'<path d="M12 19V5M6 11l6-6 6 6"/>'
+  sube:'<path d="M12 19V5M6 11l6-6 6 6"/>',
+  /* el resumen para Jota: en vez de ✅ ⏳ 👉 del sistema (Jota, 3-dic: «quedan fatal») */
+  hecho:'<path d="m6.5 12.5 3.6 3.6L17.5 8.5"/>',
+  falta:'<circle cx="12" cy="12" r="7.5"/><path d="M12 8v4.2l2.8 1.8"/>',
+  tu:'<path d="M5.5 12h12M13 7l5 5-5 5"/>'
 };
+/* La pastilla de cada línea del resumen (Hecho, Falta, Tú): el icono propio en su color. */
+function sello(k, chico){ return '<span class="marca-res mr-' + k + (chico ? ' chico' : '') + '" aria-hidden="true">' + ico(k) + '</span>'; }
 function ico(k){ return '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' + ICO[k] + '</svg>'; }
 
 /* ================= odómetro ================= */
@@ -325,8 +331,8 @@ function yaContesto(t){ return !!(t.dec && (t.dec.tipo === 'contestada' || t.dec
 function lineaTu(t, fila){
   var r = t.resumen; if (!r || !r.tu || t.hecha) return '';
   /* Si Jota ya contestó, «Tú» se queda viejo hasta que una sesión lo reescriba: se dice eso (revisor, 3-dic). */
-  if (yaContesto(t)) return '<span class="' + (fila ? 'f-tu' : 't-tu') + ' nada" data-tarea="' + t.n + '"><span aria-hidden="true">👉</span> <b>Tú:</b> ya contestaste; espera a que una sesión lo lea.</span>';
-  return '<span class="' + (fila ? 'f-tu' : 't-tu') + (r.tuTipo === 'nada' ? ' nada' : '') + '" data-tarea="' + t.n + '"><span aria-hidden="true">👉</span> <b>Tú:</b> ' + esc(sinMarcas(r.tu)) + '</span>';
+  if (yaContesto(t)) return '<span class="' + (fila ? 'f-tu' : 't-tu') + ' nada" data-tarea="' + t.n + '">' + sello('tu', true) + ' <b>Tú:</b> ya contestaste; espera a que una sesión lo lea.</span>';
+  return '<span class="' + (fila ? 'f-tu' : 't-tu') + (r.tuTipo === 'nada' ? ' nada' : '') + '" data-tarea="' + t.n + '">' + sello('tu', true) + ' <b>Tú:</b> ' + esc(sinMarcas(r.tu)) + '</span>';
 }
 function tituloT(t){ return '<span class="tachable" data-n="' + t.n + '" data-tachada="' + (t.hecha ? 1 : 0) + '">' + esc(t.t) + '</span>'; }
 function ticket(t, o){
@@ -2377,9 +2383,9 @@ function resumenHTML(nn){
   if (r){
     h += '<section class="resumen" aria-labelledby="res-tit"><div class="res-cab"><h3 id="res-tit">En pocas palabras</h3>' + (r.fecha ? '<span class="res-fecha">al día el ' + esc(r.fecha) + '</span>' : '') + '</div>' +
       (r.otras && r.otras.length ? '<div class="res-linea otras"><span class="res-ico" aria-hidden="true"></span><p>' + r.otras.map(function(o){ return enLinea(o); }).join('<br>') + '</p></div>' : '') +
-      (r.hecho ? '<div class="res-linea hecho"><span class="res-ico" aria-hidden="true">✅</span><p><b>Hecho:</b> ' + enLinea(r.hecho) + '</p></div>' : '') +
-      (r.falta ? '<div class="res-linea falta"><span class="res-ico" aria-hidden="true">⏳</span><p><b>Falta:</b> ' + enLinea(r.falta) + '</p></div>' : '') +
-      (r.tu ? '<div class="res-linea tu' + (r.tuTipo === 'nada' ? ' nada' : '') + '"><span class="res-ico" aria-hidden="true">👉</span><p><b>Tú:</b> ' + enLinea(r.tu) + '</p>' + accionTu(t, r.tuTipo) + '</div>' : '') +
+      (r.hecho ? '<div class="res-linea hecho">' + sello('hecho') + '<p><b>Hecho:</b> ' + enLinea(r.hecho) + '</p></div>' : '') +
+      (r.falta ? '<div class="res-linea falta">' + sello('falta') + '<p><b>Falta:</b> ' + enLinea(r.falta) + '</p></div>' : '') +
+      (r.tu ? '<div class="res-linea tu' + (r.tuTipo === 'nada' ? ' nada' : '') + '">' + sello('tu') + '<p><b>Tú:</b> ' + enLinea(r.tu) + '</p>' + accionTu(t, r.tuTipo) + '</div>' : '') +
       '</section>';
   } else if (listo){
     h += '<p class="sin-resumen">' + (tieneMarcaResumen(x.issue.body) ? 'Esta tarea trae un resumen, pero está mal escrito y no lo sé leer. Abajo va lo que pone, tal cual.' : 'Esta tarea aún no tiene resumen. Abajo va lo que pone, tal cual lo dejó quien la escribió.') + '</p>';
