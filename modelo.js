@@ -187,6 +187,110 @@ export function partirFicha(body){
   if (((b.slice(0, m.index).match(/```/g)) || []).length % 2) return null;
   return { antes:b.slice(0, m.index).trim(), ficha:m[1].trim(), despues:b.slice(m.index + m[0].length).trim() };
 }
+/* ---------- el resumen para Jota (3-dic) ----------
+   Jota, mirando la #708: «no sé exactamente qué es lo que ha hecho o no». Desde el 3-dic cada tarea
+   lleva arriba, entre <!-- resumen --> y <!-- /resumen -->, «✅ Hecho», «⏳ Falta» y «👉 Tú» en
+   palabras de todos los días (cierre-comun.md §D del centro). Lo escriben las sesiones; el panel
+   solo lo lee: si no está o está mal cerrado, no hay resumen (nunca uno inventado). */
+const RE_ABRE_RESUMEN = /<!--\s*resumen\s*-->/g;
+const CAMPO_RESUMEN = /^\s*(?:[-*+]\s+)?(?:\*\*|__)?\s*(?:(?:✅|⏳|👉)️?\s*)?(?:\*\*|__)?\s*(Hecho|Falta|Tú|Tu)\s*(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(.*)$/i;
+/* ¿La posición `i` del texto cae dentro de un bloque de código (``` o ~~~)? */
+function dentroDeCodigo(b, i){
+  let dentro = false;
+  for (const l of b.slice(0, i).split('\n').slice(0, -1)) if (/^\s*(```|~~~)/.test(l)) dentro = !dentro;
+  return dentro;
+}
+/* Una marca escrita para contar el formato: entre comillas de código o dentro de un bloque. */
+function deEjemplo(b, i){ return b[i - 1] === '`' || dentroDeCodigo(b, i); }
+export function leerResumen(body){
+  const b = String(body || '').replace(/\r/g, '');
+  /* La primera apertura que no sea un ejemplo (una sesión puede contar el formato antes de ponerlo) y el
+     primer cierre de verdad después de ella. */
+  const RE_CIERRA = /<!--\s*\/resumen\s*-->/g;
+  let a = null, c = null, x;
+  RE_ABRE_RESUMEN.lastIndex = 0;
+  while ((x = RE_ABRE_RESUMEN.exec(b))) if (!deEjemplo(b, x.index)){ a = x; break; }
+  if (!a) return null;
+  RE_CIERRA.lastIndex = a.index + a[0].length;
+  while ((x = RE_CIERRA.exec(b))) if (!deEjemplo(b, x.index)){ c = x; break; }
+  if (!c) return null;
+  const m = [b.slice(a.index, c.index + c[0].length), b.slice(a.index + a[0].length, c.index)]; m.index = a.index;
+  /* Dos aperturas antes del cierre: algo quedó mal cerrado y no se adivina cuál vale. */
+  if (/<!--\s*resumen\s*-->/.test(m[1])) return null;
+  const r = { fecha:null, hecho:null, falta:null, tu:null, otras:[] };
+  let ultimo = null;
+  for (const l of m[1].split('\n')){
+    if (!l.trim()) continue;
+    const c = l.match(CAMPO_RESUMEN);
+    if (c){
+      const k = { hecho:'hecho', falta:'falta', 'tú':'tu', tu:'tu' }[c[1].toLowerCase()], v = c[2].trim();
+      /* Un campo repetido se suma, no se pisa. */
+      r[k] = r[k] && v ? r[k] + ' ' + v : (r[k] || v || null); ultimo = k; continue;
+    }
+    const f = l.match(/al\s+d[ií]a\s+el\s+(\d{1,2}-[a-zA-Z]{3})/i);
+    if (f && !r.fecha) r.fecha = f[1].toLowerCase();
+    if (f || /en pocas palabras/i.test(l)) continue;
+    /* Lo que sigue a un campo es de ese campo: la línea partida en dos, o una sublista («· uno · dos»). */
+    const sub = l.match(/^\s*[-*+]\s+(.*)$/), t = (sub ? sub[1] : l).trim();
+    if (ultimo){ r[ultimo] = r[ultimo] ? r[ultimo] + (sub ? ' · ' : ' ') + t : t; continue; }
+    /* Antes de ningún campo: se enseña tal cual, nada se tira. */
+    r.otras.push(t);
+  }
+  if (!r.hecho && !r.falta && !r.tu) return null;
+  r.tuTipo = tipoTu(r.tu);
+  r.resto = (b.slice(0, m.index) + b.slice(m.index + m[0].length)).trim();
+  return r;
+}
+/* ¿Trae la tarea una marca de resumen (de verdad, no de ejemplo), se haya podido leer o no? Para no decir
+   «no tiene resumen» cuando lo tiene mal escrito. */
+export function tieneMarcaResumen(body){
+  const b = String(body || '').replace(/\r/g, ''); let x; RE_ABRE_RESUMEN.lastIndex = 0;
+  while ((x = RE_ABRE_RESUMEN.exec(b))) if (!deEjemplo(b, x.index)) return true;
+  return false;
+}
+/* Lo mismo sin el resto del texto: lo que se guarda de cada tarea para las listas. */
+export function resumenCorto(body){
+  const r = leerResumen(body); if (!r) return null;
+  return { fecha:r.fecha, hecho:r.hecho, falta:r.falta, tu:r.tu, tuTipo:r.tuTipo };
+}
+/* Qué pide «👉 Tú», para poner al lado el botón de hacerlo. Si nombra varias, la primera que dice.
+   «nada» al principio es nada, aunque luego cuente que pedirán un OK. Una palabra negada («no le des a
+   Hazla ya», «no hace falta que decidas») no cuenta: mejor sin botón que con uno que contradiga el texto. */
+export function tipoTu(tu){
+  const s = String(tu || '').toLowerCase().replace(/\*|_/g, '').trim();
+  if (!s) return null;
+  if (/^(?:(?:todav[ií]a|a[uú]n|de momento|por ahora|hoy)[\s,]+)?nada\b/.test(s)) return 'nada';
+  const tipos = [['decidir', /decid|\belegir\b|\belige\b/g], ['ok', /\bok\b|visto bueno/g], ['hazla', /hazla ya/g], ['aplazar', /aplaz/g],
+    ['hecha', /m[aá]rca(?:la)?\s+(?:como\s+)?hecha|ci[eé]rrala/g], ['recado', /recado/g]];
+  const negada = i => /(?:^|[^a-záéíóúñ])(?:no|ni|sin|nunca|todav[ií]a no|a[uú]n no)(?:[^a-záéíóúñ][^.;:]{0,28})?$/.test(s.slice(Math.max(0, i - 32), i));
+  let tipo = null, pos = Infinity;
+  for (const [k, re] of tipos){ re.lastIndex = 0; let m; while ((m = re.exec(s))){ if (!negada(m.index)){ if (m.index < pos){ pos = m.index; tipo = k; } break; } } }
+  return tipo;
+}
+/* Las casillas del texto («- [x] …» y «- [ ] …»), fuera de los bloques de código y de lo invisible. */
+export function casillas(body){
+  const out = []; let enCodigo = false;
+  for (const l of String(body || '').replace(/\r/g, '').replace(/<!--[\s\S]*?-->/g, '').split('\n')){
+    if (/^\s*(```|~~~)/.test(l)){ enCodigo = !enCodigo; continue; }
+    if (enCodigo) continue;
+    const m = l.match(/^\s*(?:[-*+]|\d+[.)])\s+\[( |x|X)\]\s+(.*\S)\s*$/);
+    if (m) out.push({ hecha:m[1] !== ' ', texto:m[2] });
+  }
+  return out;
+}
+/* Cuántas hay y cuántas hechas. */
+export function cuentaCasillas(body){
+  const c = casillas(body);
+  return { hechas:c.filter(x => x.hecha).length, total:c.length };
+}
+/* El nombre corto de una casilla: lo que va en negrita al principio, si lo hay y dice algo (tres palabras
+   o más: «**A** y **B**» o «**No** subir…» van enteras); si no, el texto. */
+export function tituloCasilla(texto){
+  /* Lo de antes de la negrita, si es poco («(Fable, 3-dic) **Algo.**»), se queda. */
+  const m = String(texto || '').match(/^([^*_]{0,30}?)(?:\*\*|__)(.+?)(?:\*\*|__)/);
+  return (m && m[2].trim().split(/\s+/).length >= 3 ? m[1] + m[2] : String(texto || '')).trim();
+}
+
 /* ¿La ficha espera todavía a Jota? Solo si la tarea está abierta y sigue con «🗳️ para decidir» o
    «espera: jota» (/decidir §6 quita las dos al aplicar). La del foco no es una decisión: sus metas. */
 export function fichaViva(issue){
@@ -764,6 +868,65 @@ export function ingresosDe(lineas){
     out.total += v;
   });
   return out;
+}
+/* ---------- la salud: cada aviso con su tarea (3-dic) ----------
+   Jota: «si yo veo esos errores, me da la impresión de que no están solucionados». Cada línea tiene
+   una clave que no cambia de una pasada a otra (de dónde sale, su sección, su repo y su nombre, sin
+   las horas ni las cifras). Una tarea abierta que lleve «<!-- salud: <clave> -->» es que alguien la
+   está mirando: la línea sale como «En ello». Solo es rojo lo que nadie mira. */
+/* Un trozo de la clave: sin horas («hace 13 h», «(hace 3 días)») ni cifras sueltas, pero con los números
+   que identifican algo («#45», «alertas_1», «d7191b1»): si no, dos avisos distintos compartirían clave
+   (revisor, 3-dic). */
+function trocito(s){
+  return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+    .replace(/\(?\s*(?:el [uú]ltimo,?\s*)?hace\s+\d+([.,]\d+)?\s*[a-z]*\s*\)?/g, ' ')
+    .replace(/(^|[^#\w])\d+([.,]\d+)?(?!\w)/g, '$1 ')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 90).replace(/-+$/, '');
+}
+export function claveSalud(x){
+  const sec = String(x && x.seccion || ''), txt = String(x && x.texto || '');
+  const num = sec.match(/^(\d+)\s+·/);
+  const r = txt.match(/^([a-z0-9][a-z0-9.-]{1,40})\s+·\s+([\s\S]*)$/);
+  const resto = r ? r[2] : txt;
+  const corte = resto.search(/:\s|\s—\s/);
+  return [trocito(x && x.fuente) || 'salud', num ? num[1] : (trocito(sec) || '-'), r ? r[1].replace(/[^a-z0-9.-]/g, '') : '-', trocito(corte > 0 ? resto.slice(0, corte) : resto) || '-'].join('/');
+}
+const RE_MARCA_SALUD = /<!--\s*salud:\s*([a-z0-9][a-z0-9\/._-]{2,160}?)\s*-->/g;
+/* Las claves de salud que lleva el texto de una tarea (fuera de los bloques de código). */
+export function clavesSalud(body){
+  const b = String(body || '').replace(/```[\s\S]*?(```|$)/g, '').replace(/~~~[\s\S]*?(~~~|$)/g, '').replace(/`[^`\n]*`/g, '');
+  const s = new Set(); let m;
+  RE_MARCA_SALUD.lastIndex = 0;
+  while ((m = RE_MARCA_SALUD.exec(b))) s.add(m[1]);
+  return Array.from(s);
+}
+/* Cada línea con su clave y, si la hay, la tarea abierta que la mira (la de número más bajo: la primera
+   que se abrió). `tareas`: [{ n, salud:[claves] }]; si es null, no se sabe y ninguna sale «En ello». */
+export function lineasConTarea(lineas, tareas){
+  const de = new Map();
+  (tareas || []).slice().sort((a, b) => a.n - b.n).forEach(t => (t.salud || []).forEach(k => { if (!de.has(k)) de.set(k, t.n); }));
+  /* Dos líneas de ahora con la misma clave (p. ej. dos despachos tapados igual): no se sabe de cuál es
+     una tarea, así que ninguna sale «En ello» (mejor un rojo de más que uno escondido). */
+  const veces = {};
+  (lineas || []).forEach(x => { if (x.fuente !== 'clientes'){ const k = claveSalud(x); veces[k] = (veces[k] || 0) + 1; } });
+  return (lineas || []).map(x => { const clave = claveSalud(x), repetida = x.fuente !== 'clientes' && veces[clave] > 1;
+    return Object.assign({}, x, { clave, repetida, tarea:x.fuente === 'clientes' || repetida ? null : (de.get(clave) || null) }); });
+}
+/* Lo que de verdad está en rojo: ni lo de los clientes (es información) ni lo que ya tiene su tarea. */
+export function rojosSalud(lineas, tareas){
+  return lineasConTarea(lineas, tareas).filter(x => x.estado === 'rojo' && x.fuente !== 'clientes' && !x.tarea);
+}
+/* La petición de «Mirar ahora» del panel: un comentario en la #734 que recoge el Mac. */
+export const MARCA_MIRAR_SALUD = '<!-- salud-mirar -->';
+export function textoMirarSalud(){ return '🩺 **Mira la salud ahora.** Lo pide Jota desde el panel. Lo recoge su Mac en unos minutos y borra esta nota: no hay que hacer nada.\n\n' + MARCA_MIRAR_SALUD; }
+export function esPeticionSalud(c){
+  /* Solo la nota tal como la escribe el panel: un comentario que solo cuenta la marca no se toca (revisor, 3-dic). */
+  return !!c && typeof c.body === 'string' && c.body.length < 600 && c.body.trim().indexOf(textoMirarSalud().split('\n')[0]) === 0 && sinCodigo(c.body).indexOf(MARCA_MIRAR_SALUD) >= 0;
+}
+/* La tarea que abre «Abrir tarea» junto a un rojo: con la marca, para que la línea pase a «En ello». */
+export function textoTareaSalud(x){
+  return '🩺 **Lo vio la salud del panel** (' + (x.fuente === 'comprobador' ? 'el Comprobador' : x.fuente || 'el Mac') + (x.seccion ? ', «' + x.seccion + '»' : '') + '):\n\n> ' + String(x.texto || '').replace(/\n/g, ' ') +
+    '\n\nLa abrió Jota desde el panel para que alguien lo mire. Mientras esté abierta, en el panel sale «En ello» y no como fallo. **Que no se borre la línea de abajo** (es como el panel sabe de qué aviso es).\n\n<!-- salud: ' + claveSalud(x) + ' -->';
 }
 export function textoSalud(est){
   const rojos = est.lineas.filter(x => x.estado === 'rojo').length + est.fallos.length;
