@@ -326,7 +326,10 @@ function odo(el, v, clave){
   var s = String(v), prev = ODO_PREV.get(clave);
   ODO_PREV.set(clave, s);
   if (!MOV()){ el.textContent = s; return; }
+  /* En un grupo de la rejilla que aún no se ha visto, se monta quieto: rodará al aparecer (revelarGrupo). */
+  var quieto = !!(el.closest && el.closest('.rj-grupo.entra:not(.ya)'));
   var pd = String(prev == null ? '' : prev); while (pd.length < s.length) pd = '0' + pd;
+  if (quieto) pd = s;
   pd = pd.slice(-s.length);
   var html = '<span class="odo" aria-hidden="true">' + s.split('').map(function(ch, i){
     if (!/\d/.test(ch)) return '<span class="odo-d">' + esc(ch) + '</span>';
@@ -334,6 +337,7 @@ function odo(el, v, clave){
     return '<span class="odo-d"><span class="odo-col" data-a="' + ch + '" style="transition:none;transform:translateY(' + (-desde * 1.1) + 'em)">' + '0123456789'.split('').map(function(x){ return '<span>' + x + '</span>'; }).join('') + '</span></span>';
   }).join('') + '</span><span class="oculto">' + esc(s) + '</span>';
   el.innerHTML = html;
+  if (quieto) return;
   requestAnimationFrame(function(){ requestAnimationFrame(function(){
     $$('.odo-col', el).forEach(function(c, i){ c.style.transition = ''; c.style.transitionDelay = (i * 70) + 'ms'; c.style.transform = 'translateY(' + (-c.dataset.a * 1.1) + 'em)'; });
   }); });
@@ -734,9 +738,15 @@ function mirarA(x, y){
     });
   });
 }
-function ojosAlFrente(){ $$('.momo .m-ojos2').forEach(function(o){ o.style.removeProperty('--ox'); o.style.removeProperty('--oy'); }); }
+function ojosAlFrente(){ $$('.momo .m-ojos2[style]').forEach(function(o){ o.style.removeProperty('--ox'); o.style.removeProperty('--oy'); }); }
 document.addEventListener('pointermove', function(e){ if (e.pointerType === 'mouse') mirarA(e.clientX, e.clientY); }, { passive:true });
-document.addEventListener('pointerdown', function(e){ mirarA(e.clientX, e.clientY); clearTimeout(MIRADA.t); MIRADA.t = setTimeout(ojosAlFrente, 1600); }, { passive:true });
+/* Con el ratón, al pulsar; con el dedo, solo si fue un toque: medir los Momos justo cuando empieza a
+   desplazarse la página daba un tironcito al principio de cada pasada (3-dic). */
+var TOQUE_OJOS = null;
+function mirarYVolver(x, y){ mirarA(x, y); clearTimeout(MIRADA.t); MIRADA.t = setTimeout(ojosAlFrente, 1600); }
+document.addEventListener('pointerdown', function(e){ if (e.pointerType === 'mouse') mirarYVolver(e.clientX, e.clientY); else TOQUE_OJOS = { x:e.clientX, y:e.clientY, t:Date.now() }; }, { passive:true });
+document.addEventListener('pointerup', function(e){ var t = TOQUE_OJOS; TOQUE_OJOS = null; if (t && e.pointerType !== 'mouse' && Date.now() - t.t < 500 && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 10) mirarYVolver(e.clientX, e.clientY); }, { passive:true });
+document.addEventListener('pointercancel', function(){ TOQUE_OJOS = null; }, { passive:true });
 document.addEventListener('mouseleave', ojosAlFrente);
 var REACCIONES = ['salta', 'gira', 'guina', 'risa', 'sorpresa'];
 function reaccion(m, g){
@@ -752,6 +762,24 @@ document.addEventListener('click', function(e){
   if (m.classList.contains('dormido')){ m.classList.remove('dormido'); reaccion(m, 'sorpresa'); clearTimeout(m._td); m._td = setTimeout(momoDeNoche, 4000); return; }
   reaccion(m);
 });
+/* Parpadear y mirar de reojo, a ratos y solo los Momos que se ven (3-dic, suavidad): cada uno a su
+   ritmo, entre 3 y 7 segundos. Primero se mide y después se escribe, para no recalcular la página. */
+function vidaMomos(){
+  if (!MOV() || document.visibilityState !== 'visible') return;
+  var capa = $('#tarea-hoja') || $('#hoja') || $('#inicio'); if (!capa) return;
+  var ahora = Date.now(), toca = $$('.momo.vivo', capa).filter(function(m){
+    if (m.classList.contains('dormido') || m.classList.contains('leyendo')) return false;
+    if (!m._pp){ m._pp = ahora + 600 + Math.random() * 4000; return false; }
+    if (ahora < m._pp) return false;
+    m._pp = ahora + 3000 + Math.random() * 4000; return true;
+  });
+  var ven = toca.filter(function(m){ var r = m.getBoundingClientRect(); return r.width && r.bottom > 0 && r.top < innerHeight; });
+  ven.forEach(function(m){
+    var g = Math.random() < .12 ? 'ojeada' : 'parpadeo';
+    m.classList.add(g); setTimeout(function(){ m.classList.remove(g); }, g === 'ojeada' ? 2100 : 320);
+  });
+}
+setInterval(vidaMomos, 700);
 /* El Momo del parte duerme de 22 a 7 (lo mira cada minuto). */
 function momoDeNoche(){
   var m = $('#narrador'); if (!m) return;
@@ -797,36 +825,71 @@ function htmlBaldosa(id){
     (ancha ? '<span class="b-mas">' + r.mas + '</span>' + nombre : '<span class="b-abajo">' + num + nombre + '</span>') +
     (aviso ? '<i class="b-aviso" aria-hidden="true"></i>' : '') + '</button>';
 }
+/* La cascada va por grupos y empieza cuando cada grupo entra en pantalla (la rejilla suele estar más
+   abajo: antes caía sin que nadie la viera, a la vez que todo lo demás que se pinta al abrir). Los
+   números suben en ese momento. Solo la primera vez; las lecturas siguientes no la repiten. */
+var OBS_RJ = null;
+function revelarGrupo(gr){
+  if (!gr.classList.contains('entra') || gr.classList.contains('ya')) return;
+  gr.classList.add('ya');
+  /* Los números ya están montados (se pintaron al leer): aquí solo se vuelven a hacer rodar desde 0,
+     cada uno cuando cae su baldosa. Solo se cambia `transform`: nada de recolocar la página mientras
+     el dedo la desplaza (montarlos aquí daba un tirón justo al aparecer la rejilla). */
+  var cols = $$('.odo-col', gr);
+  cols.forEach(function(k){ k.style.transition = 'none'; k.style.transform = 'translateY(0)'; });
+  requestAnimationFrame(function(){ requestAnimationFrame(function(){
+    cols.forEach(function(k){
+      var b = k.closest('.baldosa'), d = b ? parseFloat(b.style.getPropertyValue('--d')) || 0 : 0, j = Array.prototype.indexOf.call(k.closest('.odo').children, k.parentNode);
+      k.style.transition = ''; k.style.transitionDelay = Math.round(d * 1000 + 180 + j * 70) + 'ms'; k.style.transform = 'translateY(' + (-k.dataset.a * 1.1) + 'em)';
+    });
+  }); });
+  setTimeout(function(){ gr.classList.remove('entra', 'ya'); }, 1900);
+}
 function pintarRejilla(){
   var cont = $('#rejilla'); if (!cont) return;
   if (!$('#rj-g-hoy', cont)) cont.innerHTML = GRUPOS_PILA.map(function(g){ return '<section class="rj-grupo"><div class="rj-cab"><h3>' + esc(g.nombre) + '</h3><span>' + g.ids.length + ' secciones</span></div><div class="rj-baldosas" id="rj-g-' + g.id + '"></div></section>'; }).join('');
-  var i = 0;
+  var primera = !RJ.entro && enMovil() && MOV() && typeof IntersectionObserver === 'function';
+  if (!RJ.entro && enMovil()) RJ.entro = true;
   GRUPOS_PILA.forEach(function(g){
-    var caja = $('#rj-g-' + g.id), cambiados = ponerHijos(caja, g.ids.map(htmlBaldosa).join(''));
+    var caja = $('#rj-g-' + g.id), gr = caja.parentNode, cambiados = ponerHijos(caja, g.ids.map(htmlBaldosa).join(''));
     /* el retraso de la cascada: por orden y por diagonal, para que caigan como una ola */
-    var col = 0;
+    var col = 0, i = 0;
     $$('.baldosa', caja).forEach(function(b){ var an = b.classList.contains('ancha'), d = i++ * .035 + (Math.floor(col / 3) + col % 3) * .03; col += an ? 2 : 1; b.style.setProperty('--d', d.toFixed(3) + 's'); });
+    if (primera) gr.classList.add('entra'); /* sus números vuelven a rodar al aparecer */
     cambiados.forEach(function(el){ odos(el); });
   });
-  /* la cascada, solo la primera vez que se pinta con datos y solo si se ve (en el Mac la rejilla está oculta) */
-  if (!RJ.entro && enMovil()){
-    RJ.entro = true;
-    if (MOV()){ cont.classList.add('entra'); requestAnimationFrame(function(){ cont.classList.add('ya'); }); setTimeout(function(){ cont.classList.remove('entra', 'ya'); }, 2400); }
+  if (primera){
+    if (OBS_RJ) OBS_RJ.disconnect();
+    OBS_RJ = new IntersectionObserver(function(es){ es.forEach(function(x){ if (x.isIntersecting){ OBS_RJ.unobserve(x.target); revelarGrupo(x.target); } }); }, { rootMargin:'0px 0px -12% 0px' });
+    $$('.rj-grupo', cont).forEach(function(gr){ OBS_RJ.observe(gr); });
   }
 }
 (function(){
   var cont = $('#rejilla'); if (!cont) return;
-  /* al pulsar, se hunde con muelle; si se mantiene, se inclina hacia el dedo */
-  cont.addEventListener('pointerdown', function(e){ var b = e.target.closest('.baldosa'); if (b && MOV()) b.classList.add('pulsado'); });
+  /* Al pulsar, se hunde con muelle; si se mantiene, se inclina hacia el dedo. Con el dedo espera un
+     instante (como el iPhone): si lo que querías era desplazarte, la baldosa no se hunde ni rebota. */
+  var pend = null;
+  function hundir(b){ b.classList.add('pulsado'); }
+  cont.addEventListener('pointerdown', function(e){
+    var b = e.target.closest('.baldosa'); if (!b || !MOV()) return;
+    if (e.pointerType === 'mouse'){ hundir(b); return; }
+    pend = { b:b, x:e.clientX, y:e.clientY, t:setTimeout(function(){ if (pend && pend.b === b){ hundir(b); pend = null; } }, 90) };
+  });
   cont.addEventListener('pointermove', function(e){
+    if (pend && Math.hypot(e.clientX - pend.x, e.clientY - pend.y) > 8){ clearTimeout(pend.t); pend = null; }
     var b = e.target.closest('.baldosa.pulsado'); if (!b || !MOV()) return;
     var r = b.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
     b.style.transform = 'scale(.94) perspective(500px) rotateX(' + (-y * 12).toFixed(2) + 'deg) rotateY(' + (x * 12).toFixed(2) + 'deg)';
-  });
-  function soltar(){ $$('.baldosa.pulsado', cont).forEach(function(b){ b.classList.remove('pulsado'); b.style.transform = ''; }); }
+  }, { passive:true });
+  function soltar(e){
+    /* un toque rápido: se ve hundirse un momento igual */
+    if (pend && e && e.type === 'pointerup'){ var b = pend.b; clearTimeout(pend.t); pend = null; hundir(b); setTimeout(function(){ b.classList.remove('pulsado'); b.style.transform = ''; }, 130); return; }
+    if (pend){ clearTimeout(pend.t); pend = null; }
+    $$('.baldosa.pulsado', cont).forEach(function(b){ b.classList.remove('pulsado'); b.style.transform = ''; });
+  }
   ['pointerup', 'pointercancel'].forEach(function(t){ document.addEventListener(t, soltar, true); });
   /* si el dedo se va a desplazar la página, la baldosa no se queda hundida */
-  window.addEventListener('scroll', soltar, { passive:true });
+  window.addEventListener('scroll', function(){ if (pend || $('.baldosa.pulsado', cont)) soltar(); }, { passive:true });
 })();
 
 /* Los cuadraditos de cuántas tareas tiene un día (el calendario de «Fechas»). El río del tiempo
@@ -2339,13 +2402,15 @@ function aplicarRuta(nr){
   else if (v.sec === nr.sec && v.tarea != null && nr.tarea == null) tipo = 'cierraTarea';
   else if (v.tarea == null && nr.tarea == null && v.sec == null && nr.sec != null) tipo = 'abreSec';
   else if (v.tarea == null && nr.tarea == null && v.sec != null && nr.sec == null) tipo = 'cierraSec';
+  /* En el móvil la rejilla no se fotografía para hundirla detrás (3-dic, suavidad): capturarla entera
+     costaba un fotograma más al abrir. La sección sigue creciendo desde la baldosa que tocas. */
   var tarjeta = function(id){ return visibleDe($$((enMovil() ? '#rejilla' : '#pila') + ' [data-vt="sec-' + id + '"]')); };
   var origen = null;
   function cambio(){
     ruta = nr;
     nombrados.forEach(function(el){ el.style.viewTransitionName = ''; }); nombrados = [];
     if (tipo === 'abreSec'){ pintarSeccion(nr.sec); if (usar) nombrar($('#hoja'), 'hoja'); }
-    else if (tipo === 'cierraSec'){ quitarSeccion(); if (usar){ nombrar(tarjeta(v.sec), 'hoja'); nombrar(enMovil() ? $('#rejilla') : $('#pila'), 'pila'); } }
+    else if (tipo === 'cierraSec'){ quitarSeccion(); if (usar){ nombrar(tarjeta(v.sec), 'hoja'); if (!enMovil()) nombrar($('#pila'), 'pila'); } }
     else if (tipo === 'abreTarea'){ pintarTarea(nr.tarea); if (usar) nombrar($('#tarea-hoja'), 'ficha'); }
     else if (tipo === 'cierraTarea'){ quitarTarea(); if (usar){ var ctx = nr.sec && $('#hoja') ? $('#hoja') : $('#inicio'); nombrar(visibleDe($$('[data-vt="t-' + v.tarea + '"]', ctx)), 'ficha'); } }
     else {
@@ -2364,7 +2429,7 @@ function aplicarRuta(nr){
     if (MOV()){ var el = tipo === 'abreTarea' ? $('#tarea-hoja') : (tipo === 'abreSec' || (tipo === 'otro' && nr.sec) ? $('#hoja') : null); if (el && tipo !== 'cierraTarea' && tipo !== 'cierraSec'){ el.classList.add('entrando'); setTimeout(function(){ el.classList.remove('entrando'); }, 450); } }
     enfocar(); return;
   }
-  if (tipo === 'abreSec'){ nombrar(tarjeta(nr.sec), 'hoja'); nombrar(enMovil() ? $('#rejilla') : $('#pila'), 'pila'); }
+  if (tipo === 'abreSec'){ nombrar(tarjeta(nr.sec), 'hoja'); if (!enMovil()) nombrar($('#pila'), 'pila'); }
   else if (tipo === 'cierraSec'){ nombrar($('#hoja'), 'hoja'); }
   else if (tipo === 'abreTarea'){ origen = origenTarea(nr.tarea); nombrar(origen, 'ficha'); }
   else if (tipo === 'cierraTarea'){ nombrar($('#tarea-hoja'), 'ficha'); }

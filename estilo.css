@@ -93,6 +93,7 @@ kbd{font:600 11px/1 var(--f-mono);padding:3px 6px;border:1.5px solid currentColo
 
 /* ---------- barra ---------- */
 .barra{position:sticky;top:env(safe-area-inset-top,0px);z-index:30;background:var(--barra-fondo);-webkit-backdrop-filter:blur(14px) saturate(1.3);backdrop-filter:blur(14px) saturate(1.3);border-bottom:2px solid var(--borde)}
+@media (pointer:coarse){.barra{-webkit-backdrop-filter:none;backdrop-filter:none;background:color-mix(in srgb,var(--fondo) 96%,transparent)}}
 .fuera{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 .dentro{max-width:1340px;margin:0 auto}
 .barra .dentro{display:flex;align-items:center;gap:12px;height:62px}
@@ -202,7 +203,7 @@ button.cifra:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--sombra)}
 .rj-cab span{margin-left:auto;font:600 11.5px/1 var(--f-mono);letter-spacing:.04em;color:var(--suave)}
 .rj-baldosas{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .baldosa{position:relative;aspect-ratio:1/1.02;min-width:0;display:flex;flex-direction:column;justify-content:space-between;padding:11px 9px 10px 10px;border:2.5px solid var(--borde);border-radius:22px;background:var(--c);color:var(--s);box-shadow:3px 3px 0 var(--sombra);text-align:left;overflow:hidden;
-  -webkit-tap-highlight-color:transparent;transition:transform .45s cubic-bezier(.2,1.6,.4,1),box-shadow .45s cubic-bezier(.2,1.6,.4,1)}
+  -webkit-tap-highlight-color:transparent;transition:transform .45s cubic-bezier(.2,1.6,.4,1)}
 .baldosa.ancha{grid-column:span 2;aspect-ratio:auto}
 .baldosa.pulsado{transform:scale(.93);box-shadow:0 0 0 var(--sombra);transition-duration:.12s}
 .baldosa:focus-visible{outline:3px solid var(--lima);outline-offset:3px}
@@ -229,9 +230,9 @@ button.cifra:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--sombra)}
 @keyframes rj-late{0%,70%,100%{transform:scale(1)}78%{transform:scale(1.18)}86%{transform:scale(.96)}}
 /* la entrada, solo la primera vez: caen en cascada con rebote y un brillo las cruza */
 .baldosa::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.35) 48%,transparent 62%);transform:translateX(-120%)}
-.rejilla-portada.entra .baldosa{opacity:0;transform:translateY(18px) scale(.82)}
-.rejilla-portada.entra.ya .baldosa{animation:rj-aparece .7s cubic-bezier(.2,1.4,.35,1) forwards;animation-delay:var(--d,0s)}
-.rejilla-portada.entra.ya .baldosa::after{animation:rj-brillo 1.1s ease-out forwards;animation-delay:calc(var(--d,0s) + .25s)}
+.rj-grupo.entra .baldosa{opacity:0;transform:translateY(18px) scale(.82)}
+.rj-grupo.entra.ya .baldosa{animation:rj-aparece .7s cubic-bezier(.2,1.4,.35,1) forwards;animation-delay:var(--d,0s)}
+.rj-grupo.entra.ya .baldosa::after{animation:rj-brillo 1.1s ease-out forwards;animation-delay:calc(var(--d,0s) + .25s)}
 @keyframes rj-aparece{to{opacity:1;transform:none}}
 @keyframes rj-brillo{to{transform:translateX(120%)}}
 .esq-baldosa{aspect-ratio:1/1.02;border-radius:22px;border-style:solid}
@@ -243,7 +244,7 @@ button.cifra:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--sombra)}
 @media (max-width:340px){.rj-baldosas{gap:9px}.baldosa{padding:9px 9px 8px;border-radius:18px}.b-num{font-size:21px}}
 @media (prefers-reduced-motion:reduce){
   .baldosa,.baldosa.pulsado{transition:none}
-  .b-aviso,.rejilla-portada.entra .baldosa,.rejilla-portada.entra.ya .baldosa,.rejilla-portada.entra.ya .baldosa::after{animation:none;opacity:1;transform:none}
+  .b-aviso,.rj-grupo.entra .baldosa,.rj-grupo.entra.ya .baldosa,.rj-grupo.entra.ya .baldosa::after{animation:none;opacity:1;transform:none}
 }
 
 /* ---------- río del tiempo ---------- */
@@ -512,16 +513,20 @@ button.cifra:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--sombra)}
 .momo .m-arcos{display:none}
 .momo .m-peg{transform-box:fill-box;transform-origin:50% 50%;transform:scale(0);transition:transform .35s cubic-bezier(.3,1.6,.5,1)}
 .momo .m-polvo circle{transform-box:fill-box;transform-origin:50% 50%;transform:scale(0)}
-.momo.vivo .m-todo{animation:respira 3.8s ease-in-out infinite}
-.momo.vivo .m-ojos{animation:mira 10s ease-in-out infinite}
-.momo.vivo .m-ojo{animation:parpadea 5.4s infinite}
-.momo.vivo .m-ojo + .m-ojo{animation-delay:.02s}
+/* Suavidad (3-dic): respirar y dudar mueven a Momo entero (una capa que mueve la tarjeta gráfica, sin
+   repintar el dibujo); los ojos parpadean y miran solo a ratos, con la clase que pone `vidaMomos()`.
+   Antes cada Momo animaba sus ojos sin parar y el móvil repintaba todos en cada fotograma. */
+.momo.vivo{transform-origin:50% 100%;animation:respira 3.8s ease-in-out infinite}
+.momo.vivo:is(.salta,.gira,.risa,.sorpresa,.dormido,.leyendo),.momo.vivo.falta:is(.salta,.gira,.risa,.sorpresa,.dormido,.leyendo){animation:none}
+.momo.ojeada .m-ojos{animation:mira 2s ease-in-out}
+.momo.parpadeo .m-ojo{animation:parpadeo .24s ease-in-out}
+.momo.parpadeo .m-ojo + .m-ojo{animation-delay:.02s}
 .momo.contenta .m-ojos{display:none}
 .momo.contenta .m-arcos{display:inline}
 .momo.hecho .m-ok{transform:scale(1)}
 .momo.falta .m-falta{transform:scale(1)}
 .momo.falta .m-ojos2{transform:translate(var(--ox,0px),var(--oy,0px)) scale(1.2)}
-.momo.vivo.falta .m-todo{animation:duda 3.2s ease-in-out infinite}
+.momo.vivo.falta{animation:duda 3.2s ease-in-out infinite}
 .momo.salta .m-todo{animation:salto .72s cubic-bezier(.3,.7,.4,1) both!important}
 .momo.salta .m-polvo circle{animation:polvo .5s .4s ease-out both}
 .momo.salta .m-polvo circle:nth-child(2){animation-delay:.43s}
@@ -530,6 +535,7 @@ button.cifra:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--sombra)}
 .momo.salta .m-ok{animation:pega .5s .25s cubic-bezier(.3,1.6,.5,1) both}
 @keyframes respira{0%,100%{transform:scale(1,1)}50%{transform:scale(1.012,.968)}}
 @keyframes mira{0%,28%{transform:translateX(0)}32%,42%{transform:translateX(-6px)}46%,66%{transform:translateX(0)}70%,80%{transform:translateX(6px)}84%,100%{transform:translateX(0)}}
+@keyframes parpadeo{0%,100%{transform:scaleY(1)}50%{transform:scaleY(.1)}}
 @keyframes parpadea{0%,93%,100%{transform:scaleY(1)}95.5%{transform:scaleY(.1)}}
 @keyframes duda{0%,100%{transform:rotate(0)}20%{transform:rotate(-3.5deg)}40%{transform:rotate(2.5deg)}55%{transform:rotate(0)}}
 @keyframes salto{0%{transform:translateY(0) scale(1,1)}14%{transform:translateY(0) scale(1.1,.86)}40%{transform:translateY(-26%) scale(.93,1.08)}62%{transform:translateY(0) scale(1.12,.86)}78%{transform:translateY(0) scale(.97,1.04)}100%{transform:translateY(0) scale(1,1)}}
@@ -734,8 +740,11 @@ input,textarea,select{font-size:16px!important}
 .inicio.aparece>.z-dest{animation-delay:.06s}.inicio.aparece>.z-cifras{animation-delay:.12s}.inicio.aparece>.z-pila{animation-delay:.1s}
 @keyframes aparece{from{opacity:0;transform:translateY(14px) scale(.985)}}
 /* Lo que cambió al leer otra vez: un destello lima y nada más. */
-.cambia{animation:cambia 1.2s ease-out}
-@keyframes cambia{0%{outline:4px solid var(--lima);outline-offset:3px}100%{outline:4px solid transparent;outline-offset:3px}}
+/* «esto cambió»: un aro lima que se apaga. Solo se anima su opacidad (no repinta la tarjeta: antes
+   era un `outline` animado, que repintaba cada fotograma; 3-dic, suavidad). */
+.cambia{position:relative;z-index:0} /* su propio apilado: el aro no pisa a las tarjetas que la tapan */
+.cambia::before{content:"";position:absolute;inset:-1px;z-index:3;border:4px solid var(--lima);border-radius:inherit;pointer-events:none;opacity:0;animation:cambia 1.2s ease-out}
+@keyframes cambia{0%{opacity:1}100%{opacity:0}}
 .insignia[hidden]{display:none}
 /* apuntar en un segundo */
 .capa.apuntar{position:fixed;inset:0;z-index:70;display:grid;place-items:start center;padding:12vh 16px 16px}
@@ -874,7 +883,7 @@ input,textarea,select{font-size:16px!important}
 .plegado .grupo>.grupo-cab{display:none}
 @media (prefers-reduced-motion: reduce){
   .lect-barra i.indef{opacity:0}
-  .lect-mazo i,.esq::after,.lect-barra i.indef,.momo.leyendo .m-ojos,.momo.leyendo .m-todo,.inicio.aparece>section,.cambia{animation:none!important}
+  .lect-mazo i,.esq::after,.lect-barra i.indef,.momo.leyendo .m-ojos,.momo.leyendo .m-todo,.inicio.aparece>section,.cambia::before{animation:none!important}
 }
 /* La ficha de una decisión ya tomada (#70): arriba lo decidido, la ficha plegada */
 .ficha-pasada p{margin:0;padding:12px 14px;border:2px solid var(--borde);border-radius:12px;background:var(--papel);box-shadow:3px 3px 0 var(--sombra);font:500 14.5px/1.45 var(--f-texto)}
