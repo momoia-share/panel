@@ -483,6 +483,13 @@ button.cifra:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--sombra)}
 /* Momo, más vivo (#743): los ojos siguen al dedo o al ratón; reacciones al tocarlo; duerme; saluda */
 .momo .m-ojos2{transform:translate(var(--ox,0px),var(--oy,0px));transition:transform .18s ease-out}
 .momo.toca{cursor:pointer;-webkit-tap-highlight-color:transparent}
+/* El Momo de Lottie (#768, app/lottie.js): encima del de SVG, con el cuerpo en el mismo sitio y tamaño
+   (el dibujo es de 300×300 con el cuerpo a escala 1,8 desde (150,250); el SVG, viewBox -8 -16 126 126).
+   El de SVG se esconde solo cuando el de Lottie ya está pintado (momo-con-lottie). */
+.momo > .momo-lottie{position:absolute;left:-20.106%;top:-18.959%;width:132.275%;height:132.275%;pointer-events:none}
+.momo > .momo-lottie > svg{display:block}
+.momo.momo-con-lottie > svg{display:none}
+.momo.momo-con-lottie{animation:none!important}
 .momo .m-zz,.momo .m-mano{display:none}
 .momo .m-mano{transform-box:view-box;transform-origin:93px 66px}
 .momo.saluda .m-mano{display:inline;animation:saluda 1.3s ease-in-out both}

@@ -12,6 +12,9 @@ import { listaPedidos, activoPedido, cuandoPedido, siguientePasada, pasadasDesde
    sitio nuevo (moverFilas) y el cambio de pantalla en los navegadores sin transiciones de vista. Lo hace
    scripts/rehacer-motion.mjs; la guarda 12 vigila su huella. */
 import { animate as motion } from './vendor/motion-mini.js';
+/* El Momo de Lottie (#768): el mismo de las webs, en los estados vacíos, las tostadas y al marcar hecha.
+   Lo trae lottie.js después de pintar y solo con movimiento; si no llega, el Momo de SVG de siempre. */
+import { iniciarLottie, prepararLottie, momoLottieYa, movimientoLottie } from './lottie.js';
 
 /* Dentro de otra página no se abre: nadie puede enmarcar el panel y hacer que Jota pulse sin ver. */
 if (window.top !== window.self){ document.body.textContent = 'El panel no se abre dentro de otra página.'; throw new Error('enmarcado'); }
@@ -72,6 +75,7 @@ function guardar(){ try { localStorage.setItem(CLAVE, JSON.stringify(E)); } catc
 /* «Quieto» hace en el CSS lo mismo que «Reducir movimiento» del sistema (html.quieto; guarda 11). */
 function ponerQuieto(){ document.documentElement.classList.toggle('quieto', !!E.quieto); }
 ponerQuieto();
+iniciarLottie(MOV);
 
 /* ================= tareas efectivas ================= */
 var TT = [], TTN = new Map();
@@ -196,7 +200,9 @@ function momo(color, tam, o){
   /* «vivo» no depende del movimiento: lo que se mueve ya lo para el CSS (html.quieto y «Reducir movimiento»)
      y vidaMomos/mirarA miran MOV(). Así, al volver a «Poner movimiento», el Momo del parte revive sin recargar. */
   var vivo = o.vivo !== false;
-  return '<span class="momo ' + (vivo ? 'vivo ' : '') + (o.toca ? 'toca ' : '') + (o.estado || '') + '"' + (/falta/.test(o.estado || '') ? ' data-falta="1"' : '') + (o.id ? ' id="' + o.id + '"' : '') + ' style="width:' + tam + 'px;height:' + tam + 'px" aria-hidden="true">' +
+  /* o.lottie: el gesto con que el Momo de Lottie aparece (lottie.js); o.vida: de vez en cuando, otro. */
+  var lot = o.lottie ? ' data-lottie="' + esc(o.lottie) + '"' + (o.vida ? ' data-lottie-vida' : '') : '';
+  return '<span class="momo ' + (vivo ? 'vivo ' : '') + (o.toca ? 'toca ' : '') + (o.estado || '') + '"' + (/falta/.test(o.estado || '') ? ' data-falta="1"' : '') + (o.id ? ' id="' + o.id + '"' : '') + lot + ' style="width:' + tam + 'px;height:' + tam + 'px" aria-hidden="true">' +
   '<svg viewBox="-8 -16 126 126" focusable="false"><g class="m-todo">' +
   '<path d="' + CUERPO + '" transform="translate(8 8)" fill="var(--momo-sombra)" stroke="var(--momo-sombra)" stroke-width="8" stroke-linejoin="round"/>' +
   '<path d="' + CUERPO + '" fill="' + color + '" stroke="var(--momo-tinta)" stroke-width="8" stroke-linejoin="round"/>' +
@@ -387,8 +393,9 @@ function tostada(html, o){
   var caja = $('#tostadas');
   while (caja.children.length > 2) caja.firstChild.remove();
   var el = document.createElement('div'); el.className = 'tostada'; el.setAttribute('role', 'status');
-  el.innerHTML = momo('var(--lima)', 40, { vivo:false }) + '<div class="tx">' + html + '</div>' + (o.deshacer ? '<button class="btn btn-chico" type="button">Deshacer</button>' : '');
+  el.innerHTML = momo('var(--lima)', 40, { vivo:false, lottie:o.gesto || 'hecho' }) + '<div class="tx">' + html + '</div>' + (o.deshacer ? '<button class="btn btn-chico" type="button">Deshacer</button>' : '');
   caja.appendChild(el);
+  momoLottieYa(el.querySelector('.momo')); /* con Lottie ya traído, su gesto sale en el acto */
   setTimeout(function(){ gesto(el, o.gesto || 'hecho'); }, 40);
   if (o.deshacer){ el.querySelector('button').addEventListener('click', function(){ o.deshacer(); quitar(); }); }
   var t = setTimeout(quitar, o.deshacer ? 6000 : 4200);
@@ -442,7 +449,7 @@ function grupo(titulo, lista, o){
   if (!lista.length && !o.siempre) return '';
   var cuerpo = lista.length ? (o.filas ? '<div class="filas">' + lista.map(function(t){ return fila(t, o.der ? o.der(t) : ''); }).join('') + '</div>'
     : '<div class="lista-tickets">' + lista.map(function(t){ return ticket(t); }).join('') + '</div>')
-    : '<div class="vacio">' + momo('var(--lima)', 40, { vivo:false, estado:'contenta' }) + '<span>' + esc(o.vacio || 'Nada por aquí.') + '</span></div>';
+    : '<div class="vacio">' + momo('var(--lima)', 40, { vivo:false, estado:'contenta', lottie:'contenta', vida:true }) + '<span>' + esc(o.vacio || 'Nada por aquí.') + '</span></div>';
   return '<section class="grupo"' + (o.id ? ' id="' + o.id + '"' : '') + '><div class="grupo-cab"><h2>' + esc(titulo) + '</h2><span class="cnt mono">' + lista.length + '</span>' + (o.nota ? '<span class="nota">' + esc(o.nota) + '</span>' : '') + '</div>' + cuerpo + '</section>';
 }
 function ordenar(l){ return l.slice().sort(function(a, b){ return puntos(b) - puntos(a) || b.n - a.n; }); }
@@ -929,7 +936,8 @@ function construirSeccion(id){
     r.titulo = 'Hoy';
     r.sub = esc(fmtLarga(HOY).replace(/^./, function(x){ return x.toUpperCase(); })) + '. Primero lo tuyo, luego lo urgente, lo que vence y lo que va tarde.';
     r.cuentas = cuenta(c.mias.length, 'te tocan', 'h1') + cuenta(c.tarde.length, 'con retraso', 'h2') + cuenta(c.hoy, 'hechas hoy', 'h3');
-    r.cuerpo = '<section class="grupo"><div class="grupo-cab"><h2>Lo primero</h2><span class="cnt mono">' + top.length + '</span><span class="nota">Máximo tres. El resto, debajo.</span></div><div class="dest-lista">' + top.map(function(t){ return ticket(t, { grande:true, porque:porque(t) }); }).join('') + '</div></section>' +
+    r.cuerpo = '<section class="grupo"><div class="grupo-cab"><h2>Lo primero</h2><span class="cnt mono">' + top.length + '</span><span class="nota">Máximo tres. El resto, debajo.</span></div>' + (top.length ? '<div class="dest-lista">' + top.map(function(t){ return ticket(t, { grande:true, porque:porque(t) }); }).join('') + '</div>'
+        : '<div class="vacio">' + momo('var(--lima)', 44, { vivo:false, estado:'contenta', lottie:'contenta', vida:true }) + '<span>No queda nada abierto en el tablero.</span></div>') + '</section>' +
       grupo('Lo tuyo', tuyo, { nota:'Esperan a que decidas o hagas algo' }) + grupo('Urgente', urg) + grupo('Vence hoy o mañana', vence) + grupo('Con retraso', tarde, { nota:'La fecha ya pasó' }) +
       grupo('Hecho desde el panel', hechasHoy, { filas:true, nota:'Ya cerradas en el tablero' }) +
       (ULT_SABIDO ? '' : '<p class="th-nota">No he podido saber qué tareas contestaste ya (el tablero se leyó sin los últimos comentarios): salen todas como si te tocaran.</p>') +
@@ -1072,7 +1080,7 @@ function filaMovimiento(){
     '<button class="btn btn-chico" type="button" data-movimiento aria-pressed="' + (!E.quieto) + '">' + (E.quieto ? 'Poner movimiento' : 'Quitar movimiento') + '</button>') + '</span></div>';
 }
 function cambiarMovimiento(){
-  E.quieto = !E.quieto; guardar(); ponerQuieto();
+  E.quieto = !E.quieto; guardar(); ponerQuieto(); movimientoLottie();
   momoDeNoche(); /* el Momo dormido respira con !important: hay que quitarle «dormido» ya, no al minuto */
   var f = $('#fila-movimiento'); if (f){ f.outerHTML = filaMovimiento(); var b = $('[data-movimiento]'); if (b) b.focus({ preventScroll:true }); }
   tostada(E.quieto ? '<b>Panel quieto.</b> Nada se mueve en este aparato.' : '<b>Movimiento puesto.</b> Las pantallas y las listas se mueven un poco.');
@@ -1942,7 +1950,7 @@ function campanaHTML(){
   }).join('');
   return '<section class="grupo" id="campana"><div class="grupo-cab"><h2>La campana</h2><span class="cnt mono">' + nuevos.length + '</span><span class="nota">Solo lo que te toca, lo roto y lo que vence hoy o mañana</span>' +
     (nuevos.length ? '<span class="espacio"></span><button class="btn btn-chico btn-lima" type="button" data-visto="' + esc(nuevos.map(function(x){ return x.clave; }).join(' ')) + '">Marcar todo como visto</button>' : '') + '</div>' +
-    resumen + (nuevos.length ? cuerpo : '<div class="vacio">' + momo('var(--lima)', 40, { vivo:false, estado:'contenta' }) + '<span>Nada nuevo. Lo que ya viste sigue en su sitio (Hoy, Fechas, cada producto).</span></div>') + '</section>';
+    resumen + (nuevos.length ? cuerpo : '<div class="vacio">' + momo('var(--lima)', 40, { vivo:false, estado:'contenta', lottie:'contenta', vida:true }) + '<span>Nada nuevo. Lo que ya viste sigue en su sitio (Hoy, Fechas, cada producto).</span></div>') + '</section>';
 }
 
 /* ---------- avisos al móvil ----------
@@ -2148,7 +2156,7 @@ function mazoHTML(dp){
       '<div class="cara dorso">' + momo('var(--lima)', 76, { estado:'falta', vivo:false }) + '<h3>Vale, no pasa nada.</h3><p style="margin:0;font-size:17px;max-width:420px">Queda escrito en la tarea. Una sesión se lo pregunta a <b>' + esc(quienSabe(top)) + '</b>, o propone la prueba más pequeña para salir de dudas.</p></div>' +
       '<div class="sello" aria-hidden="true">EL LUNES ' + esc(fmtCorta(lun).toUpperCase()) + '</div></article>';
   } else {
-    carta = '<div class="vacio" style="min-height:300px;justify-content:center;flex-direction:column;text-align:center">' + momo('var(--lima)', 96, { estado:'hecho' }) + '<b style="font:800 26px/1.1 var(--f-titulo);color:var(--texto)">Mazo vacío</b><span>No te queda ninguna decisión por contestar.</span></div>';
+    carta = '<div class="vacio" style="min-height:300px;justify-content:center;flex-direction:column;text-align:center">' + momo('var(--lima)', 96, { estado:'hecho', lottie:'hecho', vida:true }) + '<b style="font:800 26px/1.1 var(--f-titulo);color:var(--texto)">Mazo vacío</b><span>No te queda ninguna decisión por contestar.</span></div>';
   }
   var dec = TT.filter(function(t){ return t.dec && t.dec.tipo === 'decidida'; }), lun2 = TT.filter(function(t){ return t.dec && t.dec.tipo === 'lunes'; });
   function bandeja(id, l, tit, sub, devolver){
@@ -3260,6 +3268,7 @@ function pintarTodo(){
     tacharHechas($('#inicio'));
     pintarInsignia();
     PINTADO = true;
+    prepararLottie(); /* el Momo de Lottie, después de pintar y en un rato libre */
     var r0 = leerHash();
     if (r0.sec || r0.tarea != null){ saltarVT = true; aplicarRuta(r0); }
   } else refrescar();
