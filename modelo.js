@@ -617,7 +617,7 @@ export function etiquetasApunte(producto){
    «Hazla ya» de Claude en la nube lo recoge (claude-global/rutinas/hazla-ya.md del centro). */
 /* ¿Está puesta la rutina «Hazla ya» que recoge lo pedido? Mientras no (decisión de Jota en #730),
    lo pedido sigue contando como suyo y el panel dice que espera. Se pone a true al ponerla. */
-export const RUTINA_HAZLA = false;
+export const RUTINA_HAZLA = true;
 export function etiquetasConHazla(etiquetas){ return etiquetas.includes(ETQ.hazla) ? etiquetas.slice() : etiquetas.concat([ETQ.hazla]); }
 export function etiquetasSinHazla(etiquetas){ return etiquetas.filter(x => x !== ETQ.hazla); }
 export function etiquetasAgente(){ return [ETQ.hazla, ETQ.agente]; }
@@ -648,6 +648,91 @@ export function finHazla(comentarios){
   return { tipo:m ? m[1] : 'otro', texto:FIN_HAZLA[m && m[1]] || null, body:c.body, cuando:c.created_at || c.createdAt || null };
 }
 export function agenteDe(body){ const m = String(body || '').match(/<!--\s*agente:([a-z0-9-]{1,30})\s*-->/); return m ? m[1] : null; }
+
+/* ---------- lo pedido a Claude (3-dic) ----------
+   Jota: «hay que pensar en algo para solucionar el "hazla ya": no sirve de nada tenerlo si luego se
+   pierde en el tablero». La rutina le quita `🚀 hazla ya` al cogerla y `🚀 en marcha` al acabar: si la
+   tarea sigue abierta (un PR, una pregunta, «no se puede»), ya no hay etiqueta que la distinga. La
+   sección «Pedido a Claude» la encuentra por el comentario que deja el panel al pedirla (el buscador
+   del tablero) y los agentes por su etiqueta. Lo acabado se queda siete días. */
+export const DIAS_PEDIDOS = 7;
+export function consultaPedidos(repo, desde){
+  const r = 'repo:' + repo + ' is:issue updated:>=' + desde + ' ';
+  const campos = '... on Issue{number title state stateReason createdAt closedAt body labels(first:30){nodes{name}} comments(last:30){nodes{body createdAt}}}';
+  return '{p:search(query:"' + r + 'in:comments \\"Lo pide Jota desde el panel\\"",type:ISSUE,first:50){issueCount nodes{' + campos + '}} ' +
+    'a:search(query:"' + r + 'label:\\"' + ETQ.agente + '\\"",type:ISSUE,first:50){issueCount nodes{' + campos + '}}}';
+}
+const esPedidoPanel = c => origen(c) === 'panel' && /<!--\s*hazla-ya\s*-->/.test(sinCodigo(c.body));
+/* La primera línea de lo que contestó Claude, sin marcas ni adornos: la que le llega al móvil. */
+export function primeraLinea(body){
+  const l = sinCodigo(String(body || '')).replace(/<!--[\s\S]*?-->/g, '').split('\n')
+    .map(x => x.replace(/^\s*(?:[#>*-]+\s*)+/, '').replace(/\*\*|__|`/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').trim()).find(Boolean) || '';
+  return l.length > 160 ? l.slice(0, 157).trimEnd() + '…' : l;
+}
+/* Una tarea (de la búsqueda, con comentarios; o de la lista de abiertas, sin ellos) → cómo va lo
+   pedido. null si no se le pidió nada a Claude. */
+export function leerPedido(i){
+  if (!i) return null;
+  const labels = ((i.labels && i.labels.nodes) || i.labels || []).map(l => typeof l === 'string' ? l : l && l.name).filter(Boolean);
+  const coms = ((i.comments && i.comments.nodes) || []).map(c => ({ body:c.body, created_at:c.createdAt || c.created_at }));
+  const esAgente = labels.includes(ETQ.agente);
+  const conEtq = labels.includes(ETQ.hazla) || labels.includes(ETQ.enMarcha);
+  let pedido = null;
+  if (esAgente) pedido = i.createdAt || i.created_at || null;
+  else {
+    const ps = coms.filter(esPedidoPanel);
+    if (ps.length) pedido = ps[ps.length - 1].created_at;
+    else if (!conEtq) return null;
+  }
+  const fin = finHazla(pedido ? coms.filter(c => c.created_at >= pedido) : coms);
+  const abierta = String(i.state || '').toLowerCase() === 'open';
+  const razon = String(i.stateReason || i.state_reason || '').toLowerCase();
+  let estado;
+  if (labels.includes(ETQ.enMarcha)) estado = 'marcha';
+  else if (labels.includes(ETQ.hazla)) estado = 'espera';
+  else if (fin) estado = 'fin';
+  else if (!abierta) estado = razon === 'not_planned' ? 'cancelado' : 'cerrada';
+  else estado = 'suelta'; /* abierta, sin etiqueta ni respuesta: se quitó a mano */
+  const b = fin ? sinCodigo(fin.body) : '';
+  return {
+    n:i.number, t:partirTitulo(i.title || '').resto, agente:esAgente ? (agenteDe(i.body) || 'otro') : null,
+    pedido, estado, abierta, cerrada:i.closedAt || i.closed_at || null,
+    pregunta:labels.includes('espera: jota'),
+    fin:fin ? { tipo:fin.tipo, cuando:fin.cuando, linea:primeraLinea(fin.body), riesgo:/<!--\s*hazla-riesgo:\s*si\s*-->/.test(b), medias:/<!--\s*hazla-a-medias\s*-->/.test(b) } : null
+  };
+}
+export function activoPedido(x){ return x.estado === 'espera' || x.estado === 'marcha'; }
+export function cuandoPedido(x){ return (x.fin && x.fin.cuando) || x.cerrada || x.pedido || ''; }
+/* Junta lo leído (sin repetir: gana lo que trae comentarios), quita lo cancelado y lo que acabó hace
+   más de siete días, y ordena: primero lo que espera o está en marcha (lo más antiguo arriba), luego
+   lo acabado (lo último arriba). */
+export function listaPedidos(issues, ahora){
+  const por = new Map();
+  (issues || []).forEach(i => {
+    const x = leerPedido(i); if (!x) return;
+    const ya = por.get(x.n);
+    if (!ya || (ya.pedido == null && x.pedido != null) || (!ya.fin && x.fin)) por.set(x.n, x);
+  });
+  const lim = new Date(+ahora - DIAS_PEDIDOS * 86400000).toISOString();
+  const l = Array.from(por.values()).filter(x => x.estado !== 'cancelado' && x.estado !== 'suelta' && (activoPedido(x) || cuandoPedido(x) >= lim));
+  const act = l.filter(activoPedido).sort((a, b) => String(a.pedido || '').localeCompare(String(b.pedido || '')));
+  const res = l.filter(x => !activoPedido(x)).sort((a, b) => String(cuandoPedido(b)).localeCompare(String(cuandoPedido(a))));
+  return act.concat(res);
+}
+/* La rutina «Hazla ya» pasa a las y 23 de cada hora, de 8:23 a 21:23 (hora de aquí). */
+export function siguientePasada(ahora){
+  const d = new Date(+ahora); d.setMinutes(23, 0, 0);
+  if (d <= ahora) d.setHours(d.getHours() + 1);
+  for (let k = 0; k < 30 && (d.getHours() < 8 || d.getHours() > 21); k++) d.setHours(d.getHours() + 1);
+  return d;
+}
+/* Cuántas pasadas han acabado (con cinco minutos para trabajar) desde que se pidió. */
+export function pasadasDesde(desde, ahora){
+  if (!desde) return 0;
+  let n = 0, d = siguientePasada(new Date(desde));
+  for (let k = 0; k < 400 && +d + 300000 <= +ahora; k++){ n++; d = siguientePasada(new Date(+d + 60000)); }
+  return n;
+}
 
 /* ---------- las sesiones de IA ----------
    El Mac (scripts/vigia.mjs) escribe cómo están sus sesiones en otra tarea CERRADA del tablero,

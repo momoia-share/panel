@@ -3,7 +3,7 @@
      no deja hablar con nadie más).
    - Una lista que no se pudo traer entera es un error, nunca una lista a medias (regla 3: como
      `scripts/gh-paginas.sh` del centro). */
-import { REPO, DUENO, NOMBRE_REPO, TAREA_APARATOS, TAREA_VISTOS, TAREA_SESIONES, TAREA_SALUD, TAREA_DOCS, etiquetasApunte, etiquetasAgente, consultaSemanas } from './modelo.js';
+import { REPO, DUENO, NOMBRE_REPO, TAREA_APARATOS, TAREA_VISTOS, TAREA_SESIONES, TAREA_SALUD, TAREA_DOCS, etiquetasApunte, etiquetasAgente, consultaSemanas, consultaPedidos } from './modelo.js';
 
 const API = 'https://api.github.com';
 
@@ -195,6 +195,13 @@ export function crearTablero(llave){
       const r = await pedir('/graphql', { method:'POST', body:{ query:consultaSemanas(REPO, semanas) } });
       if (!r || r.errors || !r.data) throw new ErrorTablero('otro', 'El buscador del tablero no ha contestado bien.');
       return r.data;
+    },
+    /* Lo pedido a Claude estos días: las tareas con la nota «Hazla ya» del panel y los agentes (3-dic). */
+    pedidos:async (desde) => {
+      const r = await pedir('/graphql', { method:'POST', body:{ query:consultaPedidos(REPO, desde) } });
+      if (!r || r.errors || !r.data || !r.data.p || !r.data.a) throw new ErrorTablero('otro', 'El buscador del tablero no ha contestado bien.');
+      if (r.data.p.issueCount > 50 || r.data.a.issueCount > 50) throw new ErrorTablero('otro', 'Hay más de 50 encargos estos días y solo sé leer 50.');
+      return r.data.p.nodes.concat(r.data.a.nodes);
     },
     /* Cómo están las sesiones de IA (lo escribe el Mac; el panel solo lo lee). */
     sesiones:() => pedir(base + '/issues/' + TAREA_SESIONES),

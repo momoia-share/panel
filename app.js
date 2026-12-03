@@ -7,6 +7,7 @@ import { PRODUCTOS, URL_TABLERO, MESES, MESES_L, ETQ, tareaDeIssue, parseFecha a
   conMarca, md, esc, enLinea, finHazla, semanasAtras, serieSemanas, TAREA_SEO, leerInformeSEO, leerRetoquesSEO, TAREA_DOCS, leerDocs as leerDocsTarea, enlaceDoc, leerSalud, TAREA_SALUD, ingresosDe, partirTitulo, fechaFicha, partirFicha, fichaViva, letraDecidida, estadoDeRef, resumenUltimo, tituloDeApunte, TITULO_HOJA, leerHoja, estadoHoja, comentarioRecado, RUTINA_HAZLA, TAREA_SESIONES, leerEstadoSesiones, etiquetasConHazla, etiquetasSinHazla, textoHazla, textoAgente, agenteDe, leerVistos, conVistos, avisosCampana, TAREA_APARATOS, TAREA_VISTOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato, leerResumen, tieneMarcaResumen, resumenCorto, casillas, cuentaCasillas, tituloCasilla, clavesSalud, lineasConTarea, textoTareaSalud, textoMirarSalud, partirEmojis, RE_EMOJI } from './modelo.js';
 import { crearTablero, llaveValida } from './tablero.js';
 import { AGENTES, PUEDE } from './agentes.js';
+import { listaPedidos, activoPedido, cuandoPedido, siguientePasada, pasadasDesde } from './modelo.js';
 
 /* Dentro de otra página no se abre: nadie puede enmarcar el panel y hacer que Jota pulse sin ver. */
 if (window.top !== window.self){ document.body.textContent = 'El panel no se abre dentro de otra página.'; throw new Error('enmarcado'); }
@@ -444,6 +445,7 @@ var SECC = {
   fechas:{ nombre:'Fechas', c:'var(--hueco)', s:'var(--texto)', ico:'cal' },
   ideas:{ nombre:'Ideas', c:'var(--papel)', s:'var(--texto)', ico:'bombilla' },
   agentes:{ nombre:'Agentes', c:'var(--tinta)', s:'var(--fondo)', ico:'sube' },
+  claude:{ nombre:'Pedido a Claude', c:'var(--papel)', s:'var(--texto)', ico:'ia' },
   docs:{ nombre:'Documentos', c:'var(--papel)', s:'var(--texto)', ico:'libro' },
   dinero:{ nombre:'El dinero', c:'var(--papel)', s:'var(--texto)', ico:'carpeta' },
   salud:{ nombre:'Salud', c:'var(--papel)', s:'var(--texto)', ico:'campana' },
@@ -455,7 +457,7 @@ var SECC = {
 /* Las secciones, en tres grupos (Jota eligió la C con varios mazos, 2-dic; #741): en el Mac, tres
    pilas con su título; en el móvil, una rejilla de baldosas (Jota, 3-dic: «La A, rejilla»). */
 var GRUPOS_PILA = [
-  { id:'hoy', nombre:'Hoy', ids:['hoy','hoja','decisiones','fechas','avisos'] },
+  { id:'hoy', nombre:'Hoy', ids:['hoy','hoja','decisiones','claude','fechas','avisos'] },
   { id:'productos', nombre:'Productos', ids:['producto-momocheck','producto-momotpv','producto-momofactu','producto-momodoc','producto-negocio','producto-personal'] },
   { id:'negocio', nombre:'Negocio', ids:['foco','avance','salud','dinero','seo','agentes','docs','ideas'] }
 ];
@@ -690,6 +692,12 @@ function datosTarjeta(id){
     r.pi = hh ? 'Lo que te toca hacer' : 'La prepara el centro'; r.pd = hh ? 'quedan' : '';
   }
   if (id === 'agentes'){ var ta = tareasAgente(), enM = ta.filter(function(x){ return x.abierta; }).length; r.num = AGENTES.length; r.mas = enM ? enM + ' en marcha · ' + (ta.length - enM) + ' hechos esta semana' : 'Encargos para Claude: cómo está todo, el foco de hoy, preparar una visita…'; r.pi = 'Lánzalos cuando quieras'; r.pd = enM ? enM + ' esperando' : ''; }
+  if (id === 'claude'){
+    var pv = pedidosVista(), pAct = pv.filter(activoPedido), pVis = vistoClaude(), pNu = pv.filter(function(x){ return !activoPedido(x) && cuandoPedido(x) > pVis; });
+    r.num = pAct.length + pNu.length; r.unidad = '';
+    r.mas = (pAct.length ? pAct.length + (pAct.length === 1 ? ' en cola o en marcha' : ' en cola o en marcha') : 'Nada en cola') + (pNu.length ? ' · ' + pNu.length + (pNu.length === 1 ? ' respuesta nueva' : ' respuestas nuevas') : '');
+    r.pi = 'Lo que le pides'; r.pd = pNu.length ? 'sin leer' : '';
+  }
   if (id === 'avisos'){ var nv2 = VIS.estado ? nuevosCampana().length : null; r.num = nv2; r.mas = (nv2 == null ? (VIS.error ? 'No sé qué viste ya' : 'Mirando qué viste ya') : nv2 ? nv2 + ' nuevos en la campana' : 'Nada nuevo en la campana') + ' · ' + c.tarde.length + ' con retraso'; r.pi = 'La campana'; r.pd = 'Y el resumen del día'; }
   return r;
 }
@@ -984,6 +992,8 @@ function construirSeccion(id){
     seccionHoja(r);
   } else if (id === 'agentes'){
     seccionAgentes(r);
+  } else if (id === 'claude'){
+    seccionClaude(r);
   } else if (id === 'avisos'){
     r.titulo = 'Avisos';
     r.sub = 'Arriba, la campana: solo lo nuevo que te toca, lo roto y lo que vence. Debajo, el resumen del día.';
@@ -1627,7 +1637,7 @@ async function hazlaYa(nn, btn){
     try { com = await TAB.comentar(nn, conMarca(textoHazla(ins))); volver = anotarMio(nn, com); }
     catch (e){ avisoError(e, 'Se puso «Hazla ya», pero no se pudo dejar la nota'); }
     BORRADOR_HAZLA[nn] = '';
-    tostada(RUTINA_HAZLA ? '<b>Pedido: Claude la hará.</b> La recoge la rutina «Hazla ya»; te pedirá el OK si es de riesgo y te aviso al móvil cuando acabe.'
+    tostada(RUTINA_HAZLA ? '<b>Pedido: Claude la hará.</b> Lo sigues en «Pedido a Claude», en Hoy. Te pedirá el OK si es de riesgo y te aviso al móvil cuando acabe.'
       : '<b>Pedido y apuntado en la tarea.</b> Todavía no hay quien lo recoja (falta tu OK para poner la rutina): mientras tanto sigue en lo tuyo.', { gesto:'hecho', deshacer:function(){ quitarHazla(nn, com && com.id, volver); } });
     refrescar();
   } catch (e){ avisoError(e, 'No se ha pedido'); }
@@ -1650,6 +1660,87 @@ async function quitarHazla(nn, comId, volver){
 }
 var AGN = { abierto:null, res:new Map() };
 function agentePorId(id){ return AGENTES.filter(function(a){ return a.id === id; })[0] || null; }
+/* ================= lo pedido a Claude (3-dic) =================
+   Jota: «no sirve de nada tenerlo si luego se pierde en el tablero». Todo lo que se le pidió con
+   «Hazla ya» o un agente, desde que se pide hasta siete días después de contestar (el buscador del
+   tablero, modelo.js `listaPedidos`). «Nuevo» = contestado después de la última vez que Jota entró
+   aquí (en este aparato). */
+var CLD = { lista:null, error:null, cuando:0, leyendo:false, prev:null, dentro:false };
+var CLAVE_VISTO_CLD = 'panel-claude-visto';
+function vistoClaude(){
+  try { var v = localStorage.getItem(CLAVE_VISTO_CLD); if (v) return v; localStorage.setItem(CLAVE_VISTO_CLD, new Date().toISOString()); } catch (_) {} // callado: sin almacenamiento, nada sale como «nuevo»
+  return new Date().toISOString();
+}
+function entrarClaude(){ CLD.prev = vistoClaude(); try { localStorage.setItem(CLAVE_VISTO_CLD, new Date().toISOString()); } catch (_) {} } // callado: ver arriba
+async function leerPedidosPanel(forzar){
+  if (!TAB || CLD.leyendo || (!forzar && (CLD.lista || CLD.error) && Date.now() - CLD.cuando < 90000)) return;
+  CLD.leyendo = true;
+  var desde = new Date(Date.now() - 8 * 86400000);
+  try { CLD.lista = await TAB.pedidos(iso(desde)); CLD.error = null; }
+  catch (e){ CLD.error = e.message || 'error'; }
+  CLD.cuando = Date.now(); CLD.leyendo = false;
+  if (ruta.sec === 'claude' && ruta.tarea == null) refrescarSeccion();
+  pintarPila();
+}
+/* Lo encontrado por el buscador más lo que la lista de abiertas ya sabe (lo recién pedido, que el
+   buscador tarda un poco en ver). */
+function pedidosVista(){
+  var abiertas = [];
+  ISSUES.forEach(function(i){ var l = nombresEtq(i); if (l.indexOf(ETQ.hazla) >= 0 || l.indexOf(ETQ.enMarcha) >= 0 || l.indexOf(ETQ.agente) >= 0) abiertas.push(i); });
+  var vivas = new Map(abiertas.map(function(i){ return [i.number, i]; }));
+  /* Las etiquetas de la lista de abiertas son más nuevas que las del buscador. */
+  var buscadas = (CLD.lista || []).map(function(i){ var v = vivas.get(i.number); return v ? Object.assign({}, i, { labels:{ nodes:nombresEtq(v).map(function(n){ return { name:n }; }) }, state:'OPEN' }) : i; });
+  return listaPedidos(buscadas.concat(abiertas), new Date());
+}
+function horaCorta(d){ return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+function proximaTxt(){
+  var d = siguientePasada(new Date());
+  return iso(d) === iso(new Date()) ? 'la próxima vuelta, a las ' + horaCorta(d) : 'la próxima vuelta, mañana a las ' + horaCorta(d);
+}
+var FIN_CHIP = { hecha:'Hecho', decidir:'Te pregunta algo', 'no-se-puede':'No se pudo desde la nube', 'ya-estaba':'Ya estaba hecho', parada:'Se paró a mitad', cortada:'Se cortó', 'sin-marca':'No la cogió' };
+function chipPedido(x){
+  if (x.estado === 'espera') return '<span class="chip ia">Esperando a Claude</span>';
+  if (x.estado === 'marcha') return '<span class="chip ia">Claude está en ello</span>';
+  if (x.estado === 'cerrada') return '<span class="chip">Cerrada</span>';
+  var f = x.fin || {};
+  if (f.tipo === 'pr') return f.riesgo ? '<span class="chip tuya">Espera tu OK para publicarse</span>' : f.medias ? '<span class="chip tarde">A medias</span>' : '<span class="chip">Hecho, falta publicarlo</span>';
+  if (f.tipo === 'decidir' || x.pregunta) return '<span class="chip tuya">' + esc(FIN_CHIP.decidir) + '</span>';
+  if (f.tipo === 'parada' || f.tipo === 'cortada') return '<span class="chip tarde">' + esc(FIN_CHIP[f.tipo]) + '</span>';
+  return '<span class="chip">' + esc(FIN_CHIP[f.tipo] || 'Contestó') + '</span>';
+}
+function filaPedido(x, i, prev){
+  var t = T(x.n), nuevo = !activoPedido(x) && prev && cuandoPedido(x) > prev;
+  var titulo = t ? '<button type="button" data-tarea="' + x.n + '">' + esc(x.t) + '</button>' : '<a href="' + TABLERO(x.n) + '" target="_blank" rel="noopener noreferrer">' + esc(x.t) + '</a>';
+  var linea = '';
+  if (x.estado === 'espera'){
+    var cola = Math.floor(i / 2), pasadas = pasadasDesde(x.pedido, new Date());
+    linea = (x.pedido ? 'Pedido ' + haceTxt(x.pedido) + ' · ' : '') + proximaTxt() + (cola ? ' (hay ' + i + ' antes; coge dos por vuelta)' : '');
+    if (x.pedido && pasadas >= 2 + cola) linea = '<b>⚠️ Han pasado ' + pasadas + ' vueltas y Claude no la ha cogido.</b> Algo no va: díselo a una sesión en el Mac.';
+  } else if (x.estado === 'marcha') linea = 'La cogió ' + (x.pedido ? 'tras pedirla ' + haceTxt(x.pedido) : 'hace poco') + '. Te aviso al móvil cuando acabe.';
+  else if (x.estado === 'cerrada') linea = 'La cerró una sesión ' + haceTxt(x.cerrada) + '.';
+  else linea = (x.fin && x.fin.linea ? esc(x.fin.linea) : 'Claude contestó en la tarea.') + ' <span class="mono" style="color:var(--suave)">' + esc(haceTxt(x.fin && x.fin.cuando)) + '</span>';
+  return '<div class="fila"' + (t ? ' data-vt="t-' + x.n + '"' : '') + '><span class="punto-color" style="--c:' + (t ? colorP(t.producto) : 'var(--suave)') + '"></span><span class="f-n">' + x.n + '</span>' +
+    '<span class="f-t"><b>' + titulo + '</b><span class="ses-sub">' + (nuevo ? '<span class="chip ia">Nuevo</span> ' : '') + chipPedido(x) + (x.agente ? ' <span class="chip">Agente</span>' : '') + '</span>' +
+    '<span class="ped-linea">' + linea + '</span></span>' +
+    '<span class="f-der"><a class="btn btn-chico" href="' + TABLERO(x.n) + '" target="_blank" rel="noopener noreferrer" aria-label="Abrir la ' + x.n + ' en el tablero">' + ico('flecha') + '</a></span></div>';
+}
+function seccionClaude(r){
+  r.titulo = 'Pedido a Claude';
+  r.sub = 'Todo lo que le pides con «🚀 Hazla ya» o con un agente, desde que lo pides hasta que contesta. Lo contestado se queda aquí siete días.';
+  var l = pedidosVista(), act = l.filter(activoPedido), res = l.filter(function(x){ return !activoPedido(x); });
+  var prev = CLD.prev || vistoClaude(), enCola = act.filter(function(x){ return x.estado === 'espera'; });
+  r.cuentas = cuenta(act.length, 'en cola o en marcha', 'c1') + cuenta(res.filter(function(x){ return cuandoPedido(x) > prev; }).length, 'respuestas nuevas', 'c2');
+  var aviso = CLD.error ? '<p class="hoja-aviso">No he podido buscar lo que ya contestó: ' + esc(CLD.error) + ' <button class="btn btn-chico" type="button" data-claude-releer>Probar otra vez</button></p>'
+    : !CLD.lista ? '<p class="th-nota cargando">Buscando lo que ya contestó…</p>' : '';
+  var vacio = function(txt){ return '<div class="vacio">' + momo('var(--lima)', 40, { vivo:false }) + '<span>' + txt + '</span></div>'; };
+  r.cuerpo = aviso +
+    '<section class="grupo"><div class="grupo-cab"><h2>En cola o en marcha</h2><span class="cnt mono">' + act.length + '</span></div>' +
+    (act.length ? '<div class="filas">' + act.map(function(x){ return filaPedido(x, x.estado === 'espera' ? enCola.indexOf(x) : 0, prev); }).join('') + '</div>' : vacio('Nada en cola. Pulsa «🚀 Hazla ya» en una tarea o lanza un agente.')) + '</section>' +
+    '<section class="grupo"><div class="grupo-cab"><h2>Ya contestó</h2><span class="cnt mono">' + res.length + '</span><span class="nota">Los últimos siete días</span></div>' +
+    (res.length ? '<div class="filas">' + res.map(function(x){ return filaPedido(x, 0, prev); }).join('') + '</div>' : (CLD.lista ? vacio('Estos días no ha contestado nada.') : '')) + '</section>' +
+    '<p class="th-nota">Claude pasa a las y 23 de cada hora, de 8:23 a 21:23, y coge dos cosas por vuelta. Nunca publica nada: lo de riesgo espera tu OK. Te aviso al móvil cuando acaba.</p>';
+  r.despues = function(){ leerPedidosPanel(); };
+}
 function tareasAgente(){
   var ab = TT.filter(function(t){ return t.agente && !t.hecha; }).map(function(t){ return { n:t.n, t:t.t, abierta:true, enMarcha:t.enMarcha, pregunta:t.espera === 'jota', id:agenteDe((ISSUES.get(t.n) || {}).body) }; });
   var ce = Array.from(CERRADAS.values()).filter(function(i){ return (i.labels || []).indexOf(ETQ.agente) >= 0; }).map(function(i){ return { n:i.number, t:partirTitulo(i.title).resto, abierta:false, cancelado:i.state_reason === 'not_planned', cerrada:diaLocal(i.closed_at), id:agenteDe(i.body) }; });
@@ -2181,7 +2272,7 @@ function pintarTarea(nn){
     (t.hecha || t.tipo === 'foco' || t.tipo === 'ideas' || t.agente ? '' : '<div class="th-bloque"><h3>Que la haga Claude</h3>' + (t.enMarcha
       ? '<div class="th-acciones"><span class="chip ia">Claude está en ello</span></div><p class="th-nota">La está haciendo la rutina «Hazla ya». Cuando acabe, lo dice en la tarea.</p>'
       : t.hazla
-      ? '<div class="th-acciones"><span class="chip ia">Pedido: Claude la hará</span><button class="btn btn-chico" type="button" data-hazla-quitar="' + t.n + '">Ya no</button></div><p class="th-nota">' + (RUTINA_HAZLA ? 'La recoge la rutina «Hazla ya» de Claude en la nube, con las reglas de siempre.' : 'Queda apuntado en la tarea. Todavía no hay quien lo recoja (falta poner la rutina): sigue en lo tuyo.') + '</p>'
+      ? '<div class="th-acciones"><span class="chip ia">Pedido: Claude la hará</span><button class="btn btn-chico" type="button" data-hazla-quitar="' + t.n + '">Ya no</button></div><p class="th-nota">' + (RUTINA_HAZLA ? 'La recoge la rutina «Hazla ya» de Claude en la nube, con las reglas de siempre. Cómo va, en «Pedido a Claude» (en Hoy).' : 'Queda apuntado en la tarea. Todavía no hay quien lo recoja (falta poner la rutina): sigue en lo tuyo.') + '</p>'
       : '<label class="oculto" for="th-hazla">Instrucciones para Claude</label><textarea class="caja-texto" id="th-hazla" maxlength="4000" placeholder="Si quieres, cómo la quieres («hazla así…»). Si no, vacío.">' + esc(BORRADOR_HAZLA[t.n] || '') + '</textarea><div style="margin-top:10px"><button class="btn btn-lima" type="button" id="th-hazla-ok">🚀 Hazla ya</button></div><p class="th-nota">' + (RUTINA_HAZLA ? 'Claude la hace con las reglas de siempre: lo de riesgo (dinero, base de datos, fichajes, claves) no se publica sin tu OK. Te aviso al móvil cuando esté hecha y cuando se publique.' : 'Todavía no hay quien lo recoja: falta poner la rutina «Hazla ya». Si lo pides ahora, queda apuntado en la tarea.') + '</p>') + '</div>') +
     (t.hecha ? '' : '<div class="th-bloque" id="th-escribir"><h3>Escribir en la tarea</h3><label class="oculto" for="th-com">Escribe un comentario</label><textarea class="caja-texto" id="th-com" maxlength="20000" placeholder="Lo que quieras dejar dicho en esta tarea. Las sesiones lo leen como una instrucción tuya.">' + esc(borrador) + '</textarea><div style="margin-top:10px"><button class="btn btn-chico" type="button" id="th-com-guardar">Publicar en la tarea</button></div></div>') +
     '<div id="th-detalle">' + detalleHTML(nn) + '</div></div></article>';
@@ -2387,6 +2478,8 @@ function aplicarRuta(nr){
   if (v.sec === nr.sec && v.tarea === nr.tarea) return;
   /* «Decidir ahora» pone esa carta arriba solo mientras se está en el mazo (revisor, 3-dic). */
   if (nr.sec !== 'decisiones') MAZO_PRIMERA = null;
+  /* Una vez por visita (el cambio de ruta puede llegar dos veces: popstate y hashchange). */
+  if (nr.sec === 'claude'){ if (!CLD.dentro){ CLD.dentro = true; entrarClaude(); } } else CLD.dentro = false;
   cerrarMenu();
   var usar = MOV() && typeof document.startViewTransition === 'function' && !saltarVT;
   saltarVT = false;
@@ -2754,6 +2847,7 @@ document.addEventListener('click', function(e){
   if (e.target.closest('[data-docs-releer]')){ DOCS.error = null; leerDocsPanel(true); refrescarSeccion(); return; }
   if ((el = e.target.closest('[data-doc-apartado]'))){ DOCS.apartado = el.dataset.docApartado; DOCS.q = ''; refrescarSeccion(); return; }
   if (e.target.closest('[data-avance-releer]')){ leerAvance(true); return; }
+  if (e.target.closest('[data-claude-releer]')){ leerPedidosPanel(true); return; }
   if (e.target.closest('[data-hoja-releer]')){ leerHojaPanel(true); return; }
   if ((el = e.target.closest('[data-hoja-copiar]'))){ var rh = itemHoja(el.dataset.hojaCopiar); if (rh.x){ var bt = el; (navigator.clipboard ? navigator.clipboard.writeText(rh.x.msg) : Promise.reject()).then(function(){ bt.textContent = 'Copiado'; }, function(){ var pre = bt.previousElementSibling, rg = document.createRange(); rg.selectNodeContents(pre); var sl = getSelection(); sl.removeAllRanges(); sl.addRange(rg); bt.textContent = 'Seleccionado: cópialo'; }); setTimeout(function(){ bt.textContent = 'Copiar el texto'; }, 2500); } return; }
   if ((el = e.target.closest('#th-hazla-ok'))){ hazlaYa(ruta.tarea, el); return; }
@@ -2953,7 +3047,7 @@ async function cargar(){
     if (primeraVez) aparecer();
     marcarRefs(); /* lo que se dejó sin mirar mientras se enseñaba lo guardado */
     pintarFoto('ok');
-    leerVistosPanel(); leerSesionesPanel(true); leerHojaPanel(true); leerAvance(); leerSEO(); leerSaludPanel(); leerDocsPanel();
+    leerVistosPanel(); leerSesionesPanel(true); leerHojaPanel(true); leerAvance(); leerSEO(); leerSaludPanel(); leerDocsPanel(); leerPedidosPanel();
   } catch (e){
     if (gen !== GEN) return;
     clearTimeout(RESERVA); acabarLectura();
