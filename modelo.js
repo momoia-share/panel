@@ -980,3 +980,55 @@ export function leerDocs(body){
 }
 /* El documento entero, en GitHub (se abre fuera del panel). */
 export function enlaceDoc(f){ return 'https://github.com/momoia-share/' + f.repo + '/blob/main/' + f.ruta.split('/').map(encodeURIComponent).join('/'); }
+
+/* ---------- los emoticones, en iconos propios (3-dic) ----------
+   Jota: los emoticones del sistema «quedan fatal». En pantalla, cada uno se cambia por un icono del
+   panel en su pastilla (los mismos que «Hecho», «Falta» y «Tú» del resumen). Vale para lo que pone el
+   propio panel y para lo que traen las tareas (las sesiones escriben ⚠️, 🔴, 🧭…). En el tablero no se
+   toca nada: es solo cómo se pinta. Uno que no esté aquí se queda como viene (mejor eso que adivinar).
+   [icono, tono]. Tono «punto-*»: el semáforo, un círculo de color sin icono. */
+export const EMOJIS = {
+  '✅':['hecho','ok'], '✔':['hecho','ok'], '☑':['hecho','ok'], '👍':['hecho','ok'], '🆗':['hecho','ok'],
+  '⏳':['falta','falta'], '⌛':['falta','falta'], '⏰':['falta','falta'], '⏱':['falta','falta'], '🕐':['falta','falta'],
+  '👉':['tu','lima'], '➡':['tu','lima'], '▶':['tu','lima'],
+  '⚠':['aviso','falta'], '🚨':['aviso','rojo'], '🔥':['aviso','rojo'], '❗':['aviso','rojo'], '‼':['aviso','rojo'],
+  '❌':['cruz','rojo'], '⛔':['cruz','rojo'], '🛑':['cruz','rojo'], '🚫':['cruz','rojo'], '✖':['cruz','rojo'],
+  '❓':['pregunta','falta'], '❔':['pregunta','falta'], '🤔':['pregunta','falta'], 'ℹ':['info','papel'],
+  '🧭':['brujula','lila'], '🤖':['ia','lila'], '✨':['ia','lila'], '🌙':['luna','lila'], '🌛':['luna','lila'],
+  '🚀':['rayo','lima'], '⚡':['rayo','lima'], '🎯':['diana','lima'], '⭐':['estrella','falta'], '🌟':['estrella','falta'], '🎉':['estrella','falta'], '🏆':['estrella','falta'],
+  '📋':['lista','papel'], '🔧':['herramienta','papel'], '🛠':['herramienta','papel'], '🧪':['herramienta','papel'], '🐛':['herramienta','papel'], '⚙':['ajustes','papel'],
+  '🗳':['cartas','papel'], '🃏':['cartas','papel'], '📥':['bandeja','papel'], '📤':['bandeja','papel'], '📨':['correo','papel'], '📧':['correo','papel'], '✉':['correo','papel'],
+  '💤':['pausa','papel'], '⏸':['pausa','papel'], '💬':['charla','papel'], '🗨':['charla','papel'], '🩺':['pulso','papel'],
+  '📊':['grafica','papel'], '📈':['grafica','papel'], '📉':['grafica','papel'], '🏷':['etiqueta','papel'],
+  '🗓':['cal','papel'], '📅':['cal','papel'], '📆':['cal','papel'], '📦':['caja','papel'],
+  '🌅':['sol','falta'], '☀':['sol','falta'], '🌞':['sol','falta'], '🖥':['pantalla','papel'], '💻':['pantalla','papel'],
+  '🔑':['llave','papel'], '🗝':['llave','papel'], '🔒':['candado','papel'], '🔐':['candado','papel'], '🔓':['candado','papel'],
+  '💡':['bombilla','falta'], '📚':['libro','papel'], '📖':['libro','papel'], '📘':['libro','papel'],
+  '🗒':['hoja','papel'], '📝':['hoja','papel'], '📄':['hoja','papel'], '📃':['hoja','papel'], '🧾':['hoja','papel'],
+  '✏':['lapiz','papel'], '🖊':['lapiz','papel'], '👁':['ojo','papel'], '👀':['ojo','papel'],
+  '📲':['movil','papel'], '📱':['movil','papel'], '🔙':['atras','papel'], '↩':['atras','papel'], '🔄':['otra-vez','papel'], '🔁':['otra-vez','papel'],
+  '🎙':['micro','papel'], '🎤':['micro','papel'], '🔔':['campana','papel'], '🔍':['buscar','papel'], '🔎':['buscar','papel'],
+  '🔗':['enlace','papel'], '📎':['enlace','papel'], '📌':['chincheta','papel'], '📍':['chincheta','papel'],
+  '💰':['dinero','ok'], '💶':['dinero','ok'], '💸':['dinero','ok'], '💳':['dinero','ok'], '🪙':['dinero','ok'],
+  '👤':['persona','papel'], '👥':['persona','papel'], '🧑':['persona','papel'], '🙋':['persona','papel'],
+  '🏠':['casa','papel'], '🏢':['casa','papel'], '🏪':['casa','papel'], '📁':['carpeta','papel'], '📂':['carpeta','papel'], '🗂':['carpeta','papel'],
+  '⬆':['sube','papel'], '🆕':['estrella','lima'],
+  '🔴':['','punto-rojo'], '🟠':['','punto-naranja'], '🟡':['','punto-amarillo'], '🟢':['','punto-verde'],
+  '🔵':['','punto-azul'], '🟣':['','punto-lila'], '⚪':['','punto-blanco'], '⚫':['','punto-negro'],
+  '🟥':['','punto-rojo'], '🟧':['','punto-naranja'], '🟨':['','punto-amarillo'], '🟩':['','punto-verde'], '⬜':['','punto-blanco'], '⬛':['','punto-negro']
+};
+/* Un emoticón con sus modificadores (el selector U+FE0F, el tono de piel, las uniones ZWJ). */
+export const RE_EMOJI = /\p{Extended_Pictographic}[\u{FE0F}\u{1F3FB}-\u{1F3FF}]*(?:‍\p{Extended_Pictographic}[\u{FE0F}\u{1F3FB}-\u{1F3FF}]*)*/gu;
+/* El icono de un emoticón (por su primer carácter), o null si no hay uno propio. */
+export function iconoDeEmoji(e){ const base = [...String(e || '')][0]; return base && Object.prototype.hasOwnProperty.call(EMOJIS, base) ? EMOJIS[base] : null; }
+/* Un texto partido en trozos: texto suelto y emoticones con icono. Los que no tienen icono se quedan en el texto. */
+export function partirEmojis(s){
+  const out = []; let ultimo = 0, m; s = String(s == null ? '' : s); RE_EMOJI.lastIndex = 0;
+  while ((m = RE_EMOJI.exec(s))){
+    const ic = iconoDeEmoji(m[0]); if (!ic) continue;
+    if (m.index > ultimo) out.push({ texto:s.slice(ultimo, m.index) });
+    out.push({ emoji:m[0], icono:ic[0], tono:ic[1] }); ultimo = m.index + m[0].length;
+  }
+  if (ultimo < s.length) out.push({ texto:s.slice(ultimo) });
+  return out;
+}

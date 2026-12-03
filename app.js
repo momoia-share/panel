@@ -4,7 +4,7 @@
    se escribe en el tablero de verdad (tablero.js). */
 import { PRODUCTOS, URL_TABLERO, MESES, MESES_L, ETQ, tareaDeIssue, parseFecha as leerFecha, fmtCorta as escribirFecha,
   tituloConFecha, etiquetasConUrgencia, etiquetasConFecha, leerFoco, leerCajon, fichaDe, letrasDe, origen, contestada,
-  conMarca, md, esc, enLinea, finHazla, semanasAtras, serieSemanas, TAREA_SEO, leerInformeSEO, leerRetoquesSEO, TAREA_DOCS, leerDocs as leerDocsTarea, enlaceDoc, leerSalud, TAREA_SALUD, ingresosDe, partirTitulo, fechaFicha, partirFicha, fichaViva, letraDecidida, estadoDeRef, resumenUltimo, tituloDeApunte, TITULO_HOJA, leerHoja, estadoHoja, comentarioRecado, RUTINA_HAZLA, TAREA_SESIONES, leerEstadoSesiones, etiquetasConHazla, etiquetasSinHazla, textoHazla, textoAgente, agenteDe, leerVistos, conVistos, avisosCampana, TAREA_APARATOS, TAREA_VISTOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato, leerResumen, tieneMarcaResumen, resumenCorto, casillas, cuentaCasillas, tituloCasilla, clavesSalud, lineasConTarea, textoTareaSalud, textoMirarSalud } from './modelo.js';
+  conMarca, md, esc, enLinea, finHazla, semanasAtras, serieSemanas, TAREA_SEO, leerInformeSEO, leerRetoquesSEO, TAREA_DOCS, leerDocs as leerDocsTarea, enlaceDoc, leerSalud, TAREA_SALUD, ingresosDe, partirTitulo, fechaFicha, partirFicha, fichaViva, letraDecidida, estadoDeRef, resumenUltimo, tituloDeApunte, TITULO_HOJA, leerHoja, estadoHoja, comentarioRecado, RUTINA_HAZLA, TAREA_SESIONES, leerEstadoSesiones, etiquetasConHazla, etiquetasSinHazla, textoHazla, textoAgente, agenteDe, leerVistos, conVistos, avisosCampana, TAREA_APARATOS, TAREA_VISTOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato, leerResumen, tieneMarcaResumen, resumenCorto, casillas, cuentaCasillas, tituloCasilla, clavesSalud, lineasConTarea, textoTareaSalud, textoMirarSalud, partirEmojis, RE_EMOJI } from './modelo.js';
 import { crearTablero, llaveValida } from './tablero.js';
 import { AGENTES, PUEDE } from './agentes.js';
 
@@ -239,10 +239,82 @@ var ICO = {
   /* el resumen para Jota: en vez de ✅ ⏳ 👉 del sistema (Jota, 3-dic: «quedan fatal») */
   hecho:'<path d="m6.5 12.5 3.6 3.6L17.5 8.5"/>',
   falta:'<circle cx="12" cy="12" r="7.5"/><path d="M12 8v4.2l2.8 1.8"/>',
-  tu:'<path d="M5.5 12h12M13 7l5 5-5 5"/>'
+  tu:'<path d="M5.5 12h12M13 7l5 5-5 5"/>',
+  /* los de los emoticones (modelo.js, EMOJIS): mismo trazo, para que todo el panel hable igual */
+  aviso:'<path d="M12 4.5 20.5 19H3.5Z"/><path d="M12 10v4M12 16.6v.1"/>',
+  cruz:'<path d="m7.5 7.5 9 9M16.5 7.5l-9 9"/>',
+  pregunta:'<path d="M9.2 9.2a2.9 2.9 0 1 1 4 2.7c-.8.4-1.2 1-1.2 1.8v.6M12 17.4v.1"/>',
+  info:'<circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8v.1"/>',
+  brujula:'<circle cx="12" cy="12" r="8"/><path d="m15.2 8.8-1.9 4.5-4.5 1.9 1.9-4.5Z"/>',
+  ia:'<path d="M11 4c.5 3.8 2.2 5.5 6 6-3.8.5-5.5 2.2-6 6-.5-3.8-2.2-5.5-6-6 3.8-.5 5.5-2.2 6-6Z"/><path d="M18 15.5v4.5M15.75 17.75h4.5"/>',
+  luna:'<path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5Z"/>',
+  rayo:'<path d="M13 3.5 5.5 13.5h6l-1 7 7.5-10h-6Z"/>',
+  estrella:'<path d="m12 4 2.4 5 5.4.7-4 3.7 1 5.4L12 16.2l-4.8 2.6 1-5.4-4-3.7 5.4-.7Z"/>',
+  lista:'<rect x="5.5" y="5" width="13" height="15.5" rx="2"/><path d="M9.5 3.5h5v3h-5zM9 11h6M9 14.5h4"/>',
+  herramienta:'<path d="M14.5 6.5a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l2.9-2.9a5 5 0 0 1-6.7 6.7l-6 6a2 2 0 0 1-2.9-2.9l6-6a5 5 0 0 1 6.7-6.7Z"/>',
+  ajustes:'<path d="M4 7.5h9M17 7.5h3M4 16.5h3M11 16.5h9"/><circle cx="15" cy="7.5" r="2"/><circle cx="9" cy="16.5" r="2"/>',
+  bandeja:'<path d="M4 13.5 6.3 5.5h11.4l2.3 8v5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5Z"/><path d="M4 13.5h4l1.5 2.5h5l1.5-2.5h4"/>',
+  correo:'<rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="m4 7 8 6 8-6"/>',
+  pausa:'<path d="M9 6.5v11M15 6.5v11"/>',
+  charla:'<path d="M4.5 6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H10l-4 3.5v-3.5a2 2 0 0 1-1.5-2Z"/>',
+  pulso:'<path d="M3 12h4l2.5-6 4 12 2.5-6H21"/>',
+  grafica:'<path d="M4 20h16M7.5 16.5v-4M12 16.5V7M16.5 16.5v-7"/>',
+  etiqueta:'<path d="M4 12V5a1 1 0 0 1 1-1h7l8 8a1.4 1.4 0 0 1 0 2l-6 6a1.4 1.4 0 0 1-2 0Z"/><circle cx="8.5" cy="8.5" r="1.2"/>',
+  caja:'<path d="M4 7.5 12 4l8 3.5v9L12 20l-8-3.5Z"/><path d="M4 7.5 12 11l8-3.5M12 11v9"/>',
+  pantalla:'<rect x="3.5" y="4.5" width="17" height="11.5" rx="2"/><path d="M9 20h6M12 16v4"/>',
+  llave:'<circle cx="8" cy="15.5" r="3.8"/><path d="m10.8 12.7 8.2-8.2M16 7.5l2.5 2.5M13.5 10l2 2"/>',
+  candado:'<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/>',
+  hoja:'<path d="M6.5 3.5h8l4 4v12.5a.5.5 0 0 1-.5.5H6.5a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5Z"/><path d="M14 3.5V8h4.5M9 12.5h6M9 16h4"/>',
+  lapiz:'<path d="m4.5 19.5 1-4.3L16 4.7l3.3 3.3L8.8 18.5Z"/><path d="m13.5 7.2 3.3 3.3"/>',
+  ojo:'<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/>',
+  movil:'<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 17.5h2"/>',
+  'otra-vez':'<path d="M4.5 12a7.5 7.5 0 0 1 13-5.1L19.5 9M19.5 4.5V9H15M19.5 12a7.5 7.5 0 0 1-13 5.1L4.5 15M4.5 19.5V15H9"/>',
+  micro:'<rect x="9" y="3.5" width="6" height="10.5" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v3.5"/>',
+  enlace:'<path d="M10 14a4 4 0 0 0 5.7 0l2.8-2.8a4 4 0 0 0-5.7-5.7l-.9.9"/><path d="M14 10a4 4 0 0 0-5.7 0l-2.8 2.8a4 4 0 0 0 5.7 5.7l.9-.9"/>',
+  chincheta:'<path d="M9 3.5h6M10 3.5v5.5L6.5 12.5h11L14 9V3.5M12 12.5v8"/>',
+  dinero:'<rect x="3" y="6.5" width="18" height="11" rx="2"/><circle cx="12" cy="12" r="2.4"/><path d="M6.5 9.5v5M17.5 9.5v5"/>',
+  persona:'<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/>',
+  casa:'<path d="M4.5 11 12 4.5l7.5 6.5v8.5a1 1 0 0 1-1 1h-4v-5.5h-5v5.5h-4a1 1 0 0 1-1-1Z"/>'
 };
 /* La pastilla de cada línea del resumen (Hecho, Falta, Tú): el icono propio en su color. */
 function sello(k, chico){ return '<span class="marca-res mr-' + k + (chico ? ' chico' : '') + '" aria-hidden="true">' + ico(k) + '</span>'; }
+
+/* Los emoticones, en iconos propios en TODO el panel (Jota, 3-dic). Se cambian al pintarse, vengan de
+   donde vengan (el propio panel o el texto de una tarea), mirando solo el texto: nunca lo que se escribe
+   (cajas de texto), ni las listas de opciones, que no admiten iconos. El mapa, en modelo.js (EMOJIS). */
+var NOMBRE_PUNTO = { rojo:'rojo', naranja:'naranja', amarillo:'amarillo', verde:'verde', azul:'azul', lila:'lila', blanco:'blanco', negro:'negro' };
+function emoHTML(t){
+  if (t.tono.indexOf('punto-') === 0){ var c = t.tono.slice(6); return '<span class="emo-punto ep-' + c + '" role="img" aria-label="' + NOMBRE_PUNTO[c] + '"></span>'; }
+  return '<span class="emo et-' + t.tono + '" aria-hidden="true">' + ico(t.icono) + '</span>';
+}
+var SIN_EMO = { TEXTAREA:1, INPUT:1, SELECT:1, OPTION:1, SCRIPT:1, STYLE:1, TITLE:1, NOSCRIPT:1 };
+function cambiarEmojis(raiz){
+  if (!raiz) return;
+  if (raiz.nodeType === 3){ cambiarTexto(raiz); return; }
+  if (raiz.nodeType !== 1 || SIN_EMO[raiz.nodeName] || raiz.namespaceURI !== 'http://www.w3.org/1999/xhtml') return;
+  var w = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT), n, lista = [];
+  while ((n = w.nextNode())){ RE_EMOJI.lastIndex = 0; if (RE_EMOJI.test(n.nodeValue)) lista.push(n); }
+  lista.forEach(cambiarTexto);
+}
+function cambiarTexto(n){
+  var p = n.parentNode; if (!p || p.nodeType !== 1 || SIN_EMO[p.nodeName] || p.namespaceURI !== 'http://www.w3.org/1999/xhtml' || p.closest('[contenteditable],svg')) return;
+  var trozos = partirEmojis(n.nodeValue); if (!trozos.some(function(t){ return t.emoji; })) return;
+  var f = document.createDocumentFragment();
+  trozos.forEach(function(t){
+    if (t.texto != null) f.appendChild(document.createTextNode(t.texto));
+    else { var tmp = document.createElement('span'); tmp.innerHTML = emoHTML(t); f.appendChild(tmp.firstChild); }
+  });
+  p.replaceChild(f, n);
+}
+if (typeof MutationObserver !== 'undefined' && document.body){
+  cambiarEmojis(document.body);
+  new MutationObserver(function(ms){
+    ms.forEach(function(m){
+      if (m.type === 'characterData') cambiarEmojis(m.target);
+      else m.addedNodes.forEach(cambiarEmojis);
+    });
+  }).observe(document.body, { childList:true, subtree:true, characterData:true });
+}
 function ico(k){ return '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' + ICO[k] + '</svg>'; }
 
 /* ================= odómetro ================= */

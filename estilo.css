@@ -999,3 +999,21 @@ a.ref-cerrada{text-decoration:line-through;opacity:.75}
 .salud-clientes .fila.salud-info .salud-punto{background:var(--tenue)}
 .res-linea.otras p{font-size:15px;color:var(--suave)}
 .t-tu,.f-tu{cursor:pointer}
+
+/* ---------- los emoticones, en iconos propios en todo el panel (3-dic) ----------
+   La misma pastilla que «Hecho», «Falta» y «Tú» del resumen, medida en «em» para que vaya bien en un
+   título grande y en una línea pequeña. El icono, siempre en tinta oscura: los fondos de color son
+   claros también en modo oscuro; el neutro («papel») sigue al tema. */
+.emo{display:inline-grid;place-items:center;width:1.32em;height:1.32em;margin:0 .12em;border:1.5px solid var(--borde);border-radius:.36em;vertical-align:-.3em;color:#211F26;line-height:1;flex:none}
+.emo .ico{width:.86em;height:.86em;stroke-width:2.6}
+.et-ok{background:var(--ok)}
+.et-falta{background:var(--falta)}
+.et-lima{background:var(--lima)}
+.et-lila{background:var(--p-momodoc)}
+.et-rojo{background:#F05A5A}
+.et-papel{background:var(--papel);color:var(--texto)}
+.emo-punto{display:inline-block;width:.74em;height:.74em;margin:0 .14em;border:1.5px solid var(--borde);border-radius:50%;vertical-align:-.06em;flex:none}
+.ep-rojo{background:#F05A5A}.ep-naranja{background:#FF9F43}.ep-amarillo{background:var(--falta)}.ep-verde{background:var(--ok)}
+.ep-azul{background:#6C8CFF}.ep-lila{background:#B392F0}.ep-blanco{background:var(--papel)}.ep-negro{background:#211F26}
+/* Dentro de un botón o una ficha de color, el icono neutro toma el color del texto de ese sitio. */
+.btn .emo.et-papel,.chip .emo.et-papel{background:transparent}
