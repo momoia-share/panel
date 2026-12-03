@@ -179,7 +179,7 @@ export function crearTablero(llave){
       if (!t) return Promise.reject(new ErrorTablero('datos', 'No hay nada que apuntar.'));
       return pedir(base + '/issues', { method:'POST', body:{ title:t.slice(0, 200), body:String(texto || ''), labels:etiquetasApunte(producto) } });
     },
-    /* Un encargo a un agente: una tarea con `🚀 hazla ya` y `🤖 agente` (y nada más). */
+    /* Un encargo a un agente: una tarea con `🤖 agente` (y nada más); `🚀 hazla ya` lo pone el panel después (una sola pasada de la rutina, 3-dic). */
     lanzarAgente:(titulo, texto) => pedir(base + '/issues', { method:'POST', body:{ title:String(titulo).slice(0, 200), body:String(texto || ''), labels:etiquetasAgente() } }),
     /* «Deshacer» de lo apuntado: se cierra como «no planeada» con una nota (esta llave no puede borrar). */
     cerrarSinHacer:(n, nota) => pedir(base + '/issues/' + (+n) + '/comments', { method:'POST', body:{ body:String(nota) } })

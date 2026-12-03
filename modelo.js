@@ -620,7 +620,8 @@ export function etiquetasApunte(producto){
 export const RUTINA_HAZLA = true;
 export function etiquetasConHazla(etiquetas){ return etiquetas.includes(ETQ.hazla) ? etiquetas.slice() : etiquetas.concat([ETQ.hazla]); }
 export function etiquetasSinHazla(etiquetas){ return etiquetas.filter(x => x !== ETQ.hazla); }
-export function etiquetasAgente(){ return [ETQ.hazla, ETQ.agente]; }
+/* Solo `🤖 agente` al crearla: `🚀 hazla ya` se pone después, en otra llamada (una sola pasada de la rutina). */
+export function etiquetasAgente(){ return [ETQ.agente]; }
 export function textoHazla(instrucciones){
   const i = String(instrucciones || '').trim();
   return '🚀 **Hazla ya.**' + (i ? ' ' + i : '') + '\n\n' +

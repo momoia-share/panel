@@ -1632,10 +1632,18 @@ async function hazlaYa(nn, btn){
   PIDIENDO[nn] = 1; ocupando(btn, true);
   var com = null, volver = null;
   try {
-    var antes = await cambiarTarea(nn, function(i){ return { labels:etiquetasConHazla(nombresEtq(i)) }; }, null);
-    if (!antes) return;
+    /* La nota antes que la etiqueta (revisor, 3-dic): la etiqueta lanza a Claude al momento, y sin la
+       nota la rutina saldría por «no consta que lo pidieras». Sin nota, no se pide. */
     try { com = await TAB.comentar(nn, conMarca(textoHazla(ins))); volver = anotarMio(nn, com); }
-    catch (e){ avisoError(e, 'Se puso «Hazla ya», pero no se pudo dejar la nota'); }
+    catch (e){ avisoError(e, 'No se ha pedido: no se pudo dejar la nota'); return; }
+    var antes = null;
+    try { antes = await cambiarTarea(nn, function(i){ return { labels:etiquetasConHazla(nombresEtq(i)) }; }, null); }
+    catch (e){ avisoError(e, 'No se ha pedido'); }
+    if (!antes){
+      /* Sin la etiqueta, la nota sobra: una sesión la leería como una orden de Jota. */
+      try { await TAB.borrarComentario(com.id); if (volver) volver(); } catch (_) { tostada('<b>Ojo:</b> quedó la nota «Hazla ya» en la tarea ' + nn + ' sin pedirse. Bórrala en el tablero.', { gesto:'duda' }); } // callado: se avisa con la tostada
+      return;
+    }
     BORRADOR_HAZLA[nn] = '';
     tostada(RUTINA_HAZLA ? '<b>Pedido: Claude la hará.</b> Lo sigues en «Pedido a Claude», en Hoy. Te pedirá el OK si es de riesgo y te aviso al móvil cuando acabe.'
       : '<b>Pedido y apuntado en la tarea.</b> Todavía no hay quien lo recoja (falta tu OK para poner la rutina): mientras tanto sigue en lo tuyo.', { gesto:'hecho', deshacer:function(){ quitarHazla(nn, com && com.id, volver); } });
@@ -1767,7 +1775,7 @@ function seccionAgentes(r){
   }).join('') + '</div>' : '<div class="vacio">' + momo('var(--lima)', 40, { vivo:false }) + '<span>Todavía no has lanzado ninguno.</span></div>';
   r.cuerpo = '<section class="grupo"><div class="grupo-cab"><h2>Lánzalos cuando quieras</h2></div>' + tarjetas + '</section>' +
     '<section class="grupo"><div class="grupo-cab"><h2>Lo que han hecho</h2><span class="cnt mono">' + hechos.length + '</span><span class="nota">Lo de los últimos siete días</span></div>' + lista + '</section>' +
-    '<p class="th-nota">' + (RUTINA_HAZLA ? 'Los recoge la rutina «Hazla ya» de Claude en la nube, una vez por hora. Te aviso al móvil cuando acaben.' : 'Los recogerá la rutina «Hazla ya» de Claude en la nube cuando des el OK para ponerla. Hasta entonces, lo que lances espera en el tablero.') + '</p>';
+    '<p class="th-nota">' + (RUTINA_HAZLA ? 'Los recoge la rutina «Hazla ya» de Claude en la nube, al momento (y repasa cada hora). Te aviso al móvil cuando se pone y cuando acaba.' : 'Los recogerá la rutina «Hazla ya» de Claude en la nube cuando des el OK para ponerla. Hasta entonces, lo que lances espera en el tablero.') + '</p>';
   return r;
 }
 async function lanzarAgente(id, btn){
@@ -1780,6 +1788,12 @@ async function lanzarAgente(id, btn){
   try {
     var nueva = await TAB.lanzarAgente(titulo, conMarca(textoAgente(a, dicho, cuando)));
     ISSUES.set(nueva.number, recortar(nueva)); AGN.abierto = null; AGN.dicho = '';
+    /* `🚀 hazla ya` va después, en otra llamada (revisor, 3-dic): creada con las dos etiquetas, GitHub
+       manda tres avisos y la rutina arrancaba tres veces a la vez. Así arranca una. */
+    var puesta = null;
+    try { puesta = await cambiarTarea(nueva.number, function(i){ return { labels:etiquetasConHazla(nombresEtq(i)) }; }, null); }
+    catch (e){ avisoError(e, 'Se creó el encargo, pero no se pudo lanzar'); }
+    if (!puesta){ try { await cancelarAgente(nueva.number); } catch (_) {} return; } // callado: cancelarAgente avisa si falla
     tostada('<b>Lanzado: «' + esc(a.nombre) + '».</b> ' + (RUTINA_HAZLA ? 'Lo recoge Claude en la nube; el resultado sale aquí.' : 'Queda apuntado; lo hará Claude cuando se ponga la rutina.'), { gesto:'hecho', deshacer:function(){ cancelarAgente(nueva.number); } });
     refrescar();
   } catch (e){ avisoError(e, 'No se ha lanzado'); }
