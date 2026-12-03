@@ -194,6 +194,17 @@ export function fichaViva(issue){
   if (l.includes(ETQ.foco) || l.includes(ETQ.ideas)) return true;
   return !!issue && issue.state === 'open' && (l.includes(ETQ.decidir) || l.includes('espera: jota'));
 }
+/* Un «#N» del texto de una tarea: ¿sigue abierta? Lo de una ficha vieja («Antes: decide #70») se lee
+   como pendiente aunque la #70 se cerrara hace semanas (3-dic). Se sabe por lo leído (todas las abiertas
+   están en `abiertas`: la lista nunca se lee a medias) o por lo que se preguntó de esa tarea. null = no
+   se sabe todavía; entonces no se dice nada. */
+export function estadoDeRef(n, abiertas, cerradas, leidas){
+  if (abiertas && abiertas.has(n)) return 'abierta';
+  if (cerradas && cerradas.has(n)) return 'cerrada';
+  const l = leidas && leidas.get(n);
+  if (!l || l === '?') return null;
+  return l.pull_request ? 'otra' : l.state === 'closed' ? 'cerrada' : l.state === 'open' ? 'abierta' : null;
+}
 /* La letra que se eligió, de los comentarios. Manda el más nuevo de Jota o de una sesión (de nadie más),
    posterior a la ficha si se sabe su día, que nombre una letra de la ficha: si dice cuál con la forma
    de siempre («Decidido por Jota el 11-nov: B», «Decidido B», o Jota contestando «B» / «B. Y además…»),

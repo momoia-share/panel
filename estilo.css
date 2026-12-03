@@ -918,3 +918,6 @@ input,textarea,select{font-size:16px!important}
 .ficha-vieja{margin:12px 0;border:2px dashed var(--borde);border-radius:12px;padding:10px 14px}
 .ficha-vieja>summary{cursor:pointer;font:700 13px/1.3 var(--f-mono);color:var(--suave);min-height:28px;display:flex;align-items:center}
 .ficha-vieja[open]>summary{margin-bottom:8px}
+/* Un «#N» que ya está cerrado (la #192 decía «Antes: decide #70», cerrada desde el 19-nov) */
+a.ref-cerrada{text-decoration:line-through;opacity:.75}
+.ref-nota{font-size:.88em;color:var(--suave);white-space:nowrap}

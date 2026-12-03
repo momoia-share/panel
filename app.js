@@ -4,7 +4,7 @@
    se escribe en el tablero de verdad (tablero.js). */
 import { PRODUCTOS, URL_TABLERO, MESES, MESES_L, ETQ, tareaDeIssue, parseFecha as leerFecha, fmtCorta as escribirFecha,
   tituloConFecha, etiquetasConUrgencia, etiquetasConFecha, leerFoco, leerCajon, fichaDe, letrasDe, origen, contestada,
-  conMarca, md, esc, enLinea, finHazla, semanasAtras, serieSemanas, TAREA_SEO, leerInformeSEO, leerRetoquesSEO, TAREA_DOCS, leerDocs as leerDocsTarea, enlaceDoc, leerSalud, TAREA_SALUD, ingresosDe, partirTitulo, fechaFicha, partirFicha, fichaViva, letraDecidida, resumenUltimo, tituloDeApunte, TITULO_HOJA, leerHoja, estadoHoja, comentarioRecado, RUTINA_HAZLA, TAREA_SESIONES, leerEstadoSesiones, etiquetasConHazla, etiquetasSinHazla, textoHazla, textoAgente, agenteDe, leerVistos, conVistos, avisosCampana, TAREA_APARATOS, TAREA_VISTOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato } from './modelo.js';
+  conMarca, md, esc, enLinea, finHazla, semanasAtras, serieSemanas, TAREA_SEO, leerInformeSEO, leerRetoquesSEO, TAREA_DOCS, leerDocs as leerDocsTarea, enlaceDoc, leerSalud, TAREA_SALUD, ingresosDe, partirTitulo, fechaFicha, partirFicha, fichaViva, letraDecidida, estadoDeRef, resumenUltimo, tituloDeApunte, TITULO_HOJA, leerHoja, estadoHoja, comentarioRecado, RUTINA_HAZLA, TAREA_SESIONES, leerEstadoSesiones, etiquetasConHazla, etiquetasSinHazla, textoHazla, textoAgente, agenteDe, leerVistos, conVistos, avisosCampana, TAREA_APARATOS, TAREA_VISTOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato } from './modelo.js';
 import { crearTablero, llaveValida } from './tablero.js';
 import { AGENTES, PUEDE } from './agentes.js';
 
@@ -2917,6 +2917,7 @@ async function cargar(){
     DESDE_CACHE = false;
     pintarTodo();
     if (primeraVez) aparecer();
+    marcarRefs(); /* lo que se dejó sin mirar mientras se enseñaba lo guardado */
     pintarFoto('ok');
     leerVistosPanel(); leerSesionesPanel(true); leerHojaPanel(true); leerAvance(); leerSEO(); leerSaludPanel(); leerDocsPanel();
   } catch (e){
@@ -2961,6 +2962,37 @@ async function abrirCerrada(nn, pend){
 /* Un enlace «#N» del texto de una tarea a otra que no está en lo leído (cerrada hace más de una
    semana): se abre aquí, tachada y con lo que se decidió, no en GitHub, donde su ficha parece
    pendiente (#70, 3-dic). Si Jota se fue a otro sitio mientras se leía, no se le lleva. */
+/* Los «#N» ya cerrados se marcan donde salgan (el mazo, una tarea, un comentario): tachados y «(ya
+   cerrada)». Jota veía en el mazo la #192, cuya ficha dice «Antes: decide #70», y la #70 lleva cerrada
+   desde el 19-nov (3-dic). De lo que no está en lo leído se pregunta una vez por tarea, de 4 en 4. */
+var REFS = new Map(), REFS_COLA = [], REFS_VAN = 0, REFS_REINTENTO = 120000;
+/* Lo cerrado que se conoce por lo leído. Si lo que se enseña es lo guardado de la última vez, nada:
+   una tarea pudo reabrirse desde entonces (revisor, 3-dic). */
+function cerradasConocidas(){ var c = new Set(); if (DESDE_CACHE) return c; CERRADAS.forEach(function(_, k){ c.add(k); }); HECHAS_AQUI.forEach(function(_, k){ c.add(k); }); VISTAS.forEach(function(_, k){ c.add(k); }); return c; }
+/* «PR #45», «commit #12»: es de otro repo, no una tarea del tablero. No se dice nada de su estado. */
+function esDeOtroRepo(a){ var p = a.previousSibling, t = p && p.nodeType === 3 ? p.textContent : ''; return /(?:\bPR|pull request|commit|rama|issue)\s*\(?\s*$/i.test(t.slice(-20)); }
+function marcarRefs(){
+  if (!TAB) return;
+  var cerr = cerradasConocidas(), ahora = Date.now();
+  $$('a[data-ref]:not([data-ref-marcado])').forEach(function(a){
+    if (esDeOtroRepo(a)){ a.dataset.refMarcado = '1'; return; }
+    var n = +a.dataset.ref, e = estadoDeRef(n, DESDE_CACHE ? null : ISSUES, cerr, REFS), r = REFS.get(n);
+    if (e === 'cerrada'){ a.dataset.refMarcado = '1'; a.classList.add('ref-cerrada'); a.title = 'Esta tarea ya está cerrada'; a.insertAdjacentHTML('afterend', '<span class="ref-nota"> (ya cerrada)</span>'); }
+    else if (e) a.dataset.refMarcado = '1';
+    else if (DESDE_CACHE && ISSUES.has(n)) return; /* abierta según lo guardado: se mira cuando llegue lo nuevo */
+    else if ((!r || (r.fallo && ahora - r.fallo > REFS_REINTENTO)) && REFS_COLA.indexOf(n) < 0 && INTERNAS().indexOf(n) < 0){ REFS.set(n, '?'); REFS_COLA.push(n); }
+  });
+  while (REFS_VAN < 4 && REFS_COLA.length){
+    var n = REFS_COLA.shift(); REFS_VAN++;
+    TAB.tarea(n).then(function(x){ REFS.set(this, x && x.state ? { state:x.state, pull_request:!!x.pull_request } : { fallo:Date.now() }); }.bind(n),
+      function(){ REFS.set(this, { fallo:Date.now() }); /* sin red o con error no se marca nada (no se dice «cerrada» sin saberlo); se vuelve a preguntar pasados 2 minutos */ }.bind(n))
+      .then(function(){ REFS_VAN--; marcarRefs(); }, function(){ REFS_VAN--; }); // callado: el contador siempre vuelve; lo que no se sabe, no se marca
+  }
+}
+/* Al llegar una lectura nueva, se vuelve a mirar lo que estaba sin marcar (los que fallaron, tras 2 min). */
+setInterval(function(){ if (REFS.size) marcarRefs(); }, REFS_REINTENTO);
+var refsPendiente = null;
+new MutationObserver(function(){ if (!refsPendiente) refsPendiente = setTimeout(function(){ refsPendiente = null; marcarRefs(); }, 60); }).observe(document.documentElement, { childList:true, subtree:true });
 var ABRIENDO_ENLACE = null;
 async function abrirDeEnlace(nn, el){
   if (ABRIENDO_ENLACE === nn) return; ABRIENDO_ENLACE = nn;
@@ -3058,7 +3090,7 @@ function desconectar(){
   DOCS.gen++; DOCS.estado = null; DOCS.error = null; DOCS.cuando = 0; DOCS.q = '';
   SES.estado = null; SES.error = null; HJ.estado = null; HJ.notas = {}; HJ.recien = {}; HJ.n = null;
   clearTimeout(VIS.t); VIS.estado = null; VIS.error = null; VIS.pendientes = new Set(); VIS.fallos = 0;
-  TAB = null; ISSUES = new Map(); CERRADAS = new Map(); HECHAS_AQUI = new Map(); VISTAS = new Map(); DET = new Map(); LEIDO = null;
+  TAB = null; ISSUES = new Map(); CERRADAS = new Map(); HECHAS_AQUI = new Map(); VISTAS = new Map(); REFS = new Map(); REFS_COLA = []; DET = new Map(); LEIDO = null;
   try { history.replaceState(null, '', '#inicio'); } catch (_) {}
   aplicarRuta({ sec:null, tarea:null });
   PINTADO = false; NARRADO = false;
