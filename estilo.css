@@ -115,8 +115,8 @@ kbd{font:600 11px/1 var(--f-mono);padding:3px 6px;border:1.5px solid currentColo
 
 /* ---------- inicio ---------- */
 .inicio{display:grid;gap:28px;padding:26px 0 80px;grid-template-columns:minmax(0,1.38fr) minmax(340px,.92fr);
-  grid-template-areas:"parte pila" "dest pila" "cifras pila"}
-.z-parte{grid-area:parte}.z-dest{grid-area:dest}.z-cifras{grid-area:cifras}.z-pila{grid-area:pila}
+  grid-template-rows:auto 1fr;grid-template-areas:"parte pila" "cifras pila"}
+.z-parte{grid-area:parte}.z-cifras{grid-area:cifras}.z-pila{grid-area:pila}
 .rotulo{display:flex;align-items:center;gap:10px;font:700 11.5px/1 var(--f-mono);letter-spacing:.12em;text-transform:uppercase;color:var(--suave);margin:0 0 14px}
 .rotulo::after{content:"";flex:1;height:2px;background:var(--borde);opacity:.18}
 .rotulo .foto{letter-spacing:.04em;text-transform:none;font-weight:600;padding:4px 8px;border:1.5px dashed var(--suave);border-radius:7px}
@@ -568,7 +568,7 @@ button.cifra:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--sombra)}
   .cifras{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media (max-width:760px){
-  .inicio{grid-template-columns:minmax(0,1fr);grid-template-areas:"parte" "dest" "pila" "cifras";gap:30px;padding-top:18px}
+  .inicio{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"parte" "pila" "cifras";gap:30px;padding-top:18px}
   .barra .dentro{height:56px;gap:8px}
   .barra-fecha,.marca-nombre em{display:none}
   .btn-buscar{min-width:0;width:42px;padding:0;justify-content:center}
@@ -737,7 +737,7 @@ input,textarea,select{font-size:16px!important}
 .inicio.leyendo .esq-tarjeta:nth-child(n){animation:none}
 /* La pantalla aparece una vez, por partes. */
 .inicio.aparece>section{animation:aparece .6s cubic-bezier(.2,1.15,.3,1) both}
-.inicio.aparece>.z-dest{animation-delay:.06s}.inicio.aparece>.z-cifras{animation-delay:.12s}.inicio.aparece>.z-pila{animation-delay:.1s}
+.inicio.aparece>.z-cifras{animation-delay:.12s}.inicio.aparece>.z-pila{animation-delay:.1s}
 @keyframes aparece{from{opacity:0;transform:translateY(14px) scale(.985)}}
 /* Lo que cambió al leer otra vez: un destello lima y nada más. */
 /* «esto cambió»: un aro lima que se apaga. Solo se anima su opacidad (no repinta la tarjeta: antes

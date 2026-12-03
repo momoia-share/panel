@@ -533,7 +533,6 @@ function actualizarParte(){
    y entonces dice a qué hora se leyó. Las lecturas siguientes solo cambian lo que cambió. */
 var LECTURA = null, RESERVA = null, FUENTE = new WeakMap();
 function pintarEsqueleto(){
-  $('#destacadas').innerHTML = '<div class="esq esq-ticket"></div><div class="esq esq-ticket"></div><div class="esq esq-ticket"></div>';
   $('#cifras').innerHTML = '<div class="esq esq-cifra"></div><div class="esq esq-cifra"></div><div class="esq esq-cifra"></div><div class="esq esq-cifra"></div>';
   $('#pila').innerHTML = ORDEN_PILA.slice(0, 7).map(function(){ return '<div class="esq esq-tarjeta"></div>'; }).join('');
   if ($('#rejilla') && !$('#rj-g-hoy')) $('#rejilla').innerHTML = '<div class="rj-baldosas">' + ORDEN_PILA.slice(0, 9).map(function(id){ return '<div class="esq esq-baldosa' + (RJ.anchas[id] ? ' ancha' : '') + '"></div>'; }).join('') + '</div>';
@@ -607,13 +606,9 @@ async function responder(i){
   r.hacer();
 }
 
-/* ---------- inicio: destacadas, cifras, sesiones ---------- */
-function pintarDestacadas(){
-  var top = primeras();
-  var cambiados = ponerHijos($('#destacadas'), top.length ? top.map(function(t){ return ticket(t, { grande:true, porque:porque(t) }); }).join('')
-    : '<div class="vacio">' + momo('var(--lima)', 40, { vivo:false, estado:'hecho' }) + '<span>Nada urgente hoy. Buen día para lo del foco.</span></div>');
-  cambiados.forEach(function(el){ tacharHechas(el); });
-}
+/* ---------- inicio: cifras ----------
+   «Lo primero de hoy» (las tres tarjetas de arriba) se quitó el 3-dic. Jota: «si quiero verlas solo tengo
+   que entrar en HOY, así que me parece que engorran un poco». Siguen en la sección Hoy. */
 function pintarCifras(){
   var c = cuentas();
   var cf = [
@@ -2644,7 +2639,7 @@ async function pasarAlFoco(clave, i){
 /* ================= refresco general ================= */
 function refrescar(o){
   calcular();
-  pintarDestacadas(); pintarCifras(); pintarPila();
+  pintarCifras(); pintarPila();
   tacharHechas($('#inicio'));
   pintarInsignia();
   if (NARRADO) actualizarParte();
@@ -2970,7 +2965,7 @@ async function cargar(){
   } finally { if (CARGANDO === gen) CARGANDO = false; }
 }
 function pintarError(e){
-  ['#destacadas', '#cifras', '#pila', '#rejilla'].forEach(function(s){ if ($(s + ' .esq')) $(s).innerHTML = ''; });
+  ['#cifras', '#pila', '#rejilla'].forEach(function(s){ if ($(s + ' .esq')) $(s).innerHTML = ''; });
   $('#chat').innerHTML = '';
   burbuja('No he podido leer el tablero. ' + esc(e && e.message || '') + ' <button class="btn btn-chico" type="button" data-recargar>Probar otra vez</button>');
   gesto(narrador, 'falta');
@@ -3049,7 +3044,7 @@ async function abrirDeEnlace(nn, el){
 function pintarTodo(){
   calcular();
   if (!PINTADO){
-    pintarRespuestas(); pintarDestacadas(); pintarCifras(); pintarPila();
+    pintarRespuestas(); pintarCifras(); pintarPila();
     tacharHechas($('#inicio'));
     pintarInsignia();
     PINTADO = true;
