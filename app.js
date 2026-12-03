@@ -74,11 +74,11 @@ function tareaViva(i, hecha){
       var ff = fechaFicha(i.body, HOY), pd = i.decidirDesde ? new Date(i.decidirDesde) : null, desde = ff && pd ? (pd > ff ? pd : ff) : (pd || ff);
       if (contestada(ud, desde)) dec = { tipo:'decidida', texto:resumenComentario(ud.body || ud.texto) };
     }
-  } else if (b.espera === 'jota' && !hecha && contestada(i.ultimo, i.esperaDesde ? new Date(i.esperaDesde) : null)){
+  } else if (b.espera === 'jota' && !hecha && contestada(i.ultimo !== undefined ? i.ultimo : ULTIMO[b.n], i.esperaDesde ? new Date(i.esperaDesde) : null)){
     /* Jota ya escribió lo suyo: espera a que una sesión lo lea. Vuelve a «te toca» cuando escriba
        Claude (entonces el último comentario ya no es suyo). Sale de leer el tablero: igual en todos
        los aparatos. */
-    dec = { tipo:'contestada', texto:resumenComentario(i.ultimo.texto || i.ultimo.body) };
+    var ue = i.ultimo !== undefined ? i.ultimo : ULTIMO[b.n]; dec = { tipo:'contestada', texto:resumenComentario(ue.texto || ue.body) };
   }
   b.actualizada = diaLocal(i.updated_at) || b.actualizada;
   b.hoja = String(i.title || '').indexOf(TITULO_HOJA) === 0;
@@ -1682,21 +1682,21 @@ async function hazlaYa(nn, btn){
   var ins = ($('#th-hazla') && $('#th-hazla').value.trim()) || '';
   if (OCUPADO[nn] || PIDIENDO[nn]) return;
   PIDIENDO[nn] = 1; ocupando(btn, true);
-  var com = null;
+  var com = null, volver = null;
   try {
     var antes = await cambiarTarea(nn, function(i){ return { labels:etiquetasConHazla(nombresEtq(i)) }; }, null);
     if (!antes) return;
-    try { com = await TAB.comentar(nn, conMarca(textoHazla(ins))); var iss = ISSUES.get(nn); if (iss && iss.ultimo !== undefined) ponerUltimo(nn, resumenUltimo(com)); }
+    try { com = await TAB.comentar(nn, conMarca(textoHazla(ins))); volver = anotarMio(nn, com); }
     catch (e){ avisoError(e, 'Se puso «Hazla ya», pero no se pudo dejar la nota'); }
     BORRADOR_HAZLA[nn] = '';
     tostada(RUTINA_HAZLA ? '<b>Pedido: Claude la hará.</b> La recoge la rutina «Hazla ya»; te pedirá el OK si es de riesgo y te aviso al móvil cuando acabe.'
-      : '<b>Pedido y apuntado en la tarea.</b> Todavía no hay quien lo recoja (falta tu OK para poner la rutina): mientras tanto sigue en lo tuyo.', { gesto:'hecho', deshacer:function(){ quitarHazla(nn, com && com.id); } });
+      : '<b>Pedido y apuntado en la tarea.</b> Todavía no hay quien lo recoja (falta tu OK para poner la rutina): mientras tanto sigue en lo tuyo.', { gesto:'hecho', deshacer:function(){ quitarHazla(nn, com && com.id, volver); } });
     refrescar();
   } catch (e){ avisoError(e, 'No se ha pedido'); }
   finally { delete PIDIENDO[nn]; ocupando(btn, false); }
 }
 var BORRADOR_HAZLA = {};
-async function quitarHazla(nn, comId){
+async function quitarHazla(nn, comId, volver){
   try {
     var a = await cambiarTarea(nn, function(i){ return { labels:etiquetasSinHazla(nombresEtq(i)) }; }, null);
     if (!a) return;
@@ -1704,7 +1704,7 @@ async function quitarHazla(nn, comId){
     var quedo = false;
     try {
       if (!comId){ var cs = await TAB.comentarios(nn); var h = cs.filter(function(c){ return /<!--\s*hazla-ya\s*-->/.test(c.body || '') && origen(c) === 'panel'; }).pop(); comId = h && h.id; }
-      if (comId) await TAB.borrarComentario(comId);
+      if (comId){ await TAB.borrarComentario(comId); if (volver) volver(); }
     } catch (_) { quedo = true; }
     DET.delete(nn); if (ruta.tarea === nn) cargarDetalle(nn, true);
     tostada(quedo ? '<b>Quitada la etiqueta, pero la nota «Hazla ya» sigue en la tarea.</b> Bórrala en el tablero, o una sesión podría hacerla.' : '<b>Ya no.</b> Quitado «Hazla ya» y su nota.', { gesto:quedo ? 'falta' : 'contenta' }); refrescar();
@@ -2116,18 +2116,18 @@ async function accionMazo(tipo){
       }
       var btn = tipo === 'nolose' ? $('[data-dec="nolose"]', c) : $('#decidir-ok');
       ocupando(btn, true);
-      var antes = ULTIMO[nn], com;
+      var com;
       try { com = await TAB.comentar(nn, conMarca(texto)); }
       finally { ocupando(btn, false); }
-      ULTIMO[nn] = com;
+      var volver = anotarMio(nn, com);
       if (tipo === 'nolose'){
         gesto(mp, 'falta');
         if (MOV()){ c.classList.add('girada'); await espera(900); await animar(c, [{ transform:'rotateY(180deg)' }, { transform:'rotateY(180deg) translateX(130%) rotate(10deg)' }], { duration:300, easing:'cubic-bezier(.5,0,.75,0)', fill:'forwards' }); }
-        tostada('<b>Apuntado en la tarea: «No lo sé».</b> Una sesión se lo pregunta a quien lo sepa.', { gesto:'falta', deshacer:function(){ deshacerComentario(nn, com.id, function(){ ULTIMO[nn] = antes; }); } });
+        tostada('<b>Apuntado en la tarea: «No lo sé».</b> Una sesión se lo pregunta a quien lo sepa.', { gesto:'falta', deshacer:function(){ deshacerComentario(nn, com.id, volver); } });
       } else {
         gesto(mp, 'contenta');
         if (MOV()) await animar(c, [{ transform:'none' }, { transform:'translateX(130%) rotate(14deg)' }], { duration:300, easing:'cubic-bezier(.5,0,.75,0)', fill:'forwards' });
-        tostada('<b>Apuntado en la tarea: «' + esc(texto) + '».</b> Una sesión lo aplica con /decidir.', { gesto:'hecho', deshacer:function(){ deshacerComentario(nn, com.id, function(){ ULTIMO[nn] = antes; }); } });
+        tostada('<b>Apuntado en la tarea: «' + esc(texto) + '».</b> Una sesión lo aplica con /decidir.', { gesto:'hecho', deshacer:function(){ deshacerComentario(nn, com.id, volver); } });
       }
     }
   } catch (e){ avisoError(e, 'No se ha apuntado nada'); ocupadoMazo = false; return; }
@@ -2198,7 +2198,10 @@ function refrescarSeccion(o){
   if ($('#agente-dicho')) AGN.dicho = $('#agente-dicho').value;
   var id = h.dataset.sec, s = construirSeccion(id), cuerpo = $('#hoja-cuerpo');
   var valorAct = idAct ? $('#' + idAct).value : null;
+  /* Si Jota estaba decidiendo en el mazo, la carta vuelve igual: abierta, con su letra y lo escrito. */
+  var ct = $('#carta-top'), decid = ct && ct.classList.contains('decidiendo') ? { n:ct.dataset.n, letra:ct.dataset.eleccion || '', txt:$('#decidir-texto') ? $('#decidir-texto').value : '' } : null;
   cuerpo.innerHTML = s.cuerpo;
+  if (decid){ var nc = $('#carta-top'); if (nc && nc.dataset.n === decid.n){ nc.classList.add('decidiendo'); if (decid.letra){ nc.dataset.eleccion = decid.letra; $$('[data-letra]', nc).forEach(function(b){ b.setAttribute('aria-pressed', b.dataset.letra === decid.letra); }); } var ti = $('#decidir-texto'); if (ti) ti.value = decid.txt; } }
   /* Lo que se estaba escribiendo sigue igual y con el cursor en su sitio (no se cierra el teclado). */
   if (idAct){ var nv = $('#' + idAct); if (nv){ if (valorAct != null && nv.value !== valorAct) nv.value = valorAct; nv.focus({ preventScroll:true }); if (selA) try { nv.setSelectionRange(selA[0], selA[1]); } catch (_) {} } } // callado: no todos los campos admiten cursor
   $('#hoja-cuentas').innerHTML = s.cuentas;
@@ -2406,7 +2409,16 @@ function avisoError(e, que){
   if (e && e.tipo === 'llave') pantallaLlave(m);
 }
 function fresca(nn){ return TAB.tarea(nn).then(function(i){ if (i.state !== 'open') { var er = new Error('Esa tarea ya no está abierta en el tablero.'); er.tipo = 'datos'; throw er; } return i; }); }
-function guardarIssue(i){ if (i.state === 'open') ISSUES.set(i.number, recortar(i)); }
+/* Lo que vuelve de cambiar una tarea (REST) no trae su último comentario ni desde cuándo espera a
+   Jota: se conserva lo que ya se sabía, o una tarea contestada volvería a «te toca» al aplazarla
+   (revisor, 3-dic). Y una lectura que empezó antes del cambio no lo pisa (CAMBIADAS). */
+var CAMBIADAS = new Map();
+function guardarIssue(i){
+  if (i.state !== 'open') return;
+  var v = ISSUES.get(i.number) || HECHAS_AQUI.get(i.number), r = recortar(i);
+  if (v){ r.ultimo = v.ultimo; r.esperaDesde = v.esperaDesde; r.decidirDesde = v.decidirDesde; }
+  ISSUES.set(i.number, r); CAMBIADAS.set(i.number, { i:r, cuando:Date.now() });
+}
 
 async function marcarHecha(nn, btn){
   if (HECHAS_AQUI.has(nn)) return;
@@ -2423,7 +2435,10 @@ async function marcarHecha(nn, btn){
   catch (_){ faltaNota = true; }
   if (nota && com && $('#th-com')) $('#th-com').value = '';
   if (com) COM_CIERRE[nn] = com.id;
-  ISSUES.delete(nn); HECHAS_AQUI.set(nn, recortar(cerrada)); CERRADAS.set(nn, recortar(cerrada));
+  var hh = recortar(cerrada), vv = ISSUES.get(nn);
+  if (vv){ hh.ultimo = vv.ultimo; hh.esperaDesde = vv.esperaDesde; hh.decidirDesde = vv.decidirDesde; }
+  hh.cerradaAqui = Date.now();
+  ISSUES.delete(nn); HECHAS_AQUI.set(nn, hh); CERRADAS.set(nn, recortar(cerrada));
   DET.delete(nn);
   delete OCUPADO[nn];
   gesto($('#momo-tarea'), 'hecho'); gesto(narrador, 'hecho');
@@ -2442,7 +2457,7 @@ async function deshacerHecha(nn, comId){
   try {
     var i = await TAB.reabrir(nn), notaQueda = false;
     if (comId){ try { await TAB.borrarComentario(comId); } catch (_){ notaQueda = true; } }
-    HECHAS_AQUI.delete(nn); CERRADAS.delete(nn); delete COM_CIERRE[nn]; guardarIssue(i); DET.delete(nn);
+    guardarIssue(i); HECHAS_AQUI.delete(nn); CERRADAS.delete(nn); delete COM_CIERRE[nn]; DET.delete(nn);
     tostada('<b>Deshecho.</b> Vuelve a estar abierta en el tablero.' + (notaQueda ? ' Pero no se pudo borrar la nota «✅ Hecho»: bórrala en el tablero o escribe que sigue abierta.' : ''), { gesto:notaQueda ? 'falta' : 'contenta' });
     refrescar();
   } catch (e){ avisoError(e, 'No se ha podido deshacer'); }
@@ -2514,20 +2529,31 @@ async function comentar(nn, btn){
   catch (e){ avisoError(e, 'No se ha publicado'); return; }
   finally { delete OCUPADO[nn]; ocupando(btn, false); }
   a.value = '';
-  var antesD = ULTIMO.hasOwnProperty(nn) ? ULTIMO[nn] : undefined, iss = ISSUES.get(nn), antesU = iss ? iss.ultimo : undefined, eraMia = T(nn) && esMia(T(nn));
-  if (ULTIMO.hasOwnProperty(nn) || (T(nn) && T(nn).decidir)) ULTIMO[nn] = com;
-  if (iss && iss.ultimo !== undefined) ponerUltimo(nn, resumenUltimo(com));
+  var eraMia = T(nn) && esMia(T(nn)), volver = anotarMio(nn, com);
   calcular();
   var sale = eraMia && T(nn) && !esMia(T(nn));
   tostada('<b>Publicado en la tarea.</b> ' + (sale ? 'Sale de «te toca» hasta que una sesión lo lea.' : 'Las sesiones lo leen como una instrucción tuya.'), { gesto:'contenta', deshacer:function(){
-    deshacerComentario(nn, com.id, function(){ if (antesD === undefined) delete ULTIMO[nn]; else ULTIMO[nn] = antesD; if (antesU !== undefined) ponerUltimo(nn, antesU); });
+    deshacerComentario(nn, com.id, volver);
   } });
   cargarDetalle(nn, true);
   refrescar();
 }
 /* Lo que se cambió aquí del último comentario de una tarea: una lectura que empezó antes no lo pisa. */
 var RECIENTES = new Map();
-function ponerUltimo(nn, u){ RECIENTES.set(nn, { u:u, cuando:Date.now() }); var i = ISSUES.get(nn); if (i) i.ultimo = u; }
+function ponerUltimo(nn, u){ RECIENTES.set(nn, { u:u, cuando:Date.now() }); var i = ISSUES.get(nn); if (i && i.ultimo !== undefined) i.ultimo = u; ULTIMO[nn] = u; }
+/* Lo que Jota acaba de escribir desde el panel pasa a ser el último comentario de la tarea, en
+   todos los sitios a la vez (mazo, «te toca», Lo primero, el parte, la campana), sin esperar a la
+   próxima lectura. Devuelve cómo dejarlo como estaba (para «Deshacer»). Jota, 3-dic: «contesto y
+   me sigue saliendo la misma». */
+function anotarMio(nn, com){
+  var iss = ISSUES.get(nn), antesU = iss ? iss.ultimo : undefined, antesD = ULTIMO.hasOwnProperty(nn) ? ULTIMO[nn] : undefined;
+  ponerUltimo(nn, resumenUltimo(com));
+  return function(){
+    RECIENTES.set(nn, { u:antesU !== undefined ? antesU : antesD, cuando:Date.now() });
+    var i = ISSUES.get(nn); if (i && i.ultimo !== undefined) i.ultimo = antesU === undefined ? null : antesU;
+    if (antesD === undefined) delete ULTIMO[nn]; else ULTIMO[nn] = antesD;
+  };
+}
 var MENU = null, PEDIDAS = {};
 function cerrarMenu(){ if (MENU){ MENU.remove(); MENU = null; } }
 function menuFoco(boton, clave){
@@ -2555,8 +2581,9 @@ async function pasarAlFoco(clave, i){
   var com;
   try { com = await TAB.comentar(nn, conMarca(texto)); }
   catch (e){ avisoError(e, 'No se ha pedido'); return; }
+  var volver = anotarMio(nn, com);
   PEDIDAS[clave] = 1;
-  tostada('<b>Pedida al foco:</b> «' + esc(meta.t) + '». Queda escrito en el tablero y una sesión la mete en el foco.', { gesto:'contenta', deshacer:function(){ deshacerComentario(nn, com.id, function(){ delete PEDIDAS[clave]; }); } });
+  tostada('<b>Pedida al foco:</b> «' + esc(meta.t) + '». Queda escrito en el tablero y una sesión la mete en el foco.', { gesto:'contenta', deshacer:function(){ deshacerComentario(nn, com.id, function(){ delete PEDIDAS[clave]; volver(); }); } });
   refrescar();
 }
 
@@ -2784,13 +2811,22 @@ function pintarFoto(estado){
 function aplicarLectura(x){
   ISSUES = new Map(x.abiertas.map(function(i){ return [i.number, i]; }));
   CERRADAS = new Map(x.cerradas.map(function(i){ return [i.number, i]; }));
-  HECHAS_AQUI.forEach(function(i, nn){ if (ISSUES.has(nn)) HECHAS_AQUI.delete(nn); else CERRADAS.set(nn, i); });
+  CAMBIADAS.forEach(function(c, nn){
+    if (c.cuando > (x.empezada || x.leido || 0)){ var f = ISSUES.get(nn); if (HECHAS_AQUI.has(nn)) return; if (f) ISSUES.set(nn, Object.assign({}, c.i, { ultimo:f.ultimo, esperaDesde:f.esperaDesde, decidirDesde:f.decidirDesde })); else { ISSUES.set(nn, c.i); CERRADAS.delete(nn); } }
+    else CAMBIADAS.delete(nn);
+  });
+  /* Cerrada aquí: si la lectura empezó antes del cierre y la trae abierta, manda lo de aquí; si
+     empezó después y la trae abierta, es que alguien la reabrió. */
+  HECHAS_AQUI.forEach(function(i, nn){
+    if (ISSUES.has(nn) && !(i.cerradaAqui > (x.empezada || x.leido || 0))) HECHAS_AQUI.delete(nn);
+    else { ISSUES.delete(nn); CERRADAS.set(nn, i); }
+  });
   FOCO_EST = new Map(x.focoEst || []);
   /* El último comentario viene en la misma lista (por GraphQL). Si se leyó por el camino antiguo o
      es una caché de antes, no se sabe: se dice, y todo cuenta como si le tocara. */
   ULT_SABIDO = x.abiertas.length > 0 && x.abiertas.every(function(i){ return i.ultimo !== undefined; });
   ULTIMO = x.ultimo || {}; DEC_SABIDO = !!x.decSabido || ULT_SABIDO;
-  RECIENTES.forEach(function(r, nn){ if (r.cuando > (x.empezada || x.leido || 0)){ var i = ISSUES.get(nn); if (i) i.ultimo = r.u; } else RECIENTES.delete(nn); });
+  RECIENTES.forEach(function(r, nn){ if (r.cuando > (x.empezada || x.leido || 0)){ var i = ISSUES.get(nn); if (i && i.ultimo !== undefined) i.ultimo = r.u === undefined ? null : r.u; if (r.u === undefined) delete ULTIMO[nn]; else ULTIMO[nn] = r.u; } else RECIENTES.delete(nn); });
   LEIDO = x.leido;
   var focoIss = x.abiertas.filter(function(i){ return i.labels.indexOf(ETQ.foco) >= 0; }).sort(function(a, b){ return b.number - a.number; })[0];
   D.foco = focoIss ? leerFoco(focoIss) : null;
@@ -2975,7 +3011,13 @@ narrador = $('#narrador');
 prepararRio();
 window.addEventListener('resize', function(){ rango(); });
 /* Al volver a la app (el móvil la deja dormida), se lee otra vez si hace más de dos minutos. */
-document.addEventListener('visibilitychange', function(){ if (document.visibilityState === 'visible' && TAB && (!LEIDO || Date.now() - LEIDO > 120000)) cargar(); });
+/* Al volver al panel (otra pestaña, otra ventana o la app del Dock) se vuelve a leer si hace más de
+   30 s: Jota contesta en GitHub y vuelve, y no puede seguirle saliendo lo que ya contestó (3-dic). */
+var INTENTO = 0;
+function alVolver(){ if (document.visibilityState === 'visible' && TAB && navigator.onLine !== false && Date.now() - INTENTO > 30000 && (!LEIDO || Date.now() - LEIDO > 30000)){ INTENTO = Date.now(); cargar(); } }
+document.addEventListener('visibilitychange', alVolver);
+window.addEventListener('focus', alVolver);
+window.addEventListener('online', alVolver);
 setInterval(function(){ if (document.visibilityState === 'visible' && TAB && LEIDO && Date.now() - LEIDO > 300000) cargar(); if (LEIDO && CARGANDO === false) pintarFoto($('#foto').classList.contains('mal') ? 'mal' : 'ok'); }, 60000);
 
 (function(){
