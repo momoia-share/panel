@@ -7,7 +7,7 @@ import { PRODUCTOS, URL_TABLERO, MESES, MESES_L, ETQ, tareaDeIssue, parseFecha a
   conMarca, md, esc, enLinea, finHazla, semanasAtras, serieSemanas, TAREA_SEO, leerInformeSEO, leerRetoquesSEO, TAREA_DOCS, leerDocs as leerDocsTarea, enlaceDoc, leerSalud, TAREA_SALUD, ingresosDe, partirTitulo, fechaFicha, partirFicha, fichaViva, letraDecidida, estadoDeRef, resumenUltimo, tituloDeApunte, TITULO_HOJA, leerHoja, estadoHoja, comentarioRecado, RUTINA_HAZLA, TAREA_SESIONES, leerEstadoSesiones, etiquetasConHazla, etiquetasSinHazla, textoHazla, textoAgente, agenteDe, leerVistos, conVistos, avisosCampana, TAREA_APARATOS, TAREA_VISTOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato, leerResumen, tieneMarcaResumen, resumenCorto, casillas, cuentaCasillas, tituloCasilla, clavesSalud, lineasConTarea, textoTareaSalud, textoMirarSalud, partirEmojis, RE_EMOJI } from './modelo.js';
 import { crearTablero, llaveValida } from './tablero.js';
 import { AGENTES, PUEDE } from './agentes.js';
-import { listaPedidos, activoPedido, cuandoPedido, siguientePasada, pasadasDesde } from './modelo.js';
+import { listaPedidos, activoPedido, cuandoPedido, siguientePasada, pasadasDesde, leerPedido } from './modelo.js';
 
 /* Dentro de otra página no se abre: nadie puede enmarcar el panel y hacer que Jota pulse sin ver. */
 if (window.top !== window.self){ document.body.textContent = 'El panel no se abre dentro de otra página.'; throw new Error('enmarcado'); }
@@ -1714,7 +1714,7 @@ function filaPedido(x, i, prev){
   var linea = '';
   if (x.estado === 'espera'){
     var cola = Math.floor(i / 2), pasadas = pasadasDesde(x.pedido, new Date());
-    linea = (x.pedido ? 'Pedido ' + haceTxt(x.pedido) + ' · ' : '') + proximaTxt() + (cola ? ' (hay ' + i + ' antes; coge dos por vuelta)' : '');
+    linea = (x.pedido ? 'Pedido ' + haceTxt(x.pedido) + ' · ' : '') + (pasadas ? proximaTxt() : 'Claude se pone en unos minutos; si no, ' + proximaTxt()) + (cola ? ' (hay ' + i + ' antes; coge dos por vuelta)' : '');
     if (x.pedido && pasadas >= 2 + cola) linea = '<b>⚠️ Han pasado ' + pasadas + ' vueltas y Claude no la ha cogido.</b> Algo no va: díselo a una sesión en el Mac.';
   } else if (x.estado === 'marcha') linea = 'La cogió ' + (x.pedido ? 'tras pedirla ' + haceTxt(x.pedido) : 'hace poco') + '. Te aviso al móvil cuando acabe.';
   else if (x.estado === 'cerrada') linea = 'La cerró una sesión ' + haceTxt(x.cerrada) + '.';
@@ -1738,7 +1738,7 @@ function seccionClaude(r){
     (act.length ? '<div class="filas">' + act.map(function(x){ return filaPedido(x, x.estado === 'espera' ? enCola.indexOf(x) : 0, prev); }).join('') + '</div>' : vacio('Nada en cola. Pulsa «🚀 Hazla ya» en una tarea o lanza un agente.')) + '</section>' +
     '<section class="grupo"><div class="grupo-cab"><h2>Ya contestó</h2><span class="cnt mono">' + res.length + '</span><span class="nota">Los últimos siete días</span></div>' +
     (res.length ? '<div class="filas">' + res.map(function(x){ return filaPedido(x, 0, prev); }).join('') + '</div>' : (CLD.lista ? vacio('Estos días no ha contestado nada.') : '')) + '</section>' +
-    '<p class="th-nota">Claude pasa a las y 23 de cada hora, de 8:23 a 21:23, y coge dos cosas por vuelta. Nunca publica nada: lo de riesgo espera tu OK. Te aviso al móvil cuando acaba.</p>';
+    '<p class="th-nota">Claude se pone al momento cuando pulsas «🚀 Hazla ya» (de 8 a 22) y, por si acaso, repasa a las y 23 de cada hora; coge dos cosas por vuelta. Nunca publica nada: lo de riesgo espera tu OK. Te aviso al móvil cuando se pone y cuando acaba.</p>';
   r.despues = function(){ leerPedidosPanel(); };
 }
 function tareasAgente(){
@@ -2293,6 +2293,21 @@ function quien(c){
   return l === 'jotamoreno87' ? 'Tú' : (l || 'Alguien');
 }
 function cuandoTxt(ts){ var d = new Date(ts); return d.getDate() + '-' + MESES[d.getMonth()] + (d.getFullYear() !== HOY.getFullYear() ? '-' + d.getFullYear() : '') + ' · ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+/* Lo pedido a Claude en esta tarea, paso a paso (3-dic; Jota: «tiene sentido tener un panel donde ver
+   el estado solo de esa tarea»). Es lo que abre el aviso del móvil. */
+function pasosPedidoHTML(x){
+  var p = leerPedido(Object.assign({}, x.issue, { comments:{ nodes:x.coms.map(function(c){ return { body:c.body, createdAt:c.created_at }; }) } }));
+  if (!p || p.estado === 'cancelado' || p.estado === 'suelta') return '';
+  var intento = x.coms.filter(function(c){ return origen(c) === 'sesion' && /<!--\s*hazla-intento:/.test(c.body || '') && (!p.pedido || c.created_at >= p.pedido); }).pop();
+  var fin = p.fin || (p.estado === 'cerrada' ? { cuando:p.cerrada } : null);
+  var paso = function(nom, ts, clase){ return '<li class="' + clase + '">' + esc(nom) + (ts ? ' · ' + esc(cuandoTxt(ts)) : '') + '</li>'; };
+  var marcha = p.estado === 'marcha' ? 'ahora' : (intento || fin) ? 'hecho' : '';
+  var nota = p.estado === 'espera' ? proximaTxt().replace(/^la/, 'La') + '.' : p.estado === 'marcha' ? 'Te aviso al móvil cuando acabe.' : '';
+  return '<div class="th-bloque"><h3>Lo que le pediste a Claude</h3><ol class="ped-pasos">' +
+    paso('Pedido', p.pedido, 'hecho') + paso('En marcha', intento && intento.created_at, marcha) +
+    paso(p.estado === 'cerrada' ? 'Cerrada' : 'Contestó', fin && fin.cuando, fin ? 'hecho' : p.estado === 'espera' || p.estado === 'marcha' ? '' : 'hecho') + '</ol>' +
+    (nota ? '<p class="ped-linea">' + esc(nota) + '</p>' : '') + '</div>';
+}
 function detalleHTML(nn){
   var x = DET.get(nn);
   if (!x || x.estado === 'cargando') return '<div class="th-bloque"><h3>Lo que pone la tarea</h3><p class="th-nota cargando">Leyendo la tarea en el tablero…</p></div>';
@@ -2302,7 +2317,7 @@ function detalleHTML(nn){
   if (fin) finHTML = '<div class="th-bloque hazla-fin"><h3>' + (fin.texto ? 'Claude no pudo: ' + esc(fin.texto) : 'Lo que dijo Claude') + '</h3><div class="texto-md">' + md(fin.body) + '</div>' +
     (fin.texto ? '<p class="th-nota">Puedes volver a pedírselo con «Hazla ya» (con instrucciones si hace falta) o hacerla tú.</p>' : '') + '</div>';
   var lista = x.coms, ocultos = COMS_TODOS[nn] ? 0 : Math.max(0, lista.length - 8);
-  return finHTML + fichaHechaHTML(x) + textoTareaHTML(x, cuerpo) +
+  return pasosPedidoHTML(x) + finHTML + fichaHechaHTML(x) + textoTareaHTML(x, cuerpo) +
     '<div class="th-bloque"><h3>Comentarios <span class="mono" style="font-size:13px;opacity:.7">' + lista.length + '</span></h3>' +
     (ocultos ? '<button class="btn btn-chico" type="button" data-coms-todos="' + nn + '">Ver los ' + ocultos + ' más antiguos</button>' : '') +
     (lista.length ? lista.slice(ocultos).map(function(c){ var o = origen(c); return '<div class="comentario de-' + o + '"><div class="cuando">' + esc(quien(c)) + ' · ' + esc(cuandoTxt(c.created_at)) + '</div><div class="texto-md">' + md(c.body) + '</div></div>'; }).join('') : '<p class="th-nota">Sin comentarios.</p>') + '</div>';

@@ -992,3 +992,7 @@ a.ref-cerrada{text-decoration:line-through;opacity:.75}
 /* Pedido a Claude (3-dic): la línea de cómo va, bajo el título de cada encargo. */
 .ped-linea{display:block;margin-top:6px;font-size:13.5px;line-height:1.45;color:var(--suave)}
 .ped-linea b{color:var(--texto);font-weight:600}
+.ped-pasos{display:flex;flex-wrap:wrap;gap:8px;list-style:none;margin:0;padding:0}
+.ped-pasos li{padding:6px 10px;border:2px solid var(--borde);border-radius:10px;font:600 12.5px/1.3 var(--f-mono);color:var(--suave)}
+.ped-pasos li.hecho{color:var(--texto);background:var(--papel)}
+.ped-pasos li.ahora{color:var(--texto);border-style:dashed}
