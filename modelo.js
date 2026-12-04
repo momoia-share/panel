@@ -1256,7 +1256,7 @@ export function leerPropuestas(body){
     if (p.meta != null && !txt(p.meta, 160)) return mal('tiene una meta que no se lee');
     let fuente = null;
     if (p.fuente != null){
-      try { const u = new URL(p.fuente); if (u.protocol !== 'https:' || String(p.fuente).length > 500) throw 0; fuente = u.href; }
+      try { const u = new URL(p.fuente); if (u.protocol !== 'https:' || String(p.fuente).length > 500) throw 0; fuente = u.href; if (/[<>\s]/.test(fuente) || u.hostname.indexOf('_') >= 0) throw 0; }
       catch (_) { return mal('tiene una fuente que no es un enlace https'); }
     }
     lista.push({ n:k, titulo, porque, producto:p.producto, tipo:p.tipo, talla:p.talla, sinTi:p.sin_ti, meta:p.meta == null ? null : txt(p.meta, 160), sugiero:p.sugiero, fuente });
@@ -1267,19 +1267,30 @@ export function leerPropuestas(body){
 export const puedeUrgente = p => ['ley', 'seguridad', 'cliente'].includes(p.tipo);
 export const ACCIONES_PROPUESTA = ['foco', 'urgente', 'cajon', 'no'];
 
-/* Las respuestas de Jota en un informe: comentarios suyos (del panel) con `<!-- respuesta: n=accion -->`.
-   La última de cada propuesta manda. Las de una sesión o de otra persona no cuentan. */
-const RE_RESP = /<!--\s*respuesta:\s*(\d{1,3})\s*=\s*(foco|urgente|cajon|no)\s*-->/;
-const RE_RESP_TAREA = /<!--\s*respuesta-tarea:\s*(\d{1,7})\s*-->/;
+/* Las respuestas de Jota en un informe: `<!-- respuesta: n=accion -->` en comentarios de su cuenta, del panel o
+   de una sesión que aplicó lo que contestó a mano (INFORMES.md §3: «con `<!-- claude -->`»). Un comentario puede
+   traer varias, cada una con su `<!-- respuesta-tarea: N -->` detrás si abrió tarea. La última de cada propuesta
+   manda. Las de otra persona o de Codex no cuentan. */
+const RE_RESP_TODAS = /<!--\s*respuesta:\s*(\d{1,3})\s*=\s*(foco|urgente|cajon|no)\s*-->|<!--\s*respuesta-tarea:\s*(\d{1,7})\s*-->/g;
 export function leerRespuestas(comentarios){
   const out = new Map();
   (comentarios || []).slice().sort((a, b) => Date.parse(a.created_at || a.createdAt) - Date.parse(b.created_at || b.createdAt)).forEach(c => {
-    if (origen(c) !== 'panel') return;
+    const o = origen(c); if (o !== 'panel' && o !== 'sesion') return;
     const autor = c.user ? c.user.login : c.author ? c.author.login : null;
     if (autor && autor !== JOTA) return;
-    const b = sinCodigo(c.body), m = b.match(RE_RESP); if (!m) return;
-    const t = b.match(RE_RESP_TAREA);
-    out.set(+m[1], { accion:m[2], cuando:c.created_at || c.createdAt || null, id:c.id || null, tarea:t ? +t[1] : null });
+    /* Cada `respuesta-tarea` va justo detrás de su `respuesta` de «foco» o «urgente» (INFORMES.md §3). Si en un
+       comentario no va así, ninguna tarea se empareja: mejor sin enlace que con el de otra propuesta. */
+    const marcas = [...sinCodigo(c.body).matchAll(RE_RESP_TODAS)], resps = [];
+    let bien = true;
+    marcas.forEach((m, i) => {
+      const prev = marcas[i - 1], sig = marcas[i + 1];
+      if (m[1]){
+        const abre = m[2] === 'foco' || m[2] === 'urgente', tieneT = !!(sig && sig[3]);
+        if (abre !== tieneT && (tieneT || marcas.some(x => x[3]))) bien = false;
+        resps.push({ n:+m[1], r:{ accion:m[2], cuando:c.created_at || c.createdAt || null, id:c.id || null, tarea:abre && tieneT ? +sig[3] : null, sesion:o === 'sesion' } });
+      } else if (!(prev && prev[1] && (prev[2] === 'foco' || prev[2] === 'urgente'))) bien = false;
+    });
+    resps.forEach(x => { if (!bien) x.r.tarea = null; out.set(x.n, x.r); });
   });
   return out;
 }
@@ -1316,12 +1327,12 @@ export function textoTareaPropuesta(p, informe, nombreRutina, urgente){
   return limpioProp(p.porque) + '\n\n' +
     'Sale del informe [#' + informe + '](' + enlaceTarea(informe) + ')' + (nombreRutina ? ' («' + limpioProp(nombreRutina) + '»)' : '') + ', propuesta ' + p.n + '.' +
     (p.meta ? '\nEmpuja la meta del foco: «' + limpioProp(p.meta) + '».' : '') +
-    (p.fuente ? '\nDe dónde sale: ' + limpioProp(p.fuente) : '') +
+    (p.fuente ? '\nDe dónde sale: ' + p.fuente : '') /* la fuente va tal cual: es un enlace https ya comprobado y sin «<» ni «>», así que no puede llevar marcas; con limpioProp, «/@canal» quedaba roto */ +
     '\n\n_La pasó Jota ' + (urgente ? 'como urgente' : 'al foco') + ' desde el panel._\n\n<!-- propuesta: ' + informe + '=' + p.n + ' -->';
 }
 export function textoCajonPropuesta(p, informe){
   return '💡 **Al cajón**, desde el informe [#' + informe + '](' + enlaceTarea(informe) + '), propuesta ' + p.n + '. Añade esta casilla a la lista de ideas:\n\n' +
-    '- [ ] ' + limpioProp(p.titulo) + ' — ' + limpioProp(p.porque) + ' (informe #' + informe + ')' + (p.fuente ? ' · ' + limpioProp(p.fuente) : '') + '\n\n<!-- al-cajon: ' + informe + '=' + p.n + ' -->';
+    '- [ ] ' + limpioProp(p.titulo) + ' — ' + limpioProp(p.porque) + ' (informe #' + informe + ')' + (p.fuente ? ' · ' + p.fuente : '') + '\n\n<!-- al-cajon: ' + informe + '=' + p.n + ' -->';
 }
 const QUE_RESP = { foco:'al foco', urgente:'urgente', cajon:'al cajón', no:'no' };
 export function textoRespuesta(p, accion, extra){

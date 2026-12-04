@@ -4,7 +4,7 @@
    se escribe en el tablero de verdad (tablero.js). */
 import { PRODUCTOS, URL_TABLERO, MESES, MESES_L, ETQ, tareaDeIssue, parseFecha as leerFecha, fmtCorta as escribirFecha,
   tituloConFecha, etiquetasConUrgencia, etiquetasConFecha, leerFoco, leerCajon, fichaDe, letrasDe, origen, contestada,
-  conMarca, md, esc, enLinea, finHazla, semanasAtras, serieSemanas, TAREA_SEO, leerInformeSEO, leerRetoquesSEO, TAREA_INFORMES, leerRastro, estadoRutinas, rutinasEnRojo, leerPropuestas, leerRespuestas, todasContestadas, puedeUrgente, CAJON_PROPUESTA, tituloPropuesta, textoTareaPropuesta, textoCajonPropuesta, textoRespuesta, textoCierreInforme, leerSalud, TAREA_SALUD, ingresosDe, partirTitulo, fechaFicha, partirFicha, fichaViva, letraDecidida, estadoDeRef, resumenUltimo, tituloDeApunte, TITULO_HOJA, leerHoja, estadoHoja, comentarioRecado, RUTINA_HAZLA, TAREA_SESIONES, leerEstadoSesiones, etiquetasConHazla, etiquetasSinHazla, textoHazla, textoAgente, agenteDe, leerVistos, conVistos, avisosCampana, TAREA_APARATOS, TAREA_VISTOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato, leerResumen, tieneMarcaResumen, resumenCorto, casillas, cuentaCasillas, tituloCasilla, clavesSalud, lineasConTarea, textoTareaSalud, textoMirarSalud, partirEmojis, RE_EMOJI, motivoNoQuitar, textoQuitar, esNotaQuitar } from './modelo.js';
+  conMarca, md, esc, enLinea, finHazla, semanasAtras, serieSemanas, TAREA_SEO, leerInformeSEO, leerRetoquesSEO, TAREA_INFORMES, leerRastro, estadoRutinas, rutinasEnRojo, leerPropuestas, leerRespuestas, todasContestadas, puedeUrgente, ACCIONES_PROPUESTA, CAJON_PROPUESTA, tituloPropuesta, textoTareaPropuesta, textoCajonPropuesta, textoRespuesta, textoCierreInforme, leerSalud, TAREA_SALUD, ingresosDe, partirTitulo, fechaFicha, partirFicha, fichaViva, letraDecidida, estadoDeRef, resumenUltimo, tituloDeApunte, TITULO_HOJA, leerHoja, estadoHoja, comentarioRecado, RUTINA_HAZLA, TAREA_SESIONES, leerEstadoSesiones, etiquetasConHazla, etiquetasSinHazla, textoHazla, textoAgente, agenteDe, leerVistos, conVistos, avisosCampana, TAREA_APARATOS, TAREA_VISTOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato, leerResumen, tieneMarcaResumen, resumenCorto, casillas, cuentaCasillas, tituloCasilla, clavesSalud, lineasConTarea, textoTareaSalud, textoMirarSalud, partirEmojis, RE_EMOJI, motivoNoQuitar, textoQuitar, esNotaQuitar } from './modelo.js';
 import { crearTablero, llaveValida } from './tablero.js';
 import { AGENTES, PUEDE } from './agentes.js';
 import { listaPedidos, activoPedido, cuandoPedido, siguientePasada, pasadasDesde, leerPedido } from './modelo.js';
@@ -1626,6 +1626,8 @@ async function leerInformesPanel(forzar){
   if (rastros){ INF.rastros = rastros; INF.leido = empezo; INF.error = null; if (ver === INF.ver) INF.inf = inf; else setTimeout(function(){ leerInformesPanel(true); }, 0); } else INF.error = err;
   INF.cuando = Date.now();
   if (ruta.sec === 'informes' && ruta.tarea == null) refrescarSeccion();
+  /* Una ficha abierta que esperaba al diario («Mirando si es el informe…») se repinta. */
+  if (ruta.tarea != null && DET.has(ruta.tarea)) pintarDetalle(ruta.tarea);
   pintarPila();
 }
 /* Lo que ya se sabe de un informe: lo leído al abrir la tarea (más nuevo) o lo leído para la sección. */
@@ -1728,6 +1730,14 @@ function propuestasHTML(nn){
   var x = datosInforme(nn), i = x ? x.issue : ISSUES.get(nn) || (VISTAS.get(nn) || null);
   var prop = x ? x.prop : i ? leerPropuestas(i.body) : null;
   if (!prop) return '';
+  var ei = esInforme(nn), mirando = '<div class="th-bloque inf-props"><h3>Lo que propone</h3><p class="th-nota cargando">Mirando si es el informe de una tarea programada…</p></div>';
+  /* No nombrada en el diario: puede ser un informe recién llegado (el diario se lee cada 10 minutos). Se relee,
+     como mucho una vez por minuto; si sigue sin nombrarla, no es un informe y no lleva botones. */
+  if (ei === false){ if (Date.now() - INF.cuando > 60000 && !INF.leyendo){ leerInformesPanel(true); return mirando; } return INF.leyendo ? mirando : ''; }
+  if (ei === null){
+    if (INF.error && !INF.leyendo) return '<div class="th-bloque inf-props"><h3>Lo que propone</h3><p class="hoja-aviso"><b>No he podido leer el diario de las tareas programadas</b> (' + esc(INF.error) + '), así que no sé si esta tarea es un informe y no pongo botones. <button class="btn btn-chico" type="button" data-inf-releer>Probar otra vez</button></p></div>';
+    leerInformesPanel(); return mirando;
+  }
   if (!prop.ok) return '<div class="th-bloque inf-props"><h3>Lo que propone</h3><p class="hoja-aviso"><b>No puedo leer las propuestas de este informe</b> (' + esc(prop.motivo) + '). No pongo botones, para no hacer algo distinto de lo que dice. Díselo a una sesión y que lo arregle.</p></div>';
   var sabe = !!(x && x.fresco), resp = x ? x.resp : new Map(), abierta = (x ? x.issue.state : (T(nn) && !T(nn).hecha ? 'open' : 'closed')) === 'open';
   var pend = prop.lista.filter(function(p){ return !resp.has(p.n); }).length;
@@ -1751,13 +1761,14 @@ function propuestasHTML(nn){
     '<p class="th-nota">«Al foco» y «Urgente» abren una tarea; «Al cajón» la deja en el cajón de ideas de su producto; «No», nada. Cuando las contestes todas, el informe se cierra solo.</p></div>';
 }
 async function responderPropuesta(nn, k, accion, titulo, btn){
-  if (PROP_OCUPADO[nn]) return; PROP_OCUPADO[nn] = 1;
+  if (PROP_OCUPADO[nn] || ACCIONES_PROPUESTA.indexOf(accion) < 0) return; PROP_OCUPADO[nn] = 1;
   $$('[data-prop^="' + nn + ':"]').forEach(function(b){ b.disabled = true; }); ocupando(btn, true);
   var hecho = [], com = null, cierre = null, nueva = null, volver = null;
   try {
     /* Todo fresco justo antes: otra pantalla puede haberla contestado o la sesión cambiado el informe. */
     var r = await Promise.all([TAB.tarea(nn), TAB.comentarios(nn)]), iss = r[0], coms = r[1];
     DET.set(nn, { estado:'ok', issue:iss, coms:coms, cuando:Date.now() });
+    if (esInforme(nn) !== true) throw new Error('esta tarea no es el informe de una tarea programada');
     if (iss.state !== 'open') throw new Error('el informe ya está cerrado');
     var prop = leerPropuestas(iss.body);
     if (!prop || !prop.ok) throw new Error('el informe ha cambiado y ya no se leen sus propuestas');
@@ -1815,6 +1826,7 @@ async function cerrarInforme(nn, prop, resp){
 async function cerrarInformeAMano(nn, btn){
   if (PROP_OCUPADO[nn]) return; PROP_OCUPADO[nn] = 1; ocupando(btn, true);
   try {
+    if (esInforme(nn) !== true) throw new Error('esta tarea no es el informe de una tarea programada');
     var r = await Promise.all([TAB.tarea(nn), TAB.comentarios(nn)]), prop = leerPropuestas(r[0].body), resp = leerRespuestas(r[1]);
     if (r[0].state !== 'open') throw new Error('ya está cerrado');
     if (!todasContestadas(prop, resp)) throw new Error('aún queda alguna sin contestar');
@@ -1835,12 +1847,22 @@ async function deshacerRespuesta(nn, com, cierre, hecho, volver){
       try { await TAB.borrarComentario(cierre.id); } catch (_){ quedan.push('la nota de cierre del informe'); }
       var v = VISTAS.get(nn); if (v){ VISTAS.delete(nn); v.state = 'open'; v.closed_at = null; ISSUES.set(nn, v); }
     }
-    await TAB.borrarComentario(com.id); if (volver) volver();
+    /* Si el informe ya se reabrió, un fallo aquí no es «no se ha cambiado nada»: se dice lo que queda. */
+    try { await TAB.borrarComentario(com.id); if (volver) volver(); }
+    catch (e){
+      if (!cierre) throw e;
+      /* La respuesta sigue: lo que abrió (la tarea, la nota del cajón) se queda, para que no apunte a algo deshecho. */
+      quedan.push('tu respuesta en el informe'); hecho.forEach(function(h){ quedan.push(h.que); }); hecho = [];
+    }
     quedan = quedan.concat(await deshacerTodo(hecho));
     tostada(quedan.length ? '<b>Deshecho a medias:</b> queda ' + esc(quedan.join(' y ')) + '.' : '<b>Deshecho en el tablero.</b>', { gesto:quedan.length ? 'falta' : 'contenta' });
   } catch (e){ avisoError(e, 'No se ha podido deshacer'); }
   INF.ver++; DET.delete(nn); INF.cuando = 0; leerInformesPanel(true); refrescar(); if (ruta.tarea === nn) cargarDetalle(nn, true);
 }
+/* Solo es informe una tarea que nombra el diario de una tarea programada (un rastro con su número). Así, un
+   bloque de propuestas en otra tarea (el foco, un cajón, la hoja…) no pone botones que acaben cerrándola.
+   null: el diario aún no se ha leído (no se sabe). */
+function esInforme(nn){ return INF.rastros ? INF.rastros.some(function(x){ return x.tarea === nn; }) : null; }
 function nombreRutinaDe(nn){ var est = estadoInformes() || [], r = est.filter(function(x){ return x.informe && x.informe.tarea === nn; })[0]; return r ? r.nombre : null; }
 
 /* ================= el dinero (Jota, 2-dic) =================

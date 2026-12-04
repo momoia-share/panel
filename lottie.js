@@ -143,9 +143,10 @@ function primero(c){
 }
 /* Desde el 4-dic momo.json trae dentro los gorros de temporada (grupos «t-navidad»…, tanda 3 de la web).
    El panel no tiene temporadas: se quitan todos (si no, saldría con los siete puestos a la vez).
-   Sin ellos, el dibujo es exactamente el de antes. */
+   Desde la tanda 17 trae también «borde», el contorno claro que la web pone solo en sus franjas oscuras (fuera,
+   lo quita): el panel no tiene franjas así y se quita siempre. Sin ellos, el dibujo es exactamente el de antes. */
 function sinGorros(d){
-  d.layers.forEach(function(l){ if (Array.isArray(l.shapes)) l.shapes = l.shapes.filter(function(x){ return !/^t-/.test((x && x.nm) || ''); }); });
+  d.layers.forEach(function(l){ if (Array.isArray(l.shapes)) l.shapes = l.shapes.filter(function(x){ var nm = (x && x.nm) || ''; return !/^t-/.test(nm) && nm !== 'borde'; }); });
 }
 function crear(m, o){
   var datos = typeof structuredClone === 'function' ? structuredClone(DATOS) : JSON.parse(JSON.stringify(DATOS));
