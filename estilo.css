@@ -202,7 +202,7 @@ button.cifra:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--sombra)}
 .rj-cab h3{margin:0;font-family:var(--f-titulo);font-weight:800;font-stretch:86%;font-size:24px;line-height:1;letter-spacing:-.04em}
 .rj-cab span{margin-left:auto;font:600 11.5px/1 var(--f-mono);letter-spacing:.04em;color:var(--suave)}
 .rj-baldosas{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-.baldosa{position:relative;aspect-ratio:1/1.02;min-width:0;display:flex;flex-direction:column;justify-content:space-between;padding:11px 9px 10px 10px;border:2.5px solid var(--borde);border-radius:22px;background:var(--c);color:var(--s);box-shadow:3px 3px 0 var(--sombra);text-align:left;overflow:hidden;
+.baldosa{position:relative;aspect-ratio:1/1.16;min-width:0;display:flex;flex-direction:column;justify-content:space-between;padding:11px 9px 10px 10px;border:2.5px solid var(--borde);border-radius:22px;background:var(--c);color:var(--s);box-shadow:3px 3px 0 var(--sombra);text-align:left;overflow:hidden;
   -webkit-tap-highlight-color:transparent;transition:transform .45s cubic-bezier(.2,1.6,.4,1)}
 .baldosa.ancha{grid-column:span 2;aspect-ratio:auto}
 .baldosa.pulsado{transform:scale(.93);box-shadow:0 0 0 var(--sombra);transition-duration:.12s}
@@ -213,7 +213,7 @@ button.cifra:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--sombra)}
 .b-ico.con-momo{border:0}
 .baldosa .momo{width:34px!important;height:34px!important}
 .baldosa.ancha .b-ico.con-momo,.baldosa.ancha .momo{width:42px!important;height:42px!important}
-.baldosa .m-falta{display:none} /* la esquina amarilla ya avisa: sin la insignia de Momo */
+.baldosa .m-falta{display:none} /* la franja de abajo ya avisa: sin la insignia de Momo */
 .b-abajo{display:flex;flex-direction:column;gap:5px;min-width:0}
 .b-num{display:block;min-width:0;overflow:hidden;font:800 26px/.95 var(--f-mono);letter-spacing:-.05em;font-variant-numeric:tabular-nums;white-space:nowrap}
 .b-num.largo{font-size:19px}
@@ -224,10 +224,26 @@ button.cifra:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--sombra)}
 .b-nombre{font-family:var(--f-titulo);font-weight:800;font-stretch:75%;font-size:13px;line-height:1.05;letter-spacing:-.04em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .baldosa.ancha .b-nombre{font-size:21px;font-stretch:84%}
 .b-mas{margin:6px 0 4px;font:500 12px/1.3 var(--f-texto);opacity:.86;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-/* «algo te espera»: la esquina amarilla, con un latido suave */
-.b-aviso{position:absolute;top:-1px;right:-1px;width:20px;height:20px;border-radius:0 20px 0 12px;background:var(--falta);border-left:2.5px solid var(--borde);border-bottom:2.5px solid var(--borde);animation:rj-late 2.8s ease-in-out infinite}
-.b-aviso::after{content:"";position:absolute;inset:4px;border-radius:50%;background:#211F26;transform:scale(.45)}
-@keyframes rj-late{0%,70%,100%{transform:scale(1)}78%{transform:scale(1.18)}86%{transform:scale(.96)}}
+/* «algo te espera»: una franja abajo que dice cuántos y qué. Roja si corre prisa (urgentes, algo en
+   rojo), amarilla si te toca (recados, decisiones, avisos nuevos). Sube una vez al aparecer o cambiar, y
+   cada 9 s un reflejo cruza las que se ven (solo `transform`). */
+.baldosa.con-aviso{padding-bottom:31px}
+/* El alto, contra el ancho de la rejilla (no con aspect-ratio + min-height: ese mínimo ensanchaba las baldosas y se salían
+   a 320 px). Como mínimo 132 px: con franja, el nombre no cabía por debajo de 375 px. */
+.rj-baldosas{container-type:inline-size}
+.rj-baldosas .baldosa:not(.ancha),.rj-baldosas .esq-baldosa:not(.ancha){aspect-ratio:auto;height:max(132px,calc((100cqw - 24px) / 3 * 1.16))}
+.b-aviso{position:absolute;left:0;right:0;bottom:0;height:25px;display:flex;align-items:center;justify-content:center;gap:4px;padding:0 5px;border-top:2.5px solid var(--borde);background:var(--falta);color:#211F26;font:800 11.5px/1 var(--f-titulo);letter-spacing:-.02em;white-space:nowrap;overflow:hidden}
+.b-aviso b{display:inline-block;flex:none;font:800 13px/1 var(--f-mono);letter-spacing:-.04em}
+.b-aviso span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.b-aviso.espera{transform:translateY(100%)}
+.b-aviso.prisa{background:#D92D3A;color:#fff}
+.b-aviso.llega{animation:av-sube .3s cubic-bezier(.2,.8,.3,1) var(--dl,0s) backwards}
+.b-aviso.llega b{animation:av-num .4s cubic-bezier(.2,.8,.3,1) calc(var(--dl,0s) + .2s) backwards}
+@keyframes av-sube{from{transform:translateY(100%)}}
+@keyframes av-num{from{transform:scale(1.7)}}
+.b-aviso::after{content:"";position:absolute;top:0;bottom:0;left:0;width:60%;pointer-events:none;background:linear-gradient(100deg,transparent,rgba(255,255,255,.7) 50%,transparent);transform:translateX(-110%)}
+.b-aviso.brilla::after{will-change:transform;animation:av-brillo .9s ease-in-out var(--db,0s)}
+@keyframes av-brillo{to{transform:translateX(280%)}}
 /* la entrada, solo la primera vez: caen en cascada con rebote y un brillo las cruza */
 .baldosa::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.35) 48%,transparent 62%);transform:translateX(-120%)}
 .rj-grupo.entra .baldosa{opacity:0;transform:translateY(18px) scale(.82)}
@@ -235,16 +251,18 @@ button.cifra:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--sombra)}
 .rj-grupo.entra.ya .baldosa::after{animation:rj-brillo 1.1s ease-out forwards;animation-delay:calc(var(--d,0s) + .25s)}
 @keyframes rj-aparece{to{opacity:1;transform:none}}
 @keyframes rj-brillo{to{transform:translateX(120%)}}
-.esq-baldosa{aspect-ratio:1/1.02;border-radius:22px;border-style:solid}
+.esq-baldosa{aspect-ratio:1/1.16;border-radius:22px;border-style:solid}
 .esq-baldosa.ancha{grid-column:span 2;aspect-ratio:auto}
 @media (max-width:760px){
   .z-pila .pila{display:none}
   .rejilla-portada{display:block}
 }
-@media (max-width:340px){.rj-baldosas{gap:9px}.baldosa{padding:9px 9px 8px;border-radius:18px}.b-num{font-size:21px}}
+@media (max-width:340px){.rj-baldosas{gap:9px}.baldosa{padding:9px 9px 8px;border-radius:18px}.baldosa.con-aviso{padding-bottom:29px}.rj-baldosas .baldosa:not(.ancha),.rj-baldosas .esq-baldosa:not(.ancha){height:max(124px,calc((100cqw - 18px) / 3 * 1.16))}.b-num{font-size:21px}.b-aviso{font-size:10.5px;height:23px}.b-aviso b{font-size:12px}}
 @media (prefers-reduced-motion:reduce){
   .baldosa,.baldosa.pulsado{transition:none}
-  .b-aviso,.rj-grupo.entra .baldosa,.rj-grupo.entra.ya .baldosa,.rj-grupo.entra.ya .baldosa::after{animation:none;opacity:1;transform:none}
+  .b-aviso.brilla::after{animation:none}
+  .b-aviso.espera{transform:none}
+  .b-aviso.llega,.b-aviso.llega b,.rj-grupo.entra .baldosa,.rj-grupo.entra.ya .baldosa,.rj-grupo.entra.ya .baldosa::after{animation:none;opacity:1;transform:none}
 }
 
 /* ---------- río del tiempo ---------- */
@@ -1009,7 +1027,9 @@ a.ref-cerrada{text-decoration:line-through;opacity:.75}
    El interruptor de Avisos → Este aparato pone html.quieto: lo mismo que cada bloque de
    «prefers-reduced-motion: reduce» de arriba, regla por regla. La guarda 11 no deja añadir uno sin su gemelo. */
 html.quieto .baldosa,html.quieto .baldosa.pulsado{transition:none}
-html.quieto .b-aviso,html.quieto .rj-grupo.entra .baldosa,html.quieto .rj-grupo.entra.ya .baldosa,html.quieto .rj-grupo.entra.ya .baldosa::after{animation:none;opacity:1;transform:none}
+html.quieto .b-aviso.brilla::after{animation:none}
+html.quieto .b-aviso.espera{transform:none}
+html.quieto .b-aviso.llega,html.quieto .b-aviso.llega b,html.quieto .rj-grupo.entra .baldosa,html.quieto .rj-grupo.entra.ya .baldosa,html.quieto .rj-grupo.entra.ya .baldosa::after{animation:none;opacity:1;transform:none}
 html.quieto *,html.quieto *::before,html.quieto *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 html.quieto::view-transition-group(*),html.quieto::view-transition-old(*),html.quieto::view-transition-new(*){animation:none!important}
 html.quieto #apuntar-voz.oyendo,html.quieto .apuntar-caja{animation:none}

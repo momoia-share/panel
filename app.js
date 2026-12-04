@@ -652,7 +652,7 @@ function datosTarjeta(id){
     var urg = mias.filter(function(t){ return t.urgencia === 'urgente'; }).length;
     var tuyas = mias.filter(esMia).length;
     r.icono = momo(colorP(p.id), 34, { estado:urg ? 'falta' : '' });
-    r.falta = urg > 0;
+    r.falta = urg > 0; r.urg = urg;
     r.num = mias.length;
     var h7 = D.hechas.filter(function(h){ return h.producto === p.id; }).length;
     r.mas = esc(p.que) + '<br>' + (mias.length ? urg + ' urgentes · ' + tuyas + ' te tocan' : 'Sin tareas con su etiqueta en el tablero');
@@ -825,26 +825,41 @@ function vigilarMomoFin(){
 
 /* ================= la rejilla del móvil (3-dic) =================
    Jota eligió «La A, rejilla» en lugar de los tres mazos (#741): las secciones a la vista, en sus tres
-   grupos, como los iconos del iPhone. Cada baldosa con su número y una esquina amarilla si algo te
-   espera ahí. Hoy y el foco van anchas, con su línea. Al entrar por primera vez caen en cascada con
+   grupos, como los iconos del iPhone. Cada baldosa con su número y, si algo te espera ahí, una
+   franja abajo que dice cuántos y qué (avisoBaldosa). Hoy y el foco van anchas, con su línea. Al entrar por primera vez caen en cascada con
    un rebote y un brillo (solo la primera vez, no en cada lectura); al pulsar se hunden y, si mantienes
    el dedo, se inclinan hacia él. Un toque abre la sección con la transición de siempre. */
 var MQ_MOVIL = window.matchMedia ? matchMedia('(max-width:760px)') : null;
 function enMovil(){ return !!(MQ_MOVIL && MQ_MOVIL.matches); }
-var RJ = { anchas:{ hoy:1, foco:1 }, corto:{ foco:'Foco', dinero:'Dinero', docs:'Docs' }, entro:false };
+var RJ = { anchas:{ hoy:1, foco:1 }, corto:{ foco:'Foco', dinero:'Dinero', docs:'Docs' }, entro:false, avisos:{}, mirando:{}, veo:{} };
 /* Dónde algo espera a Jota: productos con urgentes y Salud en rojo (r.falta), recados de la hoja,
-   decisiones y avisos nuevos. Nunca por suponer: si no se sabe el número, no hay esquina. */
+   decisiones y avisos nuevos. Nunca por suponer: si no se sabe el número, no hay aviso. */
 function esperaAlgo(id, r){ return !!r.falta || ((id === 'hoja' || id === 'decisiones' || id === 'avisos') && r.num != null && r.num > 0); }
+/* El aviso de la baldosa dice cuántos y qué son, con palabras (Jota, 4-dic: «que se vean más claro»):
+   en rojo lo que corre prisa (urgentes, algo en rojo) y en amarillo lo que te toca. Antes era una
+   esquina amarilla con un punto, que no decía qué era y en las baldosas amarillas ni se veía. */
+function avisoBaldosa(id, r){
+  if (!esperaAlgo(id, r)) return null;
+  var k = id === 'salud' || id === 'hoja' || id === 'decisiones' || id === 'avisos' ? r.num : r.urg;
+  if (k == null || !(k > 0)) return null;
+  var uno = k === 1, t =
+    id === 'salud' ? 'en rojo' :
+    id === 'hoja' ? 'por hacer' :
+    id === 'decisiones' ? 'por decidir' :
+    id === 'avisos' ? (uno ? 'nuevo' : 'nuevos') :
+    (uno ? 'urgente' : 'urgentes');
+  return { k:k, txt:k + ' ' + t, prisa:id !== 'hoja' && id !== 'decisiones' && id !== 'avisos' };
+}
 function htmlBaldosa(id){
-  var r = datosTarjeta(id), ancha = !!RJ.anchas[id], aviso = esperaAlgo(id, r);
+  var r = datosTarjeta(id), ancha = !!RJ.anchas[id], aviso = avisoBaldosa(id, r);
   var largo = String(r.num == null ? '—' : r.num).length + (r.unidad ? r.unidad.length : 0) > (ancha ? 6 : 4);
   var num = '<span class="b-num' + (largo ? ' largo' : '') + '"><span data-odo="rj-' + id + '" data-v="' + (r.num == null ? '' : r.num) + '"></span>' + (r.unidad && r.num != null ? '<small>' + esc(r.unidad) + '</small>' : '') + '</span>';
   var nombre = '<span class="b-nombre">' + esc(ancha ? r.nombre : (RJ.corto[id] || r.nombre)) + '</span>';
   /* en la ancha, el número arriba a la derecha y su línea debajo; en la pequeña, el número encima del nombre (cabe entero) */
-  return '<button class="baldosa' + (ancha ? ' ancha' : '') + '" type="button" data-ir="' + id + '" data-vt="sec-' + id + '" style="--c:' + r.c + ';--s:' + r.s + '" aria-label="' + esc(r.nombre) + (r.num != null ? ': ' + r.num + esc(r.unidad) : '') + (aviso ? ', algo te espera' : '') + '">' +
+  return '<button class="baldosa' + (ancha ? ' ancha' : '') + (aviso ? ' con-aviso' : '') + '" type="button" data-ir="' + id + '" data-vt="sec-' + id + '" style="--c:' + r.c + ';--s:' + r.s + '" aria-label="' + esc(r.nombre) + (r.num != null ? ': ' + r.num + esc(r.unidad) : '') + (aviso ? ', ' + esc(aviso.txt) : '') + '">' +
     '<span class="b-arriba"><span class="b-ico' + (r.icono.indexOf('momo') >= 0 ? ' con-momo' : '') + '">' + r.icono + '</span>' + (ancha ? num : '') + '</span>' +
     (ancha ? '<span class="b-mas">' + r.mas + '</span>' + nombre : '<span class="b-abajo">' + num + nombre + '</span>') +
-    (aviso ? '<i class="b-aviso" aria-hidden="true"></i>' : '') + '</button>';
+    (aviso ? '<span class="b-aviso' + (aviso.prisa ? ' prisa' : '') + '" aria-hidden="true" data-aviso="' + esc(aviso.txt) + '"><b>' + aviso.k + '</b><span>' + esc(aviso.txt.slice(String(aviso.k).length + 1)) + '</span></span>' : '') + '</button>';
 }
 /* La cascada va por grupos y empieza cuando cada grupo entra en pantalla (la rejilla suele estar más
    abajo: antes caía sin que nadie la viera, a la vez que todo lo demás que se pinta al abrir). Los
@@ -866,6 +881,70 @@ function revelarGrupo(gr){
   }); });
   setTimeout(function(){ gr.classList.remove('entra', 'ya'); }, 1900);
 }
+/* La franja sube una vez cuando aparece o cambia su número (no en cada lectura ni en bucle), y solo
+   cuando se ve: si estaba fuera de la pantalla, espera a que llegues. Si la rejilla está cayendo en
+   cascada, sube justo después de que caiga su baldosa. Solo `transform`: nada que repinte la página. */
+var OBS_AV = null;
+function avisoLlega(av){
+  var b = av.closest('.baldosa'), id = b && b.dataset.ir, txt = av.dataset.aviso, antes = RJ.mirando[id];
+  if (!id) return;
+  /* la baldosa se volvió a pintar (otra cosa cambió) con la franja aún esperando a verse: la espera pasa a la nueva */
+  if (antes && antes !== av){ OBS_AV.unobserve(antes); delete RJ.mirando[id]; if (RJ.avisos[id] === txt){ if (MOV()) av.classList.add('espera'); RJ.mirando[id] = av; OBS_AV.observe(av); return; } }
+  if (RJ.avisos[id] === txt) return;
+  RJ.avisos[id] = txt;
+  if (!MOV() || typeof IntersectionObserver !== 'function') return;
+  av.classList.add('espera');
+  if (!OBS_AV) OBS_AV = new IntersectionObserver(function(es){ es.forEach(function(x){
+    if (!x.isIntersecting) return;
+    var a = x.target, bb = a.closest('.baldosa'), gr = bb && bb.closest('.rj-grupo');
+    OBS_AV.unobserve(a);
+    if (!bb || !a.isConnected || RJ.mirando[bb.dataset.ir] !== a) return;
+    delete RJ.mirando[bb.dataset.ir];
+    if (!MOV()){ a.classList.remove('espera'); return; }
+    var cae = gr && gr.classList.contains('entra');
+    a.style.setProperty('--dl', cae ? ((parseFloat(bb.style.getPropertyValue('--d')) || 0) + .5).toFixed(2) + 's' : '0s');
+    a.classList.add('llega'); a.classList.remove('espera');
+    a.addEventListener('animationend', function fin(e){ if (e.animationName === 'av-num'){ a.classList.toggle('llega', false); a.removeEventListener('animationend', fin); } });
+  }); }, { rootMargin:'0px 0px -8% 0px' });
+  RJ.mirando[id] = av; OBS_AV.observe(av);
+}
+/* Y de vez en cuando (cada 9 s) un brillo cruza las franjas que se ven, para que no se pasen por alto
+   (Jota, 4-dic: «que brille más»). Solo si la portada está a la vista, el panel no está quieto y nadie
+   desplaza la pantalla; las que no se ven no brillan. Es un reflejo que se mueve con `transform`. */
+var AV_VE = new Set(), OBS_AV_VE = null, DEDO_AV = 0;
+function verAviso(av){
+  if (typeof IntersectionObserver !== 'function') return;
+  if (!OBS_AV_VE) OBS_AV_VE = new IntersectionObserver(function(es){ es.forEach(function(x){ if (x.isIntersecting && x.target.isConnected) AV_VE.add(x.target); else AV_VE.delete(x.target); }); });
+  var b = av.closest('.baldosa'), id = b && b.dataset.ir, vieja = id && RJ.veo[id];
+  if (vieja === av) return;
+  if (vieja){ OBS_AV_VE.unobserve(vieja); AV_VE.delete(vieja); }
+  if (id) RJ.veo[id] = av;
+  OBS_AV_VE.observe(av);
+}
+/* Una baldosa que se queda sin franja lo olvida todo: si vuelve, aunque sea con el mismo número, sube. */
+function sinAviso(id){
+  delete RJ.avisos[id];
+  if (RJ.mirando[id] && OBS_AV) OBS_AV.unobserve(RJ.mirando[id]); delete RJ.mirando[id];
+  if (RJ.veo[id] && OBS_AV_VE){ OBS_AV_VE.unobserve(RJ.veo[id]); AV_VE.delete(RJ.veo[id]); } delete RJ.veo[id];
+}
+/* Con el movimiento quitado a mitad de una animación, `animationend` no llega: se quitan a mano para que
+   no se repitan al volver a ponerlo. */
+function avisosQuietos(){ $$('.b-aviso.llega,.b-aviso.brilla,.b-aviso.espera').forEach(function(a){ a.classList.remove('llega', 'brilla', 'espera'); }); }
+/* ¿Se ve de verdad? Tapada por una capa («¿Qué apunto?», una ficha) no brilla. */
+function aLaVista(a){ var r = a.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2; if (y < 0 || y > innerHeight) return false; var e = document.elementFromPoint(x, y); return !!e && a.contains(e); }
+['scroll', 'touchmove', 'wheel'].forEach(function(ev){ window.addEventListener(ev, function(){ DEDO_AV = Date.now(); }, { passive:true, capture:true }); });
+setInterval(function(){
+  AV_VE.forEach(function(a){ if (!a.isConnected){ AV_VE.delete(a); if (OBS_AV_VE) OBS_AV_VE.unobserve(a); } });
+  if (!MOV()){ avisosQuietos(); return; }
+  if (document.visibilityState !== 'visible' || !enMovil() || location.hash.replace('#', '') && location.hash !== '#inicio' || Date.now() - DEDO_AV < 1200) return;
+  var i = 0, van = [];
+  AV_VE.forEach(function(a){ if (!a.classList.contains('llega') && !a.classList.contains('brilla') && !a.classList.contains('espera') && aLaVista(a)) van.push(a); });
+  van.forEach(function(a){
+    a.style.setProperty('--db', (i++ * .12).toFixed(2) + 's');
+    a.classList.add('brilla');
+    a.addEventListener('animationend', function fin(e){ if (e.target === a && e.animationName === 'av-brillo'){ a.classList.toggle('brilla', false); a.removeEventListener('animationend', fin); } });
+  });
+}, 9000);
 function pintarRejilla(){
   var cont = $('#rejilla'); if (!cont) return;
   if (!$('#rj-g-hoy', cont)) cont.innerHTML = GRUPOS_PILA.map(function(g){ return '<section class="rj-grupo"><div class="rj-cab"><h3>' + esc(g.nombre) + '</h3><span>' + g.ids.length + ' secciones</span></div><div class="rj-baldosas" id="rj-g-' + g.id + '"></div></section>'; }).join('');
@@ -878,6 +957,7 @@ function pintarRejilla(){
     $$('.baldosa', caja).forEach(function(b){ var an = b.classList.contains('ancha'), d = i++ * .035 + (Math.floor(col / 3) + col % 3) * .03; col += an ? 2 : 1; b.style.setProperty('--d', d.toFixed(3) + 's'); });
     if (primera) gr.classList.add('entra'); /* sus números vuelven a rodar al aparecer */
     cambiados.forEach(function(el){ odos(el); });
+    $$('.baldosa', caja).forEach(function(b){ var av = $('.b-aviso', b); if (av){ avisoLlega(av); verAviso(av); } else sinAviso(b.dataset.ir); });
   });
   if (primera){
     if (OBS_RJ) OBS_RJ.disconnect();
@@ -1080,7 +1160,7 @@ function filaMovimiento(){
     '<button class="btn btn-chico" type="button" data-movimiento aria-pressed="' + (!E.quieto) + '">' + (E.quieto ? 'Poner movimiento' : 'Quitar movimiento') + '</button>') + '</span></div>';
 }
 function cambiarMovimiento(){
-  E.quieto = !E.quieto; guardar(); ponerQuieto(); movimientoLottie();
+  E.quieto = !E.quieto; guardar(); ponerQuieto(); movimientoLottie(); if (E.quieto) avisosQuietos();
   momoDeNoche(); /* el Momo dormido respira con !important: hay que quitarle «dormido» ya, no al minuto */
   var f = $('#fila-movimiento'); if (f){ f.outerHTML = filaMovimiento(); var b = $('[data-movimiento]'); if (b) b.focus({ preventScroll:true }); }
   tostada(E.quieto ? '<b>Panel quieto.</b> Nada se mueve en este aparato.' : '<b>Movimiento puesto.</b> Las pantallas y las listas se mueven un poco.');
