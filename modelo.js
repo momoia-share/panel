@@ -144,7 +144,55 @@ export function leerFoco(issue){
     const c = resto.match(/\*?Cumplida cuando:?\*?:?\s*(.+)$/i);
     metas.push({ t:limpiarMd(m[2]), cumplida:c ? limpiarMd(c[1]).replace(/\.$/, '') : null, tareas });
   });
+  metasDeLista(String(issue.body || ''), metas);
   return { mes:mes ? mes.charAt(0).toUpperCase() + mes.slice(1).toLowerCase() : null, n:issue.number, metas };
+}
+/* Debajo de la ficha, las sesiones llevan «## Las tareas de cada meta», con un «### <la meta>» por meta y
+   una línea «- [#n](enlace) título» por tarea (4-dic). Cada apartado se junta con su meta de la ficha: por el
+   nombre igual, luego por su número («### 1. …»), luego por un nombre dentro del otro y, si ninguno casa y hay
+   tantos apartados como metas, por el orden. Uno que no casa con ninguna no crea una meta (sería inventarla,
+   revisor 4-dic): sus tareas se quedan fuera de las metas. Un apartado repetido suma a su meta. De cada
+   línea vale solo una viñeta sin sangría y su tarea: un enlace al tablero o un «#n» al principio (no la
+   sublista ni un cambio de código de otro repo). Las cerradas van tachadas (~~ ~~): se apunta que el tablero
+   las da por cerradas, para no preguntarlo una a una. Lo de un bloque de código o un comentario no cuenta. */
+const normMeta = s => limpiarMd(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ñ ]+/g, ' ').replace(/\s+/g, ' ').trim();
+const RE_TAREA_META = /^(?:\[[ xX]\]\s+)?(~~)?\s*(?:\[#(\d+)\]\(https:\/\/github\.com\/(?:jotamoreno87|momoia-share)\/momoia-tablero\/issues\/\2\)|\[[^\]]*\]\(https:\/\/github\.com\/(?:jotamoreno87|momoia-share)\/momoia-tablero\/issues\/(\d+)\)|#(\d+)\b)/;
+export function metasDeLista(body, metas){
+  const lineas = String(body || '').replace(/\r/g, '').replace(/<!--[\s\S]*?-->/g, '').split('\n');
+  let dentro = false, codigo = false, actual = null; const aps = [];
+  for (const l of lineas){
+    if (/^\s*(```|~~~)/.test(l)){ codigo = !codigo; continue; }
+    if (codigo) continue;
+    if (/^##\s+/.test(l)){ dentro = /^##\s+(?:las\s+)?tareas\s+de\s+cada\s+meta\b/i.test(l); actual = null; continue; }
+    if (!dentro) continue;
+    const h = l.match(/^###\s+(.+?)\s*$/);
+    if (h){ const num = h[1].match(/^(?:meta\s+)?(\d+)[.):-]\s+/i); actual = { t:limpiarMd(h[1]).replace(/:$/, ''), sinNum:limpiarMd(num ? h[1].slice(num[0].length) : h[1]).replace(/:$/, ''), num:num ? +num[1] : null, tareas:[], cerradas:[] }; aps.push(actual); continue; }
+    const it = actual && l.match(/^[-*+]\s+(.*)$/);
+    if (!it) continue;
+    const r = it[1].match(RE_TAREA_META);
+    if (!r) continue;
+    const n = +(r[2] || r[3] || r[4]);
+    if (!actual.tareas.includes(n)) actual.tareas.push(n);
+    if (r[1] && !actual.cerradas.includes(n)) actual.cerradas.push(n);
+  }
+  if (!aps.length) return metas;
+  const casadas = new Map();
+  const nombre = m => normMeta(m.t);
+  /* 1 · el nombre igual (también un apartado repetido: suma a la misma meta) */
+  for (const a of aps){ const i = metas.findIndex(m => nombre(m) && (nombre(m) === normMeta(a.t) || nombre(m) === normMeta(a.sinNum))); if (i >= 0){ a.casa = i; casadas.set(i, true); } }
+  /* 2 · el número, si su meta no tiene ya otro apartado (el mismo repetido sí: suma) */
+  for (const a of aps) if (a.casa == null && a.num && a.num <= metas.length && (!casadas.has(a.num - 1) || casadas.get(a.num - 1) === normMeta(a.sinNum))){ a.casa = a.num - 1; casadas.set(a.casa, normMeta(a.sinNum)); }
+  /* 3 · un nombre dentro del otro */
+  for (const a of aps) if (a.casa == null){ const na = normMeta(a.sinNum); const i = metas.findIndex((m, k) => !casadas.has(k) && na.length > 3 && (nombre(m).includes(na) || na.includes(nombre(m)))); if (i >= 0){ a.casa = i; casadas.set(i, true); } }
+  /* 4 · ninguno casó y hay los mismos: en orden */
+  if (aps.every(a => a.casa == null) && aps.length === metas.length) aps.forEach((a, k) => { a.casa = k; });
+  for (const a of aps){
+    if (a.casa == null) continue;
+    const m = metas[a.casa]; m.cerradas = m.cerradas || [];
+    a.tareas.forEach(n => { if (!m.tareas.includes(n)) m.tareas.push(n); });
+    a.cerradas.forEach(n => { if (!m.cerradas.includes(n)) m.cerradas.push(n); });
+  }
+  return metas;
 }
 function limpiarMd(s){ return String(s).replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim(); }
 
@@ -194,6 +242,27 @@ export function partirFicha(body){
    solo lo lee: si no está o está mal cerrado, no hay resumen (nunca uno inventado). */
 const RE_ABRE_RESUMEN = /<!--\s*resumen\s*-->/g;
 const CAMPO_RESUMEN = /^\s*(?:[-*+]\s+)?(?:\*\*|__)?\s*(?:(?:✅|⏳|👉)️?\s*)?(?:\*\*|__)?\s*(Hecho|Falta|Tú|Tu)\s*(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(.*)$/i;
+/* Las cuatro líneas «en llano» que van antes de ✅ (4-dic, cierre-comun.md §D del centro): «¿Por qué?»,
+   «¿Qué cambia?», «Para los clientes:» y «Para nosotros:». Sin emoticono. La etiqueta tiene que acabar
+   en «?» o «:» (dentro o fuera de la negrita): una frase que empiece por «Para nosotros es…» no cuenta. */
+const CAMPO_LLANO = /^\s*(?:[-*+]\s+)?(\*\*|__)?\s*(¿\s*por\s+qu[eé]|por\s+qu[eé]|¿\s*qu[eé]\s+cambia|qu[eé]\s+cambia|para\s+(?:los\s+)?clientes|para\s+nosotros)(?=\s*(?:\*\*|__)?\s*[?:])\s*[?:]?\s*\1\s*[?:]?\s*(.*)$/i;
+function campoLlano(etq){
+  const e = etq.toLowerCase();
+  return /por\s+qu/.test(e) ? 'porque' : /cambia/.test(e) ? 'cambia' : /clientes/.test(e) ? 'clientes' : 'nosotros';
+}
+/* «Para los clientes» empieza siempre por una de tres frases: «Afecta hoy.», «Podría afectar.» o «No les
+   afecta.». Se saca como etiqueta de color; lo que sigue es la explicación. Si no empieza así, sin etiqueta
+   (nunca una adivinada). */
+export function afectaClientes(txt){
+  const s = String(txt || '').trim();
+  const m = s.match(/^(?:\*\*|__)?\s*(afecta\s+hoy|podr[ií]a\s+afectar|no\s+(?:les\s+)?afecta)\b/i);
+  if (!m) return { afecta:null, texto:s };
+  const k = /^afecta/i.test(m[1]) ? 'hoy' : /^podr/i.test(m[1]) ? 'podria' : 'no';
+  /* Lo que sigue a la frase es la explicación: «Afecta hoy. Un bar…» → «Un bar…»; «Afecta hoy a tres bares.»
+     → «a tres bares.» (la etiqueta ya dice la frase: no se repite). */
+  const fin = s.slice(m[0].length).replace(/^\s*(?:\*\*|__)?\s*[.:,]?\s*(?:\*\*|__)?\s*/, '');
+  return { afecta:k, texto:fin.trim() };
+}
 /* ¿La posición `i` del texto cae dentro de un bloque de código (``` o ~~~)? */
 function dentroDeCodigo(b, i){
   let dentro = false;
@@ -217,7 +286,7 @@ export function leerResumen(body){
   const m = [b.slice(a.index, c.index + c[0].length), b.slice(a.index + a[0].length, c.index)]; m.index = a.index;
   /* Dos aperturas antes del cierre: algo quedó mal cerrado y no se adivina cuál vale. */
   if (/<!--\s*resumen\s*-->/.test(m[1])) return null;
-  const r = { fecha:null, hecho:null, falta:null, tu:null, otras:[] };
+  const r = { fecha:null, porque:null, cambia:null, clientes:null, nosotros:null, hecho:null, falta:null, tu:null, otras:[] };
   let ultimo = null;
   for (const l of m[1].split('\n')){
     if (!l.trim()) continue;
@@ -227,9 +296,13 @@ export function leerResumen(body){
       /* Un campo repetido se suma, no se pisa. */
       r[k] = r[k] && v ? r[k] + ' ' + v : (r[k] || v || null); ultimo = k; continue;
     }
-    const f = l.match(/al\s+d[ií]a\s+el\s+(\d{1,2}-[a-zA-Z]{3})/i);
+    const ll = l.match(CAMPO_LLANO);
+    if (ll){ const k = campoLlano(ll[2]), v = ll[3].trim(); r[k] = r[k] && v ? r[k] + ' ' + v : (r[k] || v || null); ultimo = k; continue; }
+    /* La línea de cabecera («En pocas palabras · al día el 4-dic»), solo antes de ningún campo: una línea que
+       sigue a un campo y nombra una fecha es de ese campo (revisor, 4-dic). */
+    const f = !ultimo && l.match(/al\s+d[ií]a\s+el\s+(\d{1,2}-[a-zA-Z]{3})/i);
     if (f && !r.fecha) r.fecha = f[1].toLowerCase();
-    if (f || /en pocas palabras/i.test(l)) continue;
+    if (f || (!ultimo && /en pocas palabras/i.test(l))) continue;
     /* Lo que sigue a un campo es de ese campo: la línea partida en dos, o una sublista («· uno · dos»). */
     const sub = l.match(/^\s*[-*+]\s+(.*)$/), t = (sub ? sub[1] : l).trim();
     if (ultimo){ r[ultimo] = r[ultimo] ? r[ultimo] + (sub ? ' · ' : ' ') + t : t; continue; }
@@ -238,6 +311,9 @@ export function leerResumen(body){
   }
   if (!r.hecho && !r.falta && !r.tu) return null;
   r.tuTipo = tipoTu(r.tu);
+  /* «En llano» solo si trae alguna de las cuatro: el resumen de antes (solo ✅ ⏳ 👉) sigue igual. */
+  r.llano = !!(r.porque || r.cambia || r.clientes || r.nosotros);
+  const af = afectaClientes(r.clientes); r.afecta = af.afecta; r.clientesTexto = r.clientes ? af.texto : null;
   r.resto = (b.slice(0, m.index) + b.slice(m.index + m[0].length)).trim();
   return r;
 }
@@ -251,7 +327,7 @@ export function tieneMarcaResumen(body){
 /* Lo mismo sin el resto del texto: lo que se guarda de cada tarea para las listas. */
 export function resumenCorto(body){
   const r = leerResumen(body); if (!r) return null;
-  return { fecha:r.fecha, hecho:r.hecho, falta:r.falta, tu:r.tu, tuTipo:r.tuTipo };
+  return { fecha:r.fecha, hecho:r.hecho, falta:r.falta, tu:r.tu, tuTipo:r.tuTipo, cambia:r.cambia, afecta:r.afecta };
 }
 /* Qué pide «👉 Tú», para poner al lado el botón de hacerlo. Si nombra varias, la primera que dice.
    «nada» al principio es nada, aunque luego cuente que pedirán un OK. Una palabra negada («no le des a

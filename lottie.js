@@ -117,9 +117,16 @@ function primero(c){
   if (tapado(c.m)){ clearTimeout(c.t); c.t = setTimeout(function(){ primero(c); }, 1500); return; }
   c.visto = true; c.tocar(c.g);
 }
+/* Desde el 4-dic momo.json trae dentro los gorros de temporada (grupos «t-navidad»…, tanda 3 de la web).
+   El panel no tiene temporadas: se quitan todos (si no, saldría con los siete puestos a la vez).
+   Sin ellos, el dibujo es exactamente el de antes. */
+function sinGorros(d){
+  d.layers.forEach(function(l){ if (Array.isArray(l.shapes)) l.shapes = l.shapes.filter(function(x){ return !/^t-/.test((x && x.nm) || ''); }); });
+}
 function crear(m, o){
   var datos = typeof structuredClone === 'function' ? structuredClone(DATOS) : JSON.parse(JSON.stringify(DATOS));
   tenir(datos, colores(m));
+  sinGorros(datos);
   var caja = document.createElement('div'); caja.className = 'momo-lottie'; caja.setAttribute('aria-hidden', 'true');
   m.appendChild(caja);
   var a;

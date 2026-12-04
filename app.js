@@ -106,12 +106,29 @@ function calcular(){
   HECHAS_AQUI.forEach(function(i){ TT.push(tareaViva(i, true)); });
   VISTAS.forEach(function(i, nn){ if (!ISSUES.has(nn) && !HECHAS_AQUI.has(nn)) TT.push(Object.assign(tareaViva(i, true), { vista:true })); });
   TTN = new Map(TT.map(function(t){ return [t.n, t]; }));
+  EN_META = new Map();
+  if (D.foco) D.foco.metas.forEach(function(m, i){ m.tareas.forEach(function(nn){ if (!EN_META.has(nn)) EN_META.set(nn, i); }); });
   /* Hechas: las cerradas como hechas; lo cerrado como «no hacer» o repetido no cuenta. */
   D.hechas = Array.from(CERRADAS.values()).filter(function(i){ return i.state_reason !== 'not_planned' && i.state_reason !== 'duplicate'; }).map(function(i){ var t = tareaDeIssue(i); return { n:i.number, t:t.t, producto:t.producto, cerrada:diaLocal(i.closed_at) }; })
     .sort(function(a, b){ return b.cerrada < a.cerrada ? -1 : b.cerrada > a.cerrada ? 1 : b.n - a.n; });
   HECHAS_DATOS = new Map(D.hechas.map(function(h){ return [h.n, h]; }));
 }
 function T(n){ return TTN.get(+n) || null; }
+/* ¿En qué meta del foco va? (la lista de la ficha y «Las tareas de cada meta» de la tarea del foco, 4-dic) */
+var EN_META = new Map();
+function enMeta(t){ return EN_META.has(t.n); }
+/* Lo que se escriben las sesiones entre ellas (Jota, 4-dic: que no le ocupe la vista): los avisos
+   compartidos, «Comprobar:», «Aviso:» y lo que dice «👉 Tú: nada». Va a un cajón plegado. Nunca lo que le
+   toca, lo urgente, lo que afecta hoy a un cliente, lo que espera a otra persona (Molina, el asesor, un
+   aparato) ni lo que empuja una meta del mes: eso se queda a la vista. Una tarea sin resumen no se aparta por «Tú» (no se sabe qué pide). */
+function entreSesiones(t){
+  if (t.hecha || t.tipo === 'foco' || t.tipo === 'ideas' || t.hoja || t.agente) return false;
+  if (esMia(t) || t.decidir || t.espera || t.urgencia === 'urgente' || enMeta(t)) return false;
+  var r = t.resumen;
+  if (r && r.afecta === 'hoy') return false;
+  /* Lo guardado por la versión anterior no sabe si afecta a clientes: por «Tú» no se aparta hasta releer. */
+  return !!(t.compartido || t.tipo === 'comprobar' || /^Aviso\b/i.test(t.t) || (r && r.tuTipo === 'nada' && r.afecta !== undefined));
+}
 function dias(t){ return t.f ? Math.round((t.f.d - HOY) / DIA) : null; }
 function esTarde(t){ return !!(t.f && !t.f.sinDia && dias(t) < 0); }
 /* Le toca a Jota: espera a él o es una decisión, y no la ha contestado ya ni se la ha pedido a Claude. */
@@ -138,7 +155,7 @@ function puntos(t){
 }
 function esContestada(t){ return !!(t.dec && (t.dec.tipo === 'contestada' || t.dec.tipo === 'decidida')); }
 function primeras(){
-  return abiertas().filter(function(t){ return t.tipo !== 'ideas' && !esContestada(t); })
+  return abiertas().filter(function(t){ return t.tipo !== 'ideas' && !esContestada(t) && !entreSesiones(t); })
     .sort(function(a, b){ return puntos(b) - puntos(a) || b.n - a.n; }).slice(0, 3);
 }
 function porque(t){
@@ -409,6 +426,7 @@ function chipsDe(t){
   if (t.dec && t.dec.tipo === 'lunes') c.push('<span class="chip">El lunes</span>');
   if (t.dec && (t.dec.tipo === 'contestada' || t.dec.tipo === 'decidida')) c.push('<span class="chip" title="Ya escribiste lo tuyo: espera a que una sesión lo lea">Contestada</span>');
   if (t.urgencia === 'urgente') c.push('<span class="chip urgente">Urgente</span>');
+  if (t.resumen && t.resumen.afecta === 'hoy' && !t.hecha) c.push('<span class="chip af-hoy">Afecta hoy a clientes</span>');
   var f = estadoFecha(t); if (f) c.push('<span class="chip ' + (f.tarde ? 'tarde' : '') + '">' + esc(f.txt) + '</span>');
   if (t.espera && t.espera !== 'jota') c.push('<span class="chip">Espera a ' + esc(NOMBRES[t.espera] || t.espera) + '</span>');
   if (t.sinTi) c.push('<span class="chip ia">La IA sola</span>');
@@ -451,6 +469,25 @@ function grupo(titulo, lista, o){
     : '<div class="lista-tickets">' + lista.map(function(t){ return ticket(t); }).join('') + '</div>')
     : '<div class="vacio">' + momo('var(--lima)', 40, { vivo:false, estado:'contenta', lottie:'contenta', vida:true }) + '<span>' + esc(o.vacio || 'Nada por aquí.') + '</span></div>';
   return '<section class="grupo"' + (o.id ? ' id="' + o.id + '"' : '') + '><div class="grupo-cab"><h2>' + esc(titulo) + '</h2><span class="cnt mono">' + lista.length + '</span>' + (o.nota ? '<span class="nota">' + esc(o.nota) + '</span>' : '') + '</div>' + cuerpo + '</section>';
+}
+/* Un apartado plegado que se acuerda de si Jota lo abrió (al releer el tablero la sección se repinta). */
+var PLEGADO_ABIERTO = new Set();
+function plegable(clave, titulo, nota, cuantos, html){
+  if (!cuantos) return '';
+  return '<details class="plegado' + (clave.indexOf('ses-') === 0 ? ' de-sesiones' : '') + '" data-plegado="' + esc(clave) + '"' + (PLEGADO_ABIERTO.has(clave) ? ' open' : '') + '><summary><b>' + esc(titulo) + '</b>' + (nota ? '<span class="nota">' + esc(nota) + '</span>' : '') + '<span class="cnt mono">' + cuantos + '</span></summary>' + html + '</details>';
+}
+document.addEventListener('toggle', function(e){ var d = e.target; if (d && d.matches && d.matches('details[data-plegado]')){ if (d.open) PLEGADO_ABIERTO.add(d.dataset.plegado); else PLEGADO_ABIERTO.delete(d.dataset.plegado); } }, true);
+/* El cajón de lo que llevan las sesiones, al final de una sección. */
+function cajonSesiones(clave, lista, nota){
+  return plegable('ses-' + clave, 'Lo llevan las sesiones', nota || 'Avisos entre ellas, comprobaciones y lo que no te pide nada', lista.length, grupo('Lo llevan las sesiones', ordenar(lista), { filas:true, der:function(t){ return t.compartido ? '<span class="chip">Aviso</span>' : t.tipo === 'comprobar' ? '<span class="chip">Comprobar</span>' : ''; } }));
+}
+/* Las tareas de una lista agrupadas por las metas del mes, en el orden de las metas. */
+function porMetas(lista, clave){
+  if (!D.foco) return '';
+  return D.foco.metas.map(function(m, i){
+    var ts = ordenar(lista.filter(function(t){ return EN_META.get(t.n) === i; }));
+    return ts.length ? grupo('Meta ' + (i + 1) + ' · ' + m.t, ts, { nota:'Del foco del mes', id:clave ? clave + '-meta-' + (i + 1) : null }) : '';
+  }).join('');
 }
 function ordenar(l){ return l.slice().sort(function(a, b){ return puntos(b) - puntos(a) || b.n - a.n; }); }
 function porFecha(l){ return l.slice().sort(function(a, b){ return a.f.d - b.f.d || a.n - b.n; }); }
@@ -495,9 +532,40 @@ function lineasParte(){
   l.push({ html:'Hoy te tocan ' + n(top.length) + ' cosas de verdad. Hay ' + n(Math.max(0, c.mias.length - top.filter(esMia).length)) + ' más esperando a que decidas o hagas algo.' });
   if (c.peor) l.push({ html:esc(PROD[c.peor].nombre) + ' tiene ' + n(c.peorN) + ' con retraso. En total van ' + n(c.tarde.length) + ' tarde.', gesto:'falta' });
   l.push({ html:'En los últimos siete días se cerraron ' + n(c.semana) + ' tareas, ' + n(c.hoy) + ' de ellas hoy.', gesto:'contenta' });
+  var mv = movidasHoy(); if (mv) l.push({ html:mv, clase:'movidas' });
   var cad = diasLlave();
   if (cad != null && cad <= 14) l.push({ html:'Ojo: si la llave del tablero es la del botón, caduca ' + (cad <= 0 ? 'ya' : 'en unos ' + n(cad) + (cad === 1 ? ' día' : ' días')) + '. Habrá que crear una nueva.', gesto:'falta' });
   return l;
+}
+/* «Qué ha cambiado hoy» (Jota, 4-dic): las tareas cuyo resumen se puso al día hoy («al día el 4-dic»),
+   con su «✅ Hecho» o, si aún no hay nada hecho, su «¿Qué cambia?». Tres como mucho: primero las de las
+   metas del mes, luego lo tuyo, lo urgente y lo que afecta hoy a clientes. Lo que llevan las sesiones entre
+   ellas no se cuenta. Las cerradas hoy, también (salen como «hecha»). Si ninguna, no hay burbuja. */
+function fechaRes(f){ var m = String(f || '').match(/^0?(\d{1,2})-([a-z]{3})/); return m ? m[1] + '-' + m[2] : null; }
+function movidasHoy(){
+  var hoyTxt = HOY.getDate() + '-' + MESES[HOY.getMonth()], hoyIso = iso(HOY), vistas = {};
+  function de(t){ var r = t.resumen; return r && fechaRes(r.fecha) === hoyTxt; }
+  /* Las hechas aquí se miran como abiertas: con «hecha», entreSesiones diría siempre que no. */
+  var l = TT.filter(function(t){ return !t.vista && de(t) && t.tipo !== 'foco' && t.tipo !== 'ideas' && !t.hoja && !t.agente && !entreSesiones(t.hecha ? Object.assign({}, t, { hecha:false }) : t); });
+  l.forEach(function(t){ vistas[t.n] = 1; });
+  CERRADAS.forEach(function(i, nn){
+    if (vistas[nn] || i.state_reason === 'not_planned' || i.state_reason === 'duplicate' || diaLocal(i.closed_at) !== hoyIso || !i.resumen || fechaRes(i.resumen.fecha) !== hoyTxt) return;
+    var t = tareaDeIssue(i); t.resumen = i.resumen; t.f = null;
+    if (entreSesiones(t)) return; /* se mira como abierta: «hecha» la sacaría siempre */
+    l.push(Object.assign(t, { hecha:true, cerradaFuera:true }));
+  });
+  if (!l.length) return null;
+  function peso(t){ return (enMeta(t) ? 8 : 0) + (!t.hecha && esMia(t) ? 4 : 0) + (t.urgencia === 'urgente' ? 2 : 0) + (t.resumen.afecta === 'hoy' ? 2 : 0) + (t.hecha ? 1 : 0); }
+  l.sort(function(a, b){ return peso(b) - peso(a) || b.n - a.n; });
+  function corta(x, k){ x = sinMarcas(x); return x.length > k ? x.slice(0, k - 1).replace(/\s+\S*$/, '') + '…' : x; }
+  var top = l.slice(0, 3).map(function(t){
+    var r = t.resumen, hecho = r.hecho && !/^nada\b/i.test(sinMarcas(r.hecho)) ? r.hecho : null, que = hecho || r.cambia || r.falta;
+    /* Una cerrada que no está en lo leído se abre como un enlace «#N» (la lee y la enseña tachada). */
+    var tit = esc(corta(t.t, 60));
+    return '<li>' + (t.cerradaFuera ? '<a class="pm-t" href="' + TABLERO(t.n) + '" target="_blank" rel="noopener noreferrer" data-ref="' + t.n + '" data-ref-marcado="1">' + tit + '</a>' : '<button type="button" class="pm-t" data-tarea="' + t.n + '">' + tit + '</button>') + (t.hecha ? ' <span class="pm-hecha">hecha</span>' : '') +
+      (que ? '<span class="pm-q">' + (hecho ? 'Hecho: ' : r.cambia && que === r.cambia ? 'Cambia: ' : 'Falta: ') + esc(corta(que, 85)) + '</span>' : '') + '</li>';
+  }).join('');
+  return 'Hoy se han puesto al día ' + n(l.length) + (l.length === 1 ? ' tarea' : ' tareas') + (l.length > 3 ? '. Lo que más te importa:' : ':') + '<ul class="parte-movidas">' + top + '</ul>';
 }
 function burbuja(html, clase){
   var chat = $('#chat');
@@ -1010,15 +1078,18 @@ function construirSeccion(id){
     /* Las ya contestadas solo salen en su apartado de abajo (Jota, 2-dic: «que se quite de donde esté»). */
     var contestadas = sin(ordenar(ab.filter(esContestada)));
     var tuyo = sin(ordenar(c.mias)), urg = sin(ordenar(ab.filter(function(t){ return t.urgencia === 'urgente'; })));
+    var sesHoy = ab.filter(function(t){ return !usados[t.n] && entreSesiones(t) && (esTarde(t) || (t.f && !t.f.sinDia && dias(t) >= 0 && dias(t) <= 1)); });
+    sesHoy.forEach(function(t){ usados[t.n] = 1; });
     var vence = sin(porFecha(ab.filter(function(t){ return t.f && !t.f.sinDia && dias(t) >= 0 && dias(t) <= 1; })));
     var tarde = sin(porFecha(ab.filter(esTarde)));
     var hechasHoy = TT.filter(function(t){ return t.hecha && !t.vista; });
     r.titulo = 'Hoy';
     r.sub = esc(fmtLarga(HOY).replace(/^./, function(x){ return x.toUpperCase(); })) + '. Primero lo tuyo, luego lo urgente, lo que vence y lo que va tarde.';
-    r.cuentas = cuenta(c.mias.length, 'te tocan', 'h1') + cuenta(c.tarde.length, 'con retraso', 'h2') + cuenta(c.hoy, 'hechas hoy', 'h3');
+    r.cuentas = cuenta(c.mias.length, 'te tocan', 'h1') + cuenta(c.tarde.filter(function(t){ return !entreSesiones(t); }).length, 'con retraso', 'h2') + cuenta(c.hoy, 'hechas hoy', 'h3');
     r.cuerpo = '<section class="grupo"><div class="grupo-cab"><h2>Lo primero</h2><span class="cnt mono">' + top.length + '</span><span class="nota">Máximo tres. El resto, debajo.</span></div>' + (top.length ? '<div class="dest-lista">' + top.map(function(t){ return ticket(t, { grande:true, porque:porque(t) }); }).join('') + '</div>'
-        : '<div class="vacio">' + momo('var(--lima)', 44, { vivo:false, estado:'contenta', lottie:'contenta', vida:true }) + '<span>No queda nada abierto en el tablero.</span></div>') + '</section>' +
+        : '<div class="vacio">' + momo('var(--lima)', 44, { vivo:false, estado:'contenta', lottie:'contenta', vida:true }) + '<span>' + (ab.length ? 'Nada tuyo, urgente ni con fecha ahora: lo abierto lo llevan las sesiones o espera a otros.' : 'No queda nada abierto en el tablero.') + '</span></div>') + '</section>' +
       grupo('Lo tuyo', tuyo, { nota:'Esperan a que decidas o hagas algo' }) + grupo('Urgente', urg) + grupo('Vence hoy o mañana', vence) + grupo('Con retraso', tarde, { nota:'La fecha ya pasó' }) +
+      cajonSesiones('hoy', sesHoy, 'Con fecha de hoy o pasada, pero no te piden nada') +
       grupo('Hecho desde el panel', hechasHoy, { filas:true, nota:'Ya cerradas en el tablero' }) +
       (ULT_SABIDO ? '' : '<p class="th-nota">No he podido saber qué tareas contestaste ya (el tablero se leyó sin los últimos comentarios): salen todas como si te tocaran.</p>') +
       grupo('Contestadas, esperando a Claude', contestadas, { filas:true, nota:'Ya dijiste lo tuyo. Vuelven arriba cuando una sesión conteste', der:function(t){ return '<span class="chip">' + (t.decidir ? 'Decidida' : 'Contestada') + '</span>'; } });
@@ -1113,19 +1184,30 @@ function construirSeccion(id){
   } else if (info.p){
     var p = info.p, mias = ab.filter(function(t){ return t.producto === p.id; }), used = {};
     function toma(f){ var o = ordenar(mias.filter(function(t){ return !used[t.n] && f(t); })); o.forEach(function(t){ used[t.n] = 1; }); return o; }
-    var gU = toma(function(t){ return t.urgencia === 'urgente'; }), gM = toma(esMia), gO = toma(function(t){ return t.espera && t.espera !== 'jota'; }),
+    /* Primero las de las metas del mes (4-dic); luego lo urgente y lo tuyo, a la vista; lo demás, plegado
+       debajo, y lo que llevan las sesiones entre ellas, en su cajón. */
+    var gMeta = toma(enMeta), metasHTML = porMetas(gMeta, 'p-' + p.id);
+    var gU = toma(function(t){ return t.urgencia === 'urgente'; }), gM = toma(esMia), gS = toma(entreSesiones), gO = toma(function(t){ return t.espera && t.espera !== 'jota'; }),
       gI = toma(function(t){ return t.sinTi; }), gD = toma(function(t){ return t.tipo === 'ideas' || t.urgencia === 'algun-dia'; }), gR = toma(function(){ return true; });
-    var urg = gU.length, h7 = D.hechas.filter(function(h){ return h.producto === p.id; }).length;
+    var urg = mias.filter(function(t){ return t.urgencia === 'urgente'; }).length, h7 = D.hechas.filter(function(h){ return h.producto === p.id; }).length;
     r.momo = momo(colorP(p.id), 118, { id:'momo-portada', toca:true, estado:urg ? 'falta' : '' });
     r.titulo = esc(p.nombre);
     r.sub = esc(p.que) + (p.web ? ' · <a href="https://' + esc(p.web) + '" target="_blank" rel="noopener noreferrer">' + esc(p.web) + '</a>' : '');
     r.cuentas = cuenta(mias.length, 'abiertas', 'p1') + cuenta(urg, 'urgentes', 'p2') + cuenta(mias.filter(esMia).length, 'te tocan', 'p3') + cuenta(h7, 'hechas en 7 días', 'p4');
-    var fechasP = porFecha(mias.filter(function(t){ return t.f; }));
+    var fechasP = porFecha(mias.filter(function(t){ return t.f && !entreSesiones(t); }));
     r.cuerpo = (mias.length ? '' : '<div class="vacio" style="margin-bottom:26px">' + momo(colorP(p.id), 44, { vivo:false }) + '<span>En el tablero no hay tareas abiertas con la etiqueta de ' + esc(p.nombre) + '.' + (p.id === 'momofactu' ? ' Las de facturas suelen ir con MomoTPV.' : '') + (p.id === 'negocio' ? ' Aquí también salen las que no llevan etiqueta de producto.' : '') + '</span></div>') +
-      grupo('Urgente', gU) + grupo('Te toca a ti', gM) + grupo('Lo hace la IA sola', gI, { nota:'Una sesión la lleva de principio a fin' }) +
+      metasHTML + grupo('Urgente', gU) + grupo('Te toca a ti', gM);
+    var resto = grupo('Lo hace la IA sola', gI, { nota:'Una sesión la lleva de principio a fin' }) +
       grupo('Esperando a otros', gO, { nota:'Molina, el asesor, un aparato…' }) + grupo('Lo demás', gR) +
       grupo('Sus fechas', fechasP, { filas:true, der:function(t){ var f = estadoFecha(t); return '<span class="chip ' + (f.tarde ? 'tarde' : '') + '">' + esc(f.txt) + '</span>'; } }) +
       grupo('Ideas y algún día', gD, { filas:true, der:function(t){ return t.tipo === 'ideas' ? '' : (PEDIDAS[t.n] ? '<span class="chip">Pedida al foco</span>' : '<button class="btn btn-chico" type="button" data-foco-idea="' + t.n + '">Pasar al foco</button>'); } });
+    var nResto = gI.length + gO.length + gR.length + gD.length;
+    /* Sin foco (o sin metas que leer) no se pliega «Fuera de las metas»: todo a la vista, como antes. El cajón
+       de lo de las sesiones se pliega siempre. */
+    var hayMetas = !!(D.foco && D.foco.metas.length);
+    if (hayMetas && !metasHTML && mias.length) r.cuerpo = '<p class="th-nota">Ninguna tarea de ' + esc(p.nombre) + ' empuja una meta del mes. Lo urgente y lo tuyo, aquí; lo demás, plegado.</p>' + r.cuerpo;
+    r.cuerpo += hayMetas ? plegable('fuera-' + p.id, 'Fuera de las metas del mes', 'Lo que no empuja ninguna meta', nResto, '<div class="plegado-dentro">' + resto + '</div>') : resto;
+    r.cuerpo += cajonSesiones(p.id, gS);
   }
   return r;
 }
@@ -2521,7 +2603,8 @@ function resumenHTML(nn){
   var cuenta = cas ? (cas.length ? { hechas:cas.filter(function(c){ return c.hecha; }).length, total:cas.length } : null) : t.casillas;
   var h = '';
   if (r){
-    h += '<section class="resumen" aria-labelledby="res-tit"><div class="res-cab"><h3 id="res-tit">En pocas palabras</h3>' + (r.fecha ? '<span class="res-fecha">al día el ' + esc(r.fecha) + '</span>' : '') + '</div>' +
+    h += '<section class="resumen' + (r.llano ? ' en-llano' : '') + '" aria-labelledby="res-tit"><div class="res-cab"><h3 id="res-tit">En pocas palabras</h3>' + (r.fecha ? '<span class="res-fecha">al día el ' + esc(r.fecha) + '</span>' : '') + '</div>' +
+      llanoHTML(r) +
       (r.otras && r.otras.length ? '<div class="res-linea otras"><span class="res-ico" aria-hidden="true"></span><p>' + r.otras.map(function(o){ return enLinea(o); }).join('<br>') + '</p></div>' : '') +
       (r.hecho ? '<div class="res-linea hecho">' + sello('hecho') + '<p><b>Hecho:</b> ' + enLinea(r.hecho) + '</p></div>' : '') +
       (r.falta ? '<div class="res-linea falta">' + sello('falta') + '<p><b>Falta:</b> ' + enLinea(r.falta) + '</p></div>' : '') +
@@ -2532,6 +2615,17 @@ function resumenHTML(nn){
   }
   if (cuenta && cuenta.total && t.tipo !== 'ideas') h += avanceHTML(cuenta, cas);
   return h;
+}
+/* Las cuatro líneas en llano (4-dic): por qué, qué cambia, qué supone para los clientes (con su etiqueta de
+   color: rojo «Afecta hoy», amarillo «Podría afectar», gris «No les afecta») y para nosotros. Van encima de
+   Hecho, Falta y Tú. Un resumen de antes, sin ellas, sale como siempre. */
+var AFECTA = { hoy:'Afecta hoy', podria:'Podría afectar', no:'No les afecta' };
+function llanoHTML(r){
+  if (!r.llano) return '';
+  function fila(k, et, html){ return html ? '<div class="ll-fila ll-' + k + '"><dt>' + et + '</dt><dd>' + html + '</dd></div>' : ''; }
+  var cli = r.clientes ? (r.afecta ? '<span class="afecta af-' + r.afecta + '">' + AFECTA[r.afecta] + '</span>' + (r.clientesTexto ? ' ' + enLinea(r.clientesTexto) : '') : enLinea(r.clientes)) : '';
+  return '<dl class="llano">' + fila('porque', '¿Por qué?', r.porque && enLinea(r.porque)) + fila('cambia', '¿Qué cambia?', r.cambia && enLinea(r.cambia)) +
+    fila('clientes', 'Para los clientes', cli) + fila('nosotros', 'Para nosotros', r.nosotros && enLinea(r.nosotros)) + '</dl>';
 }
 /* El botón de lo que pide «👉 Tú», justo al lado. Lo que ya no toca (hecha, ya pedida) no sale. */
 function accionTu(t, tipo){
@@ -3233,8 +3327,11 @@ async function cargar(){
     if (fo){
       var falta = [];
       fo.metas.forEach(function(m){ m.tareas.forEach(function(nn){ if (!porN.has(nn) && falta.indexOf(nn) < 0) falta.push(nn); }); });
+      /* Las que la lista de metas ya da por cerradas (tachadas) no se preguntan una a una: con el mes
+         avanzado serían decenas de lecturas antes de pintar (#739). */
+      var tachadas = {}; fo.metas.forEach(function(m){ (m.cerradas || []).forEach(function(nn){ tachadas[nn] = 1; }); });
       await Promise.all(falta.map(function(nn){
-        if (cerrN.has(nn)){ focoEst.push([nn, 'cerrada']); return null; }
+        if (cerrN.has(nn) || tachadas[nn]){ focoEst.push([nn, 'cerrada']); return null; }
         return TAB.tarea(nn).then(function(i){ focoEst.push([nn, i.state === 'closed' ? 'cerrada' : 'abierta']); }, function(){ focoEst.push([nn, '?']); });
       }));
     }
