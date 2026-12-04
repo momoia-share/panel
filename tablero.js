@@ -3,7 +3,7 @@
      no deja hablar con nadie más).
    - Una lista que no se pudo traer entera es un error, nunca una lista a medias (regla 3: como
      `scripts/gh-paginas.sh` del centro). */
-import { REPO, DUENO, NOMBRE_REPO, TAREA_APARATOS, TAREA_VISTOS, TAREA_SESIONES, TAREA_SALUD, TAREA_DOCS, etiquetasApunte, etiquetasAgente, consultaSemanas, consultaPedidos } from './modelo.js';
+import { REPO, DUENO, NOMBRE_REPO, TAREA_APARATOS, TAREA_VISTOS, TAREA_SESIONES, TAREA_SALUD, TAREA_INFORMES, etiquetasApunte, etiquetasAgente, etiquetasPropuesta, consultaSemanas, consultaPedidos } from './modelo.js';
 
 const API = 'https://api.github.com';
 
@@ -166,6 +166,8 @@ export function crearTablero(llave){
     borrarComentario:id => pedir(base + '/issues/comments/' + (+id), { method:'DELETE' }),
     cerrar:n => pedir(base + '/issues/' + (+n), { method:'PATCH', body:{ state:'closed', state_reason:'completed' } }),
     reabrir:n => pedir(base + '/issues/' + (+n), { method:'PATCH', body:{ state:'open' } }),
+    /* «Quitar» (4-dic): cerrar como «no se hace». La nota la deja el panel aparte, para poder borrarla al deshacer. */
+    cerrarNoHacer:n => pedir(base + '/issues/' + (+n), { method:'PATCH', body:{ state:'closed', state_reason:'not_planned' } }),
     cambiar:(n, campos) => {
       const b = {};
       if (campos.title != null) b.title = String(campos.title);
@@ -181,6 +183,9 @@ export function crearTablero(llave){
     },
     /* Un encargo a un agente: una tarea con `🤖 agente` (y nada más); `🚀 hazla ya` lo pone el panel después (una sola pasada de la rutina, 3-dic). */
     lanzarAgente:(titulo, texto) => pedir(base + '/issues', { method:'POST', body:{ title:String(titulo).slice(0, 200), body:String(texto || ''), labels:etiquetasAgente() } }),
+    /* Una propuesta de un informe que Jota pasa al foco o como urgente (Informes, 4-dic): sus etiquetas salen
+       de etiquetasPropuesta (urgencia, producto, talla y «sin ti»; nunca «hazla ya» ni «agente»). */
+    proponer:(titulo, texto, propuesta, urgente) => pedir(base + '/issues', { method:'POST', body:{ title:String(titulo).slice(0, 200), body:String(texto || ''), labels:etiquetasPropuesta(propuesta, urgente) } }),
     /* «Deshacer» de lo apuntado: se cierra como «no planeada» con una nota (esta llave no puede borrar). */
     cerrarSinHacer:(n, nota) => pedir(base + '/issues/' + (+n) + '/comments', { method:'POST', body:{ body:String(nota) } })
       .then(() => pedir(base + '/issues/' + (+n), { method:'PATCH', body:{ state:'closed', state_reason:'not_planned' } })),
@@ -207,8 +212,9 @@ export function crearTablero(llave){
     sesiones:() => pedir(base + '/issues/' + TAREA_SESIONES),
     /* La salud de cada producto (la escribe el Mac; el panel solo la lee). */
     salud:() => pedir(base + '/issues/' + TAREA_SALUD),
-    /* Los resúmenes de Documentos (los copia el Mac del centro; el panel solo los lee). */
-    docs:() => pedir(base + '/issues/' + TAREA_DOCS),
+    /* El diario de las tareas programadas (#779): lo escriben las rutinas; el panel solo lo lee. Entero
+       desde una fecha, o error (nunca la mitad: un rastro que falta pintaría en rojo lo que sí corrió). */
+    rastros:desde => todas(base + '/issues/' + TAREA_INFORMES + '/comments?since=' + encodeURIComponent(desde)),
     vistos:() => pedir(base + '/issues/' + TAREA_VISTOS),
     cambiarVistos:texto => pedir(base + '/issues/' + TAREA_VISTOS, { method:'PATCH', body:{ body:String(texto) } }),
     /* El último comentario de cada tarea con `🗳️ para decidir`, en una sola consulta. */

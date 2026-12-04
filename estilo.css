@@ -844,22 +844,37 @@ input,textarea,select{font-size:16px!important}
 .fb-barra{height:12px;margin:6px 0 4px;border:2px solid var(--borde);border-radius:99px;overflow:hidden;background:var(--hueco)}
 .fb-barra i{display:block;height:100%;background:var(--lima)}
 .fb-n{font-size:13.5px;color:var(--suave)}
-/* documentos */
-.doc-buscar{display:grid;gap:12px;margin:0 0 20px}
-#docs-q{width:100%;padding:12px 14px;border:2.5px solid var(--borde);border-radius:14px;background:var(--papel);color:var(--texto);font-size:17px}
-.doc-lista{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));align-items:start}
-.doc-ficha{border:var(--g) solid var(--borde);border-radius:18px;background:var(--papel);box-shadow:4px 4px 0 var(--sombra);padding:16px 18px;display:grid;gap:10px;min-width:0}
-.doc-cab{display:flex;align-items:baseline;gap:10px}
-.doc-cab h3{margin:0;flex:1;min-width:0;font-family:var(--f-titulo);font-weight:800;font-stretch:90%;font-size:20px;line-height:1.12;letter-spacing:-.02em;text-wrap:balance}
-.doc-cab .chip{flex:none}
-.doc-puntos{margin:0;padding-left:18px;display:grid;gap:6px;font-size:14.5px;line-height:1.45}
-.doc-decidido{margin:0;background:var(--lima);color:var(--sobre-lima);border-radius:12px;padding:8px 12px;font-size:14px}
-.doc-falta{margin:0;font-size:14px;color:var(--suave)}
-.doc-falta b{color:var(--texto)}
-.doc-pie{display:flex;justify-content:space-between;align-items:baseline;gap:10px;border-top:2px dashed var(--hueco2);padding-top:8px;font:500 11.5px/1.4 var(--f-mono);color:var(--suave)}
-.doc-pie span{overflow-wrap:anywhere;min-width:0}
-.doc-pie a{flex:none;color:var(--texto);font-weight:700}
-.doc-ficha .hoja-aviso,.doc-ficha .th-nota{margin:0}
+/* Informes (4-dic): cada tarea programada con su luz, su próxima hora y su informe; dentro, las propuestas. */
+.inf-lista{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));align-items:start}
+.inf-ficha{border:var(--g) solid var(--borde);border-radius:18px;background:var(--papel);box-shadow:4px 4px 0 var(--sombra);padding:16px 18px;display:grid;gap:10px;min-width:0}
+.inf-ficha.nuevo{border-color:var(--momo-tinta);box-shadow:4px 4px 0 var(--lima)}
+.inf-ficha.pendiente{background:linear-gradient(var(--papel),var(--papel)) padding-box,var(--lima) border-box;border-color:transparent}
+.inf-cab{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.inf-cab h3{margin:0;flex:1 1 60%;min-width:0;font-family:var(--f-titulo);font-weight:800;font-stretch:90%;font-size:20px;line-height:1.12;letter-spacing:-.02em;text-wrap:balance}
+.inf-luz{flex:none;width:14px;height:14px;border-radius:50%;border:2px solid var(--momo-tinta)}
+.luz-verde{background:var(--ok)}.luz-amarillo{background:var(--falta)}.luz-rojo{background:#D92D3A}.luz-gris{background:var(--hueco2)}
+.inf-estado{margin:0;font-size:14px;line-height:1.4}
+.inf-estado.rojo{color:#B42330}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .inf-estado.rojo{color:#FF8A93}}
+:root[data-theme="dark"] .inf-estado.rojo{color:#FF8A93}
+.inf-lineas{margin:0;padding-left:18px;display:grid;gap:5px;font-size:14px;line-height:1.45;color:var(--texto)}
+.inf-lineas li{overflow-wrap:anywhere}
+.inf-pie{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;border-top:2px dashed var(--hueco2);padding-top:9px}
+.inf-prox{flex:1 1 180px;min-width:0;display:grid;gap:2px;font:600 12.5px/1.35 var(--f-mono)}
+.inf-prox small{font:500 11px/1.35 var(--f-mono);color:var(--suave)}
+.inf-hist{display:inline-flex;gap:4px}
+.inf-hist i{width:9px;height:9px;border-radius:50%;border:1.5px solid var(--momo-tinta)}
+.inf-props{margin-top:22px}
+.inf-props .prop{border:2px solid var(--borde);border-radius:14px;padding:12px 14px;display:grid;gap:8px;margin:0 0 12px;background:var(--papel)}
+.inf-props .prop.contestada{background:transparent;border-style:dashed}
+.prop-cab{display:flex;gap:10px;align-items:baseline}
+.prop-cab b{font-size:16px;line-height:1.3}
+.prop-n{flex:none;font-weight:800;color:var(--suave)}
+.prop-porque,.prop-meta{margin:0;font-size:14px;line-height:1.45}
+.prop-meta{color:var(--suave)}
+.prop-botones,.prop-hecha{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.prop-sug{font:500 11.5px/1.3 var(--f-mono);color:var(--suave)}
+.chip.ok{background:var(--ok);color:#211F26;border-color:var(--momo-tinta)}
 /* salud */
 .salud-punto{width:12px;height:12px;border-radius:50%;border:2px solid var(--borde);flex:0 0 auto;background:#34D399}
 .salud-prod .fila{box-shadow:inset 6px 0 0 var(--salud,transparent);padding-left:18px}
@@ -1058,3 +1073,16 @@ html.quieto #apuntar-voz.oyendo,html.quieto .apuntar-caja{animation:none}
 html.quieto .lect-barra i.indef{opacity:0}
 html.quieto .lect-mazo i,html.quieto .esq::after,html.quieto .lect-barra i.indef,html.quieto .momo.leyendo .m-ojos,html.quieto .momo.leyendo .m-todo,html.quieto .inicio.aparece>section,html.quieto .cambia::before{animation:none!important}
 html.quieto .th-bloque.resalta{animation:none}
+
+/* ---------- quitar una tarea manteniendo el dedo (4-dic) ----------
+   Al mantener, la tarjeta encoge despacio y se tiñe de rojo: se ve que algo va a pasar y da tiempo a
+   soltar. Sin bocadillos del sistema ni selección de texto al mantener en el móvil. */
+.fila{position:relative}
+@media (pointer:coarse){ .ticket[data-vt^="t-"],.fila[data-vt^="t-"]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none} }
+.ticket.mantener,.fila.mantener{transform:scale(.96);transition:transform .5s cubic-bezier(.2,.7,.3,1)}
+.ticket.mantener::after,.fila.mantener::after{content:'';position:absolute;inset:0;border-radius:inherit;background:#D92D3A;pointer-events:none;opacity:.2;animation:quitar-tine .5s linear}
+@keyframes quitar-tine{from{opacity:0}to{opacity:.2}}
+@media (prefers-reduced-motion:reduce){.ticket.mantener,.fila.mantener{transform:none;transition:none}.ticket.mantener::after,.fila.mantener::after{animation:none}}
+html.quieto .ticket.mantener,html.quieto .fila.mantener{transform:none;transition:none}
+html.quieto .ticket.mantener::after,html.quieto .fila.mantener::after{animation:none}
+.th-quitar{margin-left:auto}

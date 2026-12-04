@@ -452,7 +452,7 @@ export function fechaFicha(body, hoy){
 export function resumenUltimo(c){
   if (!c) return null;
   const body = String(c.body || '');
-  return { o:origen(c), hz:/<!--\s*hazla-ya\s*-->/.test(body) || !!c.hz, autor:c.author ? c.author.login : c.user ? c.user.login : (c.autor || null), cuando:c.createdAt || c.created_at || c.cuando || null,
+  return { o:origen(c), hz:/<!--\s*hazla-ya\s*-->/.test(body) || !!c.hz, rp:/<!--\s*respuesta:/.test(body) || !!c.rp, autor:c.author ? c.author.login : c.user ? c.user.login : (c.autor || null), cuando:c.createdAt || c.created_at || c.cuando || null,
     texto:body.replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, ' ').trim().slice(0, 160) };
 }
 export function contestada(ultimo, desde){
@@ -461,6 +461,8 @@ export function contestada(ultimo, desde){
   if (o !== 'persona' && o !== 'panel') return false;
   /* Pedirle a Claude que la haga («Hazla ya») no es contestar. */
   if (ultimo.hz || /<!--\s*hazla-ya\s*-->/.test(String(ultimo.body || ''))) return false;
+  /* Contestar una propuesta de un informe (Informes, 4-dic) tampoco: el informe sigue esperando las demás. */
+  if (ultimo.rp || /<!--\s*respuesta:/.test(String(ultimo.body || ''))) return false;
   const autor = ultimo.author ? ultimo.author.login : ultimo.user ? ultimo.user.login : (ultimo.autor || null);
   if (autor && autor !== JOTA) return false;
   const cuando = ultimo.createdAt || ultimo.created_at || ultimo.cuando;
@@ -1096,52 +1098,241 @@ export function textoSalud(est){
     'Leído ' + est.leido.slice(0, 16).replace('T', ' a las ') + ' (hora UTC): ' + rojos + ' en rojo.\n\n<!-- salud ' + JSON.stringify(est).replace(/-->/g, '--\\u003e') + ' -->\n';
 }
 
-/* ---------- Documentos: los resúmenes (Jota eligió la A, 2-dic; #742) ----------
-   Los escribe Claude en el centro (`resumenes/documentos.json` de momoia; cómo, en `resumenes/COMO.md`).
-   El vigía del Mac los copia a esta tarea CERRADA con, para cada uno, si su documento ha cambiado
-   después del resumen (por la huella de git del fichero). El panel solo la lee, con la llave del
-   tablero: ya no hace falta la segunda llave. Todo lo que trae se comprueba y se escapa al pintarlo. */
-export const TAREA_DOCS = 749; /* cerrada a propósito */
-export const REPOS_DOCS = ['momoia', 'momocheck', 'momotpv', 'momodoc', 'momoia-web'];
-export const ESTADOS_DOC = ['al-dia', 'cambio', 'no-esta'];
-/* Una ruta de documento: letras (con tildes), números y . _ - ( ) + , espacios; ni «..» ni «.» ni vacíos. */
-export function rutaDocValida(r){ return /^[\p{L}\p{N}._ ()+,-]+(\/[\p{L}\p{N}._ ()+,-]+)*\.md$/iu.test(String(r || '')) && !String(r).split('/').some(p => p === '..' || p === '.' || p === ''); }
-/* Una ficha de resumen, comprobada: lo que no tiene forma se descarta (y se cuenta), nunca se arregla a ojo. */
-export function fichaDoc(o){
-  if (!o || typeof o !== 'object') return null;
-  const t = (v, n) => { if (typeof v !== 'string' || !v.trim()) return null; v = v.trim(); return v.length > n ? v.slice(0, n - 1) + '…' : v; };
-  if (!['reglas', 'informes'].includes(o.apartado) || !REPOS_DOCS.includes(o.repo) || !rutaDocValida(o.ruta)) return null;
-  const titulo = t(o.titulo, 90), puntos = Array.isArray(o.puntos) ? o.puntos.map(p => t(p, 240)).filter(Boolean).slice(0, 6) : [];
-  if (!titulo || !puntos.length) return null;
-  return { apartado:o.apartado, repo:o.repo, ruta:o.ruta, titulo, puntos,
-    fecha:typeof o.fecha === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(o.fecha) ? o.fecha : null,
-    decidido:t(o.decidido, 260), falta:t(o.falta, 240),
-    sha:typeof o.sha === 'string' && /^[0-9a-f]{40}$/.test(o.sha) ? o.sha : null,
-    estado:ESTADOS_DOC.includes(o.estado) ? o.estado : null };
+/* ---------- Informes: las tareas programadas y lo que proponen (4-dic) ----------
+   Jota: «una sección en el panel donde salieran las tareas programadas, si se ejecutaron en su momento
+   y qué día llegan… y que cada informe proponga cosas… y que con un simple click se hagan tareas».
+   Sustituye a «Documentos». El contrato con las rutinas está en el centro:
+   `claude-global/rutinas/INFORMES.md` (momoia-share/momoia). Si cambia una cosa, cambia la otra.
+   - §1, la lista: RUTINAS (la misma tabla, con la hora de Madrid).
+   - §2, el rastro: cada pasada deja un comentario en la tarea cerrada TAREA_INFORMES (`leerRastro`).
+     Sin rastro a las dos horas de su hora, en rojo (`estadoRutinas`).
+   - §3, las propuestas: un bloque `<!-- propuestas [JSON] -->` al final del cuerpo del informe
+     (`leerPropuestas`). Mal escrito: ningún botón, y se dice por qué. */
+export const TAREA_INFORMES = 779; /* cerrada a propósito: «🗓️ Diario de las tareas programadas» */
+/* Desde cuándo dejan rastro (el contrato se subió al centro el 4-dic a las 9:23, hora de Madrid). Una pasada
+   que tocaba antes no se pinta en rojo: no se sabe si corrió («—»). */
+export const INFORMES_DESDE = Date.parse('2026-12-04T08:23:24Z');
+/* La hora es la de Madrid. `sem`: días de la semana (0 domingo); `dia`: días del mes; `dur`: minutos que
+   dura la pasada (la noche corre de 0:07 a 5:07 y deja el rastro en la de las 5; el fin de semana, del
+   sábado a las 9:07 al parte del lunes a las 8:07). */
+export const RUTINAS = [
+  { clave:'limpieza', nombre:'Limpieza del tablero', cuando:'Los lunes a las 8:31', sem:[1], h:8, m:31 },
+  { clave:'boe', nombre:'Vigilar el BOE', cuando:'Los lunes a las 9:05', sem:[1], h:9, m:5, nota:'Solo abre algo si hay novedades.' },
+  /* La noche del sábado, la del domingo y la del lunes las lleva el turno de fin de semana (turno-noche.md:
+     «sábado, domingo, o lunes antes de las 6:00… ni se escribe el parte»): sin rastro de noche esas tres. */
+  { clave:'noche', nombre:'Turno de noche', cuando:'De martes a viernes, de 0:07 a 5:07 (el fin de semana lo lleva su turno)', sem:[2, 3, 4, 5], h:0, m:7, dur:300 },
+  { clave:'finde', nombre:'Turno de fin de semana', cuando:'Sábado y domingo, de 9:07 a 21:07; el parte, el lunes a las 8:07', sem:[6], h:9, m:7, dur:2 * 1440 - 60 },
+  { clave:'mejoras', nombre:'Mejoras de la semana', cuando:'Los domingos a las 0:37', sem:[0], h:0, m:37 },
+  { clave:'ideas', nombre:'Ideas y empuje', cuando:'Los miércoles a las 9:43', sem:[3], h:9, m:43 },
+  { clave:'resumen', nombre:'El resumen de la semana', cuando:'Los viernes a las 17:13', sem:[5], h:17, m:13 },
+  { clave:'poda', nombre:'Poda de reglas', cuando:'El día 1 de cada mes a las 9:13', dia:[1], h:9, m:13 },
+  { clave:'marketing', nombre:'El marketing del mes', cuando:'El día 3 de cada mes a las 9:23', dia:[3], h:9, m:23 }
+];
+const CLAVES_RUTINA = new Set(RUTINAS.map(r => r.clave));
+const MARGEN_RASTRO = 2 * 3600e3;   /* sin rastro dos horas después de acabar: en rojo */
+const ANTES_RASTRO = 15 * 60e3;     /* un rastro un poco antes de su hora (reloj, cola) cuenta */
+
+/* La hora de Madrid, aunque el aparato esté en otra zona. */
+const TZ_MADRID = 'Europe/Madrid';
+let FMT_MADRID = null;
+export function enMadrid(ms){
+  if (!FMT_MADRID) FMT_MADRID = new Intl.DateTimeFormat('en-GB', { timeZone:TZ_MADRID, year:'numeric', month:'numeric', day:'numeric', hour:'numeric', minute:'numeric', hourCycle:'h23' });
+  const p = {}; FMT_MADRID.formatToParts(new Date(ms)).forEach(x => { p[x.type] = +x.value; });
+  return { y:p.year, mo:p.month - 1, d:p.day, h:p.hour % 24, mi:p.minute, sem:new Date(Date.UTC(p.year, p.month - 1, p.day)).getUTCDay() };
 }
-/* El fichero del centro: { escrito, fichas:[…] }. Devuelve las buenas y cuántas se descartaron. */
-export function leerResumenes(json){
-  const j = typeof json === 'string' ? (() => { try { return JSON.parse(json); } catch (_) { return null; } })() : json;
-  if (!j || !Array.isArray(j.fichas)) return null;
-  const fichas = j.fichas.slice(0, 80).map(fichaDoc), buenas = fichas.filter(Boolean);
-  return { escrito:typeof j.escrito === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(j.escrito) ? j.escrito : null, fichas:buenas, descartadas:fichas.length - buenas.length, sobran:Math.max(0, j.fichas.length - 80) + (typeof j.sobran === 'number' && j.sobran > 0 ? Math.min(999, Math.floor(j.sobran)) : 0) };
+/* Una hora de Madrid (año, mes 0-11, día, hora, minuto) en milisegundos. */
+export function deMadrid(y, mo, d, h, mi){
+  const quiero = Date.UTC(y, mo, d, h, mi); let g = quiero;
+  for (let i = 0; i < 3; i++){ const p = enMadrid(g), es = Date.UTC(p.y, p.mo, p.d, p.h, p.mi); if (es === quiero) break; g += quiero - es; }
+  return g;
 }
-const RE_DOCS = /<!--\s*docs\s+(\{[^\n]*\})\s*-->/;
-export function textoDocs(est){
-  const cambio = est.fichas.filter(f => f.estado === 'cambio').length;
-  return '**No es una tarea.** Aquí deja el Mac de Jota los resúmenes de las reglas y los informes que enseña la sección «Documentos» del panel, y si cada documento ha cambiado después de su resumen. Los resúmenes se escriben en el centro (`resumenes/`). No hace falta tocarlo.\n\n' +
-    'Mirado ' + est.leido.slice(0, 16).replace('T', ' a las ') + ' (hora UTC): ' + est.fichas.length + ' resúmenes, ' + cambio + ' con el documento cambiado después.\n\n<!-- docs ' + JSON.stringify(est).replace(/-->/g, '--\\u003e') + ' -->\n';
+/* Las pasadas de una rutina que empiezan entre dos momentos: [{ ini, fin }], en orden. */
+export function ocurrencias(r, desde, hasta){
+  const out = [], a = enMadrid(desde - 3 * 864e5), b = enMadrid(hasta + 864e5);
+  const fin = Date.UTC(b.y, b.mo, b.d);
+  for (let k = 0; k < 400; k++){
+    const dia = new Date(Date.UTC(a.y, a.mo, a.d + k)); if (+dia > fin) break;
+    const vale = r.sem ? r.sem.includes(dia.getUTCDay()) : r.dia ? r.dia.includes(dia.getUTCDate()) : false;
+    if (!vale) continue;
+    const ini = deMadrid(dia.getUTCFullYear(), dia.getUTCMonth(), dia.getUTCDate(), r.h, r.m);
+    if (ini >= desde && ini < hasta) out.push({ ini, fin:ini + (r.dur || 0) * 60e3 });
+  }
+  return out;
 }
-export function leerDocs(body){
-  const m = String(body || '').match(RE_DOCS); if (!m) return null;
-  let j; try { j = JSON.parse(m[1]); } catch (_) { return null; }
-  if (!j || typeof j.leido !== 'string' || isNaN(Date.parse(j.leido)) || !Array.isArray(j.fichas)) return null;
-  const r = leerResumenes({ escrito:j.escrito, fichas:j.fichas, sobran:j.sobran });
-  return { leido:j.leido, escrito:r.escrito, fichas:r.fichas, descartadas:r.descartadas, sobran:r.sobran,
-    fallos:Array.isArray(j.fallos) ? j.fallos.filter(x => typeof x === 'string').map(x => x.slice(0, 200)).slice(0, 10) : [] };
+
+/* §2 · El rastro de una pasada: un comentario de una sesión (con `<!-- claude -->`, nunca uno del panel)
+   en la #779, con su clave, su estado, su tarea y una línea. Lo que no tiene esa forma no es un rastro. */
+const RE_INF = /<!--\s*informe:\s*([a-z-]{1,30})\s*-->/, RE_EST = /<!--\s*estado:\s*([a-z]{1,15})\s*-->/, RE_TAR = /<!--\s*tarea:\s*(\d{1,7})\s*-->/;
+export function leerRastro(c){
+  if (!c || typeof c.body !== 'string' || origen(c) !== 'sesion') return null;
+  const b = sinCodigo(c.body), mi = b.match(RE_INF);
+  if (!mi || !CLAVES_RUTINA.has(mi[1])) return null;
+  const cuando = Date.parse(c.created_at || c.createdAt || '');
+  if (isNaN(cuando)) return null;
+  const me = b.match(RE_EST), mt = b.match(RE_TAR);
+  const linea = b.replace(/<!--[\s\S]*?-->/g, '').split('\n').map(x => x.trim()).filter(Boolean)[0] || '';
+  return { clave:mi[1], estado:me && ['verde', 'amarillo', 'rojo'].includes(me[1]) ? me[1] : null, tarea:mt ? +mt[1] : null,
+    linea:linea.length > 300 ? linea.slice(0, 299) + '…' : linea, cuando, id:c.id || null };
 }
-/* El documento entero, en GitHub (se abre fuera del panel). */
-export function enlaceDoc(f){ return 'https://github.com/momoia-share/' + f.repo + '/blob/main/' + f.ruta.split('/').map(encodeURIComponent).join('/'); }
+/* Cómo va cada rutina a una hora dada, con los rastros leídos (de cualquier orden).
+   - `ultima`: la última pasada que ya tenía que haber dejado rastro (o la que está en marcha), con
+     `estado`: verde | amarillo | rojo (lo dijo la rutina), `sin-estado` (dejó rastro sin decir cómo fue),
+     `falta` (no dejó rastro a las dos horas: en rojo), `ahora` (le toca y aún hay margen) o `antes`
+     (tocaba antes del diario: no se sabe).
+   - `historia`: las seis últimas pasadas, la más nueva primero.
+   - `informe`: el último rastro que nombra una tarea (lo que se abre al tocarla).
+   - `siguiente`: cuándo vuelve a empezar. */
+const PEOR = { rojo:3, amarillo:2, 'sin-estado':1, verde:0 };
+export function estadoRutinas(rastros, ahora, desde, leido){
+  desde = desde == null ? INFORMES_DESDE : desde;
+  /* `leido`: cuándo se leyó el diario. Sin rastro, una pasada solo es «falta» si al leerlo ya había pasado su
+     plazo; si el plazo pasó después, no se sabe todavía («sin-leer»): nunca un rojo por un diario viejo. */
+  leido = leido == null ? ahora : Math.min(leido, ahora);
+  const porClave = {};
+  (rastros || []).filter(Boolean).forEach(x => { (porClave[x.clave] = porClave[x.clave] || []).push(x); });
+  Object.values(porClave).forEach(l => l.sort((a, b) => a.cuando - b.cuando));
+  return RUTINAS.map(r => {
+    const mias = porClave[r.clave] || [];
+    const pasadas = ocurrencias(r, ahora - 70 * 864e5, ahora + 40 * 864e5);
+    const hechas = pasadas.filter(o => o.ini <= ahora), sig = pasadas.find(o => o.ini > ahora) || null;
+    const historia = hechas.slice(-6).reverse().map((o, i, l) => {
+      const prox = i === 0 ? (sig ? sig.ini : Infinity) : l[i - 1].ini;
+      const suyos = mias.filter(x => x.cuando >= o.ini - ANTES_RASTRO && x.cuando < prox - ANTES_RASTRO);
+      /* Una pasada de varios días (el fin de semana) deja un rastro por día: manda el peor. Si no, el último. */
+      const ras = (r.dur || 0) > 1440 && suyos.length > 1 ? suyos.slice().sort((a, b) => (PEOR[b.estado || 'sin-estado'] - PEOR[a.estado || 'sin-estado']) || (b.cuando - a.cuando))[0] : (suyos[suyos.length - 1] || null);
+      let estado;
+      if (ras) estado = ras.estado || 'sin-estado';
+      else if (o.ini < desde) estado = 'antes';
+      else if (ahora < o.fin + MARGEN_RASTRO) estado = 'ahora';
+      else if (leido < o.fin + MARGEN_RASTRO) estado = 'sin-leer';
+      else estado = 'falta';
+      return { ini:o.ini, fin:o.fin, estado, rastro:ras, tarde:!!ras && o.ini >= desde && ras.cuando > o.fin + MARGEN_RASTRO };
+    });
+    const conTarea = mias.filter(x => x.tarea > 0);
+    return { clave:r.clave, nombre:r.nombre, cuando:r.cuando, nota:r.nota || null,
+      siguiente:sig ? sig.ini : null, ultima:historia[0] || null, historia,
+      informe:conTarea.length ? conTarea[conTarea.length - 1] : null,
+      /* ¿El informe es el de la última pasada? Si la última no abrió ninguno, el que hay es de antes. */
+      informeEsUltimo:!!mias.length && mias[mias.length - 1].tarea > 0,
+      ultimoRastro:mias.length ? mias[mias.length - 1] : null };
+  });
+}
+/* Lo que va mal ahora mismo: las rutinas cuya última pasada salió en rojo o no dejó rastro. */
+export function rutinasEnRojo(est){
+  return (est || []).filter(r => { const u = r.ultima && (r.ultima.estado === 'ahora' || r.ultima.estado === 'sin-leer') ? r.historia[1] : r.ultima; return !!u && (u.estado === 'falta' || u.estado === 'rojo'); });
+}
+
+/* §3 · Las propuestas de un informe. Devuelve null si el informe no trae bloque; { ok:true, lista } si se
+   lee entero; { ok:false, motivo } si está mal escrito (entonces no se pinta NINGÚN botón: mejor ninguno que
+   uno que haga otra cosa). Solo se copian los campos conocidos, comprobados uno a uno. */
+export const PRODUCTOS_PROPUESTA = ['momocheck', 'momotpv', 'momodoc', 'momoia-web', 'panel', 'negocio'];
+export const TIPOS_PROPUESTA = ['ley', 'seguridad', 'cliente', 'arreglo', 'mejora', 'idea', 'empuje'];
+const SUGIERO = ['foco', 'cajon', 'urgente', 'no'];
+/* El bloque: «<!-- propuestas» y la lista entre corchetes hasta «-->». Se busca fuera de los bloques de código
+   cercados (un ejemplo no cuenta), pero el JSON se lee tal cual: quitar el código en línea (`…`) lo rompería. */
+const RE_BLOQUE_PROP = /<!--\s*propuestas\s*(\[[\s\S]*?\])\s*-->/g;
+const sinCercados = b => String(b || '').replace(/^(```|~~~)[^\n]*\n[\s\S]*?^\1[ \t]*$/gm, '');
+export function leerPropuestas(body){
+  const b = sinCercados(body);
+  const bloques = [...b.matchAll(RE_BLOQUE_PROP)];
+  if (!bloques.length) return /<!--\s*propuestas\b/.test(sinCodigo(body)) ? { ok:false, motivo:'el bloque de propuestas no es una lista entre corchetes o no está cerrado' } : null;
+  if (bloques.length > 1) return { ok:false, motivo:'hay ' + bloques.length + ' bloques de propuestas y solo puede haber uno' };
+  let j; try { j = JSON.parse(bloques[0][1]); } catch (_) { return { ok:false, motivo:'el bloque de propuestas no es JSON válido' }; }
+  if (!Array.isArray(j) || !j.length) return { ok:false, motivo:'el bloque de propuestas no es una lista con algo dentro' };
+  if (j.length > 30) return { ok:false, motivo:'trae ' + j.length + ' propuestas y el panel lee 30 como mucho' };
+  const lista = [];
+  for (let i = 0; i < j.length; i++){
+    const p = j[i], k = i + 1, mal = m => ({ ok:false, motivo:'la propuesta ' + k + ' ' + m });
+    if (!p || typeof p !== 'object' || Array.isArray(p)) return mal('no tiene forma de propuesta');
+    if (p.n !== k) return mal('tendría que llevar «n»: ' + k + ' (van seguidas desde 1)');
+    const txt = (v, max) => typeof v === 'string' && v.trim() && v.trim().length <= max ? v.trim().replace(/\s+/g, ' ') : null;
+    const titulo = txt(p.titulo, 120); if (!titulo) return mal('no tiene título (o pasa de 120 letras)');
+    const porque = txt(p.porque, 400); if (!porque) return mal('no dice por qué (o pasa de 400 letras)');
+    if (!PRODUCTOS_PROPUESTA.includes(p.producto)) return mal('tiene un producto que no conozco');
+    if (!TIPOS_PROPUESTA.includes(p.tipo)) return mal('tiene un tipo que no conozco');
+    if (!['S', 'M', 'L'].includes(p.talla)) return mal('no tiene talla S, M o L');
+    if (typeof p.sin_ti !== 'boolean') return mal('no dice si la puede hacer Claude sola («sin_ti»)');
+    if (!SUGIERO.includes(p.sugiero)) return mal('no dice qué sugiere hacer');
+    if (p.meta != null && !txt(p.meta, 160)) return mal('tiene una meta que no se lee');
+    let fuente = null;
+    if (p.fuente != null){
+      try { const u = new URL(p.fuente); if (u.protocol !== 'https:' || String(p.fuente).length > 500) throw 0; fuente = u.href; }
+      catch (_) { return mal('tiene una fuente que no es un enlace https'); }
+    }
+    lista.push({ n:k, titulo, porque, producto:p.producto, tipo:p.tipo, talla:p.talla, sinTi:p.sin_ti, meta:p.meta == null ? null : txt(p.meta, 160), sugiero:p.sugiero, fuente });
+  }
+  return { ok:true, lista };
+}
+/* «Urgente» solo se ofrece para lo que la ley, la seguridad o un cliente no pueden esperar. */
+export const puedeUrgente = p => ['ley', 'seguridad', 'cliente'].includes(p.tipo);
+export const ACCIONES_PROPUESTA = ['foco', 'urgente', 'cajon', 'no'];
+
+/* Las respuestas de Jota en un informe: comentarios suyos (del panel) con `<!-- respuesta: n=accion -->`.
+   La última de cada propuesta manda. Las de una sesión o de otra persona no cuentan. */
+const RE_RESP = /<!--\s*respuesta:\s*(\d{1,3})\s*=\s*(foco|urgente|cajon|no)\s*-->/;
+const RE_RESP_TAREA = /<!--\s*respuesta-tarea:\s*(\d{1,7})\s*-->/;
+export function leerRespuestas(comentarios){
+  const out = new Map();
+  (comentarios || []).slice().sort((a, b) => Date.parse(a.created_at || a.createdAt) - Date.parse(b.created_at || b.createdAt)).forEach(c => {
+    if (origen(c) !== 'panel') return;
+    const autor = c.user ? c.user.login : c.author ? c.author.login : null;
+    if (autor && autor !== JOTA) return;
+    const b = sinCodigo(c.body), m = b.match(RE_RESP); if (!m) return;
+    const t = b.match(RE_RESP_TAREA);
+    out.set(+m[1], { accion:m[2], cuando:c.created_at || c.createdAt || null, id:c.id || null, tarea:t ? +t[1] : null });
+  });
+  return out;
+}
+/* Todas contestadas (una lista bien leída y una respuesta para cada una). */
+export function todasContestadas(prop, resp){ return !!prop && prop.ok && prop.lista.every(p => resp.has(p.n)); }
+
+/* Lo que escribe cada botón. */
+const NOMBRE_PRODUCTO_PROP = { momocheck:'MomoCheck', momotpv:'MomoTPV', momodoc:'MomoDoc', 'momoia-web':'La web', panel:'El panel', negocio:'MomoIA' };
+const ETQ_PRODUCTO_PROP = { momocheck:'momocheck', momotpv:'momotpv', momodoc:'momodoc', 'momoia-web':'negocio', panel:'negocio', negocio:'negocio' };
+/* El cajón de ideas de cada producto (INFORMES.md §3). */
+export const CAJON_PROPUESTA = { momocheck:696, momotpv:697, momodoc:698, 'momoia-web':699, negocio:699, panel:769 };
+const enlaceTarea = n => 'https://github.com/' + REPO + '/issues/' + (+n);
+/* Lo que viene de una propuesta y se escribe en el tablero, sin marcas de comentario: un «<!-- claude -->»
+   en un título haría pasar la respuesta de Jota por la de una sesión. */
+/* Hasta que no quede ninguna (al quitar «<!--» de «<<!--!--» se forma otra), y sin «@nombre» que avise a alguien
+   en GitHub (se separa con un espacio de anchura cero). */
+const limpioProp = t => { let x = String(t == null ? '' : t), y; do { y = x; x = x.replace(/<!--|-->|<!-|--!?>/g, ''); } while (x !== y); return x.replace(/@(?=[\w-])/g, '@\u200b').replace(/\s+/g, ' ').trim(); };
+/* Las etiquetas de una tarea que sale de una propuesta: su urgencia, su producto, su talla y «sin ti» si lo
+   es. Nada más (ni «hazla ya», ni «agente»): lo vigila guardas.mjs. */
+export function etiquetasPropuesta(p, urgente){
+  const l = [urgente ? ETQ.urgente : ETQ.pronto];
+  const pr = ETQ_PRODUCTO_PROP[p && p.producto]; if (pr) l.push(pr);
+  if (p && ['S', 'M', 'L'].includes(p.talla)) l.push('talla: ' + p.talla);
+  if (p && p.sinTi === true) l.push(ETQ.sinTi);
+  return l;
+}
+export function tituloPropuesta(p){
+  const pr = NOMBRE_PRODUCTO_PROP[p.producto] || '', t = limpioProp(p.titulo);
+  /* La primera letra, en minúscula solo si es una palabra normal («Avisar» → «avisar»; «BOE» y «NIF», igual). */
+  const ini = /^\p{Lu}\p{Ll}/u.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t;
+  return (pr && normMeta(t).indexOf(normMeta(pr)) !== 0 ? pr + ': ' + ini : t).slice(0, 200);
+}
+export function textoTareaPropuesta(p, informe, nombreRutina, urgente){
+  return limpioProp(p.porque) + '\n\n' +
+    'Sale del informe [#' + informe + '](' + enlaceTarea(informe) + ')' + (nombreRutina ? ' («' + limpioProp(nombreRutina) + '»)' : '') + ', propuesta ' + p.n + '.' +
+    (p.meta ? '\nEmpuja la meta del foco: «' + limpioProp(p.meta) + '».' : '') +
+    (p.fuente ? '\nDe dónde sale: ' + limpioProp(p.fuente) : '') +
+    '\n\n_La pasó Jota ' + (urgente ? 'como urgente' : 'al foco') + ' desde el panel._\n\n<!-- propuesta: ' + informe + '=' + p.n + ' -->';
+}
+export function textoCajonPropuesta(p, informe){
+  return '💡 **Al cajón**, desde el informe [#' + informe + '](' + enlaceTarea(informe) + '), propuesta ' + p.n + '. Añade esta casilla a la lista de ideas:\n\n' +
+    '- [ ] ' + limpioProp(p.titulo) + ' — ' + limpioProp(p.porque) + ' (informe #' + informe + ')' + (p.fuente ? ' · ' + limpioProp(p.fuente) : '') + '\n\n<!-- al-cajon: ' + informe + '=' + p.n + ' -->';
+}
+const QUE_RESP = { foco:'al foco', urgente:'urgente', cajon:'al cajón', no:'no' };
+export function textoRespuesta(p, accion, extra){
+  const dest = accion === 'foco' || accion === 'urgente' ? ' → #' + extra : accion === 'cajon' ? ' → el cajón #' + extra : '';
+  return '**Propuesta ' + p.n + '** («' + limpioProp(p.titulo) + '»): ' + QUE_RESP[accion] + dest + '.\n\n<!-- respuesta: ' + p.n + '=' + accion + ' -->' +
+    (accion === 'foco' || accion === 'urgente' ? '\n<!-- respuesta-tarea: ' + (+extra) + ' -->' : '');
+}
+export function textoCierreInforme(prop, resp){
+  return '✅ Contestadas todas las propuestas:\n\n' + prop.lista.map(p => { const r = resp.get(p.n); return '- ' + p.n + '. ' + limpioProp(p.titulo) + ': ' + (r ? QUE_RESP[r.accion] + (r.tarea ? ' (#' + r.tarea + ')' : '') : '—'); }).join('\n') +
+    '\n\nLo cerró el panel al contestar la última.';
+}
 
 /* ---------- los emoticones, en iconos propios (3-dic) ----------
    Jota: los emoticones del sistema «quedan fatal». En pantalla, cada uno se cambia por un icono del
@@ -1194,3 +1385,26 @@ export function partirEmojis(s){
   if (ultimo < s.length) out.push({ texto:s.slice(ultimo) });
   return out;
 }
+
+/* ---------- quitar una tarea (Jota, 4-dic: «poder borrar las tareas del tablero con un botón o una
+   pulsación larga») ----------
+   No se borra nada: se cierra como «no se hace» (not_planned) con una nota de Jota, y «Deshacer» la
+   reabre. Lo que no es de Jota no se quita: el foco, los cajones de ideas, el diario del turno de
+   noche, la hoja, las tareas internas del panel y lo que Claude está haciendo en ese momento.
+   Devuelve el motivo en llano, o null si se puede quitar. */
+export const TAREA_NOCHE = 474; /* «Lo que hizo el turno de noche»: la escriben las rutinas */
+export function motivoNoQuitar(t, internas){
+  if (!t) return 'Esa tarea ya no está abierta en el tablero.';
+  if (t.hecha || t.vista) return 'Ya está cerrada.';
+  if (t.tipo === 'foco') return 'La tarea del foco no se quita: la cierran las sesiones a final de mes.';
+  if (t.tipo === 'ideas') return 'El cajón de ideas no se quita: se vacía.';
+  if (+t.n === TAREA_NOCHE) return 'Es el diario del turno de noche: lo escriben las rutinas.';
+  if (+t.n === TAREA_SEO) return 'Ahí llega cada semana el informe de Google.';
+  if ((internas || []).indexOf(+t.n) >= 0 || +t.n === TAREA_INFORMES) return 'La usa el panel por dentro.';
+  if (String(t.t || '').indexOf(TITULO_HOJA) === 0) return 'La hoja la cambia la sesión de los lunes.';
+  if (t.enMarcha) return 'Claude está con ella ahora: espera a que acabe.';
+  return null;
+}
+export function textoQuitar(nota){ nota = String(nota || '').trim(); return 'Quitada: no se hace' + (nota ? ': ' + nota + (/[.!?…]$/.test(nota) ? '' : '.') : '.') + ' La quitó Jota desde el panel.'; }
+/* La nota de «Quitar» que dejó el panel (para borrarla al volver a abrirla). */
+export function esNotaQuitar(c){ const b = String(c && c.body || ''); return /^Quitada: no se hace/.test(b) && /<!--\s*panel\s*-->\s*$/.test(b); }
