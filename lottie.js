@@ -1,17 +1,23 @@
-/* El Momo de Lottie en el panel (#768, tanda 5, parte B, 3-dic).
+/* El Momo de Lottie en el panel (#768; desde el 3-dic en pocos sitios, desde el 4-dic en TODOS).
    El MISMO dibujo que las webs (momoia-web, deploy/comun/momo.json, con lottie_light 5.13.0), traído a
-   vendor/ por scripts/rehacer-lottie.mjs (la guarda 14 compara su huella). Jota lo quiere en pocos sitios:
-   - cuando no hay nada pendiente: los estados vacíos que lo merecen (momo(…, { lottie:'contenta' }));
-   - en los avisos breves (las tostadas), con su gesto: hecho, falta o contenta;
-   - al terminar algo (marcar hecha): la tostada de «Hecho» hace el gesto «hecho» de Lottie.
-   El Momo de SVG de siempre sigue debajo: es el que se ve mientras llega Lottie, si no llega o si falla.
+   vendor/ por scripts/rehacer-lottie.mjs (la guarda 14 compara su huella). Regla de la 768 (Jota, 4-dic:
+   «TODOS los momos tienen que estar en Lottie»): cada Momo que pinta momo() lleva su pose de Lottie
+   (data-lottie: reposo, contenta, hecho, falta o duerme) y sus gestos (gestoLottie, fijarLottie). La prueba
+   scripts/momos-lottie.mjs falla si a los 3 s queda alguno a la vista sin Lottie.
+   El Momo de SVG sigue debajo SOLO como lo permite la regla: mientras llega Lottie, si no llega o falla, y
+   con el movimiento quitado («Quitar movimiento», «Reducir movimiento», «Ahorro de datos»).
    El de Lottie se pinta encima, en el mismo sitio y tamaño, y solo entonces se esconde el de SVG.
+   Por fuera (el span .momo) sigue el CSS de siempre: respirar, la duda; por dentro, Lottie.
 
    Cómo se porta (lo que pide «Suavidad en el móvil» y «Motion, muy poco» de CLAUDE.md):
    - Se trae DESPUÉS de pintar: en un rato libre unos segundos después de abrir, o en cuanto un Momo lo
      necesita. Con «Reducir movimiento», el panel quieto (MOV) o «Ahorro de datos», no se baja nada.
    - Lottie dibuja en el hilo principal en cada fotograma, así que NO se mueve sin parar: hace su gesto
-     y se queda quieto; los de los estados vacíos, cada 9-16 s un gesto corto, solo si se ven.
+     y se queda quieto. Los vivos, cada 9-16 s un gesto corto, solo si se ven, y nunca dos de esos a la vez
+     en toda la página (con un respiro de 8 s entre uno y otro): con siete en la portada, si no, casi siempre
+     habría uno dibujando. Al aparecer varios a la vez, o al cambiar de pose al releer, solo se mueve el
+     primero; los demás, quietos en su pose. Lo que hace Jota (tocarlo, marcar hecha, la tostada) sale siempre.
+   - Se crean de uno en uno, cada uno en su rato libre: crear uno cuesta 15-90 ms con el procesador frenado.
    - Fuera de la vista, parado. Al poner el panel quieto, se quitan y vuelve el de SVG (quieto y entero).
    - Al releer el tablero la sección se pinta de nuevo: si el mismo estado vacío vuelve, el Momo de Lottie
      se muda al nuevo sin empezar otra vez (sin parpadeo ni otro saludo).
@@ -21,8 +27,13 @@
 /* Los tramos del dibujo (sus marcadores; los mismos que `var T` de momo.js de la web). */
 var T = { reposo:[0, 240], contenta:[240, 360], hecho:[360, 480], falta:[480, 600], risa:[600, 720], reverencia:[720, 840], estira:[840, 960], saluda:[960, 1080],
   guino:[1080, 1200], rubor:[1200, 1320], duerme:[1320, 1560], clic:[1560, 1620], sorpresa:[1620, 1740] };
-var QUIETO = { hecho:420, falta:540 }; /* quieto, el gesto entero (con su ✓ o su !); los demás, el primer fotograma */
+/* La pose en que se queda quieto cada estado (mirado fotograma a fotograma el 4-dic): hecho con su ✓, falta
+   con su !, contenta con los ojos en arco y duerme con los ojos cerrados y su «z». Los demás, el primero. */
+var QUIETO = { hecho:420, falta:540, contenta:270, duerme:1440 };
 var VIDA = ['reposo', 'reposo', 'saluda', 'guino', 'contenta'];
+/* Los nombres del panel que el dibujo llama de otra forma (las reacciones al tocarlo, la tostada de «duda»…). */
+var ALIAS = { duda:'falta', parpadea:'reposo', salta:'estira', gira:'reverencia', guina:'guino', dormido:'duerme' };
+function nombre(g){ g = ALIAS[g] || g; return T[g] ? g : null; }
 var OJOS = ['ojoI', 'ojoD', 'arcos', 'boca', 'bocao'], LIMA = 'c3f53c', TINTA = '211f26';
 
 var ML = window.momoLottie = { estado:'esperando', motivo:'', momos:[] };
@@ -32,7 +43,7 @@ var conIO = typeof IntersectionObserver === 'function';
 /* Lo pesado (traer el reproductor y crear cada Momo: 40-90 ms con el procesador del móvil frenado) se hace
    en un rato libre y cuando Jota lleva un momento sin tocar ni desplazar la pantalla: así no cae encima de
    una pasada del dedo ni de la sección que se acaba de abrir. Mientras, se ve el Momo de SVG (es igual). */
-var TOCADO = 0;
+var TOCADO = 0, ULTIMO = 0; /* ULTIMO: cuándo empezó el último gesto (para no juntar dos) */
 ['scroll', 'wheel', 'touchstart', 'touchmove', 'pointerdown', 'keydown'].forEach(function(ev){ addEventListener(ev, function(){ TOCADO = Date.now(); }, { passive:true, capture:true }); });
 var libre = window.requestIdleCallback ? function(f, t){ requestIdleCallback(f, { timeout:t }); } : function(f){ setTimeout(f, 1); };
 function cuandoQuieto(ms, f){
@@ -86,7 +97,16 @@ function tapado(m){
   var r = m.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
   return !e || !m.contains(e) && !e.contains(m);
 }
-function clave(m){ var p = m.parentElement; return (m.getAttribute('data-lottie') || '') + '|' + (p ? p.textContent.replace(/\s+/g, ' ').trim().slice(0, 120) : ''); }
+/* Para mudar el Momo al repintar: su sitio y SU COLOR (el de cada producto: un Momo lima no se muda a la
+   portada de MomoTPV). data-lottie-k la pone momo() donde el texto de al lado cambia solo (el buscador). */
+function clave(m){
+  var cu = m.querySelector(':scope > svg > .m-todo > :nth-child(2)'), col = cu ? cu.getAttribute('fill') : '';
+  if (m.id) return '#' + m.id + '|' + col;
+  if (m.dataset.lottieK) return 'k:' + m.dataset.lottieK + '|' + col;
+  var p = m.parentElement; return (p ? p.className + '|' + p.textContent.replace(/\s+/g, ' ').trim().slice(0, 120) : '') + '|' + col;
+}
+/* Otro Momo de la página está haciendo su gesto (a la vista). */
+function otroEnGesto(c){ return ML.momos.some(function(x){ return x !== c && x.enGesto && x.ve; }); }
 var ver = conIO ? new IntersectionObserver(function(es){
   es.forEach(function(e){
     var c = e.target._lottie; if (!c) return;
@@ -98,24 +118,28 @@ var ver = conIO ? new IntersectionObserver(function(es){
   });
 }) : null;
 var COLA = [], EN_COLA = false;
+/* De uno en uno, cada uno en su rato libre (crear uno es una tarea de 15-90 ms en el móvil). */
 function crearEnCola(){
-  EN_COLA = false;
-  var l = COLA; COLA = [];
-  l.forEach(function(m){ m._lottieCola = false; if (nuevo(m) && cerca) cerca.unobserve(m); });
+  var m = COLA.shift();
+  if (m){ m._lottieCola = false; if (nuevo(m) && cerca) cerca.unobserve(m); }
+  if (COLA.length) setTimeout(function(){ cuandoQuieto(250, crearEnCola); }, 30); else EN_COLA = false;
 }
 var cerca = conIO ? new IntersectionObserver(function(es){
   es.forEach(function(e){
     if (!e.isIntersecting || e.target._lottieCola) return;
     e.target._lottieCola = true; COLA.push(e.target);
   });
-  if (COLA.length && !EN_COLA){ EN_COLA = true; cuandoQuieto(400, crearEnCola); }
+  if (COLA.length && !EN_COLA){ EN_COLA = true; cuandoQuieto(250, crearEnCola); }
 }, { rootMargin:'300px 0px' }) : null;
 
 /* Su primer gesto, cuando se ve de verdad: si otra capa lo tapa (una ficha abierta), espera a que se destape. */
 function primero(c){
   if (!c.ve || !c.listo || c.visto) return;
   if (tapado(c.m)){ clearTimeout(c.t); c.t = setTimeout(function(){ primero(c); }, 1500); return; }
-  c.visto = true; c.tocar(c.g);
+  c.visto = true;
+  /* Si otro ya está con su gesto (al abrir aparecen varios a la vez), este se queda quieto en su pose. */
+  if (!c.siempre && otroEnGesto(c)){ c.parar(); c.programar(); return; }
+  c.tocar(c.g);
 }
 /* Desde el 4-dic momo.json trae dentro los gorros de temporada (grupos «t-navidad»…, tanda 3 de la web).
    El panel no tiene temporadas: se quitan todos (si no, saldría con los siete puestos a la vez).
@@ -127,27 +151,34 @@ function crear(m, o){
   var datos = typeof structuredClone === 'function' ? structuredClone(DATOS) : JSON.parse(JSON.stringify(DATOS));
   tenir(datos, colores(m));
   sinGorros(datos);
+  /* La capa de la cara lleva clase: así los ojos siguen el dedo (mirarA de app.js mueve .m-cara con «translate»,
+     que se suma a la transformación que Lottie le pone en cada fotograma). */
+  datos.layers.forEach(function(l){ if (l.nm === 'cara') l.cl = 'm-cara'; });
   var caja = document.createElement('div'); caja.className = 'momo-lottie'; caja.setAttribute('aria-hidden', 'true');
   m.appendChild(caja);
   var a;
   try { a = LIB.loadAnimation({ container:caja, renderer:'svg', loop:false, autoplay:false, animationData:datos, rendererSettings:{ progressiveLoad:false } }); }
   catch (x){ caja.remove(); ML.motivo = 'no se pudo dibujar: ' + (x && x.message); return null; }
-  var g = T[m.getAttribute('data-lottie')] ? m.getAttribute('data-lottie') : 'reposo'; /* uno que no es del dibujo («duda»): neutro */
-  var c = { a:a, m:m, caja:caja, g:g, k:m._k || clave(m), ve:!!(o && o.ve), visto:false, listo:false, enGesto:false, t:0,
+  var g = nombre(m.getAttribute('data-lottie')) || 'reposo';
+  var c = { a:a, m:m, caja:caja, g:g, k:m._k || clave(m), ve:!!(o && o.ve), siempre:!!(o && o.ve), visto:false, listo:false, enGesto:false, t:0,
     vida:m.hasAttribute('data-lottie-vida') };
   c.tocar = function(n){
-    clearTimeout(c.t); c.enGesto = true;
+    clearTimeout(c.t); c.enGesto = true; ULTIMO = Date.now();
     a.playSegments([T[n][0], T[n][1]], true); /* playSegments arranca: fuera de la vista, quieto */
     if (!c.ve) a.pause();
   };
   c.parar = function(){ c.enGesto = false; a.setSegment(0, FIN); a.goToAndStop(QUIETO[c.g] || 0, true); };
-  c.programar = function(){
+  c.programar = function(ms){
     clearTimeout(c.t); if (!c.vida) return;
     c.t = setTimeout(function(){
       if (!c.listo || !c.m.isConnected) return;
-      if (!c.ve || document.visibilityState !== 'visible' || tapado(c.m)) return c.programar();
-      c.tocar(VIDA[Math.floor(Math.random() * VIDA.length)]);
-    }, 9000 + Math.random() * 7000);
+      if (!c.ve || document.visibilityState !== 'visible') return c.programar();
+      /* Nunca dos a la vez, y 8 s de respiro entre gestos de toda la página: si no le toca, lo intenta luego
+         (antes de medir nada: mirar si está tapado obliga a colocar la página). */
+      if (otroEnGesto(c) || Date.now() - ULTIMO < 8000) return c.programar(3000 + Math.random() * 4000);
+      if (tapado(c.m)) return c.programar();
+      c.tocar(c.g === 'duerme' ? 'duerme' : VIDA[Math.floor(Math.random() * VIDA.length)]);
+    }, ms || 9000 + Math.random() * 7000);
   };
   function cargado(){
     if (c.listo || m._lottie !== c) return; /* ya estaba, o se quitó mientras se pintaba */
@@ -176,10 +207,14 @@ function mudar(c, m){
   c.m._lottie = null; c.m = m; m._lottie = c;
   m.appendChild(c.caja);
   if (c.listo) m.classList.add('momo-con-lottie');
+  c.vida = m.hasAttribute('data-lottie-vida');
+  /* El nuevo puede venir con otra pose (la tarea ya está hecha, el producto ya no tiene urgentes). */
+  var g = nombre(m.getAttribute('data-lottie')) || 'reposo';
+  if (g !== c.g){ c.g = g; if (c.listo){ if (c.ve && c.visto && !otroEnGesto(c) && !tapado(m)) c.tocar(g); else c.parar(); } }
   if (ver) ver.observe(m);
 }
 /* Un gesto que no está en el dibujo («duda»): ese Momo se queda con el de SVG, que sí lo sabe hacer. */
-function vale(m){ return !!T[m.getAttribute('data-lottie')] && !!m.querySelector(':scope > svg'); }
+function vale(m){ return !!nombre(m.getAttribute('data-lottie')) && !!m.querySelector(':scope > svg'); }
 function nuevo(m){
   if (ML.estado !== 'listo' || m._lottie) return true;
   if (!m.isConnected) return true;
@@ -198,7 +233,7 @@ function revisar(){
   var idos = new Map();
   ML.momos = ML.momos.filter(function(c){
     if (c.m.isConnected) return true;
-    if (c.vida && !idos.has(c.k)) idos.set(c.k, c); else soltar(c);
+    if (!idos.has(c.k)) idos.set(c.k, c); else soltar(c);
     return false;
   });
   /* Los que esperaban a acercarse y ya no están, se dejan de vigilar. */
@@ -212,7 +247,7 @@ function revisar(){
     var k = clave(m); vistos[k] = (vistos[k] || 0) + 1; if (!m._lottie) m._k = k + '#' + vistos[k];
     if (m._lottie || m._lottiePend || !vale(m)) return;
     var c = idos.get(m._k);
-    if (c){ idos.delete(c.k); mudar(c, m); ML.momos.push(c); return; }
+    if (c){ idos.delete(c.k); c.k = m._k; mudar(c, m); ML.momos.push(c); return; }
     m._lottiePend = true; PEND.push(m);
     if (cerca) cerca.observe(m);
   });
@@ -259,17 +294,35 @@ export function iniciarLottie(mov){
   var red = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)');
   if (red && red.addEventListener) red.addEventListener('change', movimientoLottie);
 }
-/* Después de la primera pintura: en un rato libre, para que la tostada de «Hecho» ya lo tenga. */
+/* Nada más abrir, en el primer rato libre (mientras se lee el tablero; también en «Conecta el panel»): la
+   regla de la 768 pide que a los 3 s no quede ningún Momo de SVG (antes se esperaba a pintar, 2,5 s más
+   1,2 s sin tocar la pantalla). Traerlo no crea ningún Momo: eso va de uno en uno (crearEnCola). */
 export function prepararLottie(){
   if (PREPARADO) return; PREPARADO = true;
   var no = puede(); if (no){ ML.estado = 'apagado'; ML.motivo = no; return; }
-  setTimeout(function(){ cuandoQuieto(1200, cargar); }, 2500);
+  setTimeout(function(){ cuandoQuieto(300, cargar); }, 150);
 }
-/* Para las tostadas: si ya está, el Momo de Lottie sale en el acto; si no, se pide (para la siguiente). */
+/* Un gesto en un Momo que ya es de Lottie (marcar hecha, una reacción al tocarlo…). Si aún no lo es, nada:
+   app.js hace el gesto con el de SVG. */
+export function gestoLottie(m, g){
+  var c = m && m._lottie, n = nombre(g); if (!c || !c.listo || !n) return false;
+  if (c.ve && !tapado(c.m)) c.tocar(n);
+  return true;
+}
+/* Cambia la pose en que se queda (dormir de noche y despertar). */
+export function fijarLottie(m, g){
+  var n = nombre(g); if (!m || !n) return;
+  m.setAttribute('data-lottie', n);
+  var c = m._lottie; if (!c) return;
+  if (c.g === n) return;
+  c.g = n; if (!c.listo) return;
+  if (c.ve && c.visto && !tapado(c.m)) c.tocar(n); else c.parar();
+}
+/* Para las tostadas: si ya está, el Momo de Lottie sale en el acto; si no, el de SVG hasta que llegue (y
+   entonces se cambia, como todos: la regla de la 768 no deja otra cosa). */
 export function momoLottieYa(m){
   if (!m) return false;
-  /* Si no puede salir ya, esta tostada se queda con el de SVG entera (no cambia de Momo a media vida). */
-  if (puede() || ML.estado !== 'listo' || !vale(m)){ m.removeAttribute('data-lottie'); if (!puede() && ML.estado === 'esperando') cuandoQuieto(400, cargar); return false; }
+  if (puede() || ML.estado !== 'listo' || !vale(m)){ if (!puede() && ML.estado === 'esperando') cuandoQuieto(400, cargar); return false; }
   if (m._lottie) return true;
   m._lottiePend = true;
   return !!crear(m, { ve:true }); /* la tostada se ve seguro: su gesto empieza en el acto */

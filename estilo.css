@@ -514,7 +514,11 @@ button.cifra:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--sombra)}
 .momo > .momo-lottie{position:absolute;left:-20.106%;top:-18.959%;width:132.275%;height:132.275%;pointer-events:none}
 .momo > .momo-lottie > svg{display:block}
 .momo.momo-con-lottie > svg{display:none}
-.momo.momo-con-lottie{animation:none!important}
+/* Por fuera, el CSS de siempre (respirar, la duda); por dentro, Lottie. Leer y dormir, que antes movían el
+   dibujo de SVG, mueven ahora el Momo entero. Los ojos que siguen el dedo mueven la cara del dibujo. */
+.momo-lottie .m-cara{translate:var(--lx,0px) var(--ly,0px);transition:translate .18s ease-out}
+@media (prefers-reduced-motion:reduce){.momo-lottie .m-cara{translate:none;transition:none}}
+html.quieto .momo-lottie .m-cara{translate:none;transition:none}
 .momo .m-zz,.momo .m-mano{display:none}
 .momo .m-mano{transform-box:view-box;transform-origin:93px 66px}
 .momo.saluda .m-mano{display:inline;animation:saluda 1.3s ease-in-out both}
@@ -550,6 +554,11 @@ button.cifra:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--sombra)}
    Antes cada Momo animaba sus ojos sin parar y el móvil repintaba todos en cada fotograma. */
 .momo.vivo{transform-origin:50% 100%;animation:respira 3.8s ease-in-out infinite}
 .momo.vivo:is(.salta,.gira,.risa,.sorpresa,.dormido,.leyendo),.momo.vivo.falta:is(.salta,.gira,.risa,.sorpresa,.dormido,.leyendo){animation:none}
+/* El de Lottie al leer y dormido: asiente y respira entero (van después de la regla de arriba, que si no les gana). */
+.momo.momo-con-lottie.leyendo,.momo.vivo.falta.momo-con-lottie.leyendo{animation:asiente 1.1s ease-in-out infinite}
+.momo.momo-con-lottie.dormido,.momo.vivo.falta.momo-con-lottie.dormido{animation:respira 6s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.momo.momo-con-lottie.leyendo,.momo.vivo.falta.momo-con-lottie.leyendo,.momo.momo-con-lottie.dormido,.momo.vivo.falta.momo-con-lottie.dormido{animation:none}}
+html.quieto .momo.momo-con-lottie.leyendo,html.quieto .momo.vivo.falta.momo-con-lottie.leyendo,html.quieto .momo.momo-con-lottie.dormido,html.quieto .momo.vivo.falta.momo-con-lottie.dormido{animation:none}
 .momo.ojeada .m-ojos{animation:mira 2s ease-in-out}
 .momo.parpadeo .m-ojo{animation:parpadeo .24s ease-in-out}
 .momo.parpadeo .m-ojo + .m-ojo{animation-delay:.02s}

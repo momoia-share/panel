@@ -14,7 +14,7 @@ import { listaPedidos, activoPedido, cuandoPedido, siguientePasada, pasadasDesde
 import { animate as motion } from './vendor/motion-mini.js';
 /* El Momo de Lottie (#768): el mismo de las webs, en los estados vacíos, las tostadas y al marcar hecha.
    Lo trae lottie.js después de pintar y solo con movimiento; si no llega, el Momo de SVG de siempre. */
-import { iniciarLottie, prepararLottie, momoLottieYa, movimientoLottie } from './lottie.js';
+import { iniciarLottie, prepararLottie, momoLottieYa, movimientoLottie, gestoLottie, fijarLottie } from './lottie.js';
 
 /* Dentro de otra página no se abre: nadie puede enmarcar el panel y hacer que Jota pulse sin ver. */
 if (window.top !== window.self){ document.body.textContent = 'El panel no se abre dentro de otra página.'; throw new Error('enmarcado'); }
@@ -76,6 +76,8 @@ function guardar(){ try { localStorage.setItem(CLAVE, JSON.stringify(E)); } catc
 function ponerQuieto(){ document.documentElement.classList.toggle('quieto', !!E.quieto); }
 ponerQuieto();
 iniciarLottie(MOV);
+var HECHO_VISTO = null; /* la tarea hecha cuyo «✓» ya se vio con su ficha abierta */
+prepararLottie(); /* el Momo de Lottie: se trae en el primer rato libre, mientras se lee el tablero */
 
 /* ================= tareas efectivas ================= */
 var TT = [], TTN = new Map();
@@ -217,8 +219,10 @@ function momo(color, tam, o){
   /* «vivo» no depende del movimiento: lo que se mueve ya lo para el CSS (html.quieto y «Reducir movimiento»)
      y vidaMomos/mirarA miran MOV(). Así, al volver a «Poner movimiento», el Momo del parte revive sin recargar. */
   var vivo = o.vivo !== false;
-  /* o.lottie: el gesto con que el Momo de Lottie aparece (lottie.js); o.vida: de vez en cuando, otro. */
-  var lot = o.lottie ? ' data-lottie="' + esc(o.lottie) + '"' + (o.vida ? ' data-lottie-vida' : '') : '';
+  /* Todos los Momos van en Lottie (regla de la 768, Jota, 4-dic). o.lottie: el gesto con que aparece; si no, la
+     pose de su estado. Los vivos y o.vida hacen de vez en cuando otro gesto (lo que antes era parpadear). */
+  var est = o.estado || '', pose = o.lottie || (/hecho/.test(est) ? 'hecho' : /falta/.test(est) ? 'falta' : /contenta/.test(est) ? 'contenta' : 'reposo');
+  var lot = ' data-lottie="' + esc(pose) + '"' + (o.vida || vivo ? ' data-lottie-vida' : '') + (o.clave ? ' data-lottie-k="' + esc(o.clave) + '"' : '');
   return '<span class="momo ' + (vivo ? 'vivo ' : '') + (o.toca ? 'toca ' : '') + (o.estado || '') + '"' + (/falta/.test(o.estado || '') ? ' data-falta="1"' : '') + (o.id ? ' id="' + o.id + '"' : '') + lot + ' style="width:' + tam + 'px;height:' + tam + 'px" aria-hidden="true">' +
   '<svg viewBox="-8 -16 126 126" focusable="false"><g class="m-todo">' +
   '<path d="' + CUERPO + '" transform="translate(8 8)" fill="var(--momo-sombra)" stroke="var(--momo-sombra)" stroke-width="8" stroke-linejoin="round"/>' +
@@ -237,7 +241,8 @@ function gesto(el, g){
   var m = el.classList && el.classList.contains('momo') ? el : el.querySelector && el.querySelector('.momo');
   if (!m) return;
   var fijaFalta = m.dataset.falta === '1';
-  if (m.classList.contains('dormido')){ m.classList.remove('dormido'); clearTimeout(m._td); m._td = setTimeout(momoDeNoche, 4000); }
+  if (m.classList.contains('dormido')){ m.classList.remove('dormido'); fijarLottie(m, 'reposo'); clearTimeout(m._td); m._td = setTimeout(momoDeNoche, 4000); }
+  gestoLottie(m, g); /* el de Lottie hace el suyo; las clases de abajo son para el de SVG (si aún no llegó Lottie) */
   function saltar(){ if (!MOV()) return; m.classList.remove('salta'); void m.getBoundingClientRect(); m.classList.add('salta'); clearTimeout(m._ts); m._ts = setTimeout(function(){ m.classList.remove('salta'); }, 900); }
   clearTimeout(m._tg);
   if (g === 'hecho'){
@@ -635,7 +640,7 @@ function empezarLectura(total){
     '<div class="lect-txt"><b>' + esc(saludo()) + ', Jota.</b><span>Leyendo el tablero<span class="lect-cuenta" aria-hidden="true"></span>…</span></div>' +
     '<div class="lect-barra" aria-hidden="true"><i class="' + (total ? '' : 'indef') + '"></i></div>';
   chat.appendChild(el);
-  if (narrador){ narrador.classList.add('leyendo'); narrador.classList.remove('dormido'); }
+  if (narrador){ narrador.classList.add('leyendo'); narrador.classList.remove('dormido'); fijarLottie(narrador, 'reposo'); }
   LECTURA = { el:el, total:total || 0 };
 }
 function avanceLectura(n){
@@ -822,12 +827,18 @@ function mirarA(x, y){
     ms.forEach(function(m, i){
       var r = medidas[i]; if (!r.width || r.bottom < 0 || r.top > innerHeight) return;
       var dx = MIRADA.x - (r.left + r.width / 2), dy = MIRADA.y - (r.top + r.height / 2), d = Math.hypot(dx, dy) || 1, k = Math.min(1, d / 260);
+      if (m.classList.contains('momo-con-lottie')){
+        /* La cara del dibujo de Lottie (300 unidades en el 132 % del Momo): lo mismo que los 5 y 4 px de abajo. */
+        var u = 300 / (r.width * 1.32275);
+        m.style.setProperty('--lx', (dx / d * 5 * k * u).toFixed(2) + 'px'); m.style.setProperty('--ly', (dy / d * 4 * k * u).toFixed(2) + 'px');
+        return;
+      }
       var o = m.querySelector('.m-ojos2'); if (!o) return;
       o.style.setProperty('--ox', (dx / d * 5 * k).toFixed(2) + 'px'); o.style.setProperty('--oy', (dy / d * 4 * k).toFixed(2) + 'px');
     });
   });
 }
-function ojosAlFrente(){ $$('.momo .m-ojos2[style]').forEach(function(o){ o.style.removeProperty('--ox'); o.style.removeProperty('--oy'); }); }
+function ojosAlFrente(){ $$('.momo .m-ojos2[style]').forEach(function(o){ o.style.removeProperty('--ox'); o.style.removeProperty('--oy'); }); $$('.momo.momo-con-lottie[style*="--lx"]').forEach(function(m){ m.style.removeProperty('--lx'); m.style.removeProperty('--ly'); }); }
 document.addEventListener('pointermove', function(e){ if (e.pointerType === 'mouse') mirarA(e.clientX, e.clientY); }, { passive:true });
 /* Con el ratón, al pulsar; con el dedo, solo si fue un toque: medir los Momos justo cuando empieza a
    desplazarse la página daba un tironcito al principio de cada pasada (3-dic). */
@@ -842,13 +853,14 @@ function reaccion(m, g){
   if (!m || !MOV()) return;
   if (!g){ m._r = ((m._r == null ? -1 : m._r) + 1 + Math.floor(Math.random() * 2)) % REACCIONES.length; g = REACCIONES[m._r]; }
   REACCIONES.concat(['saluda']).forEach(function(c){ m.classList.remove(c); });
+  gestoLottie(m, g);
   void m.getBoundingClientRect();
   m.classList.add(g);
   clearTimeout(m._tr); m._tr = setTimeout(function(){ m.classList.remove(g); }, g === 'saluda' ? 1400 : 900);
 }
 document.addEventListener('click', function(e){
   var m = e.target.closest && e.target.closest('.momo.toca'); if (!m) return;
-  if (m.classList.contains('dormido')){ m.classList.remove('dormido'); reaccion(m, 'sorpresa'); clearTimeout(m._td); m._td = setTimeout(momoDeNoche, 4000); return; }
+  if (m.classList.contains('dormido')){ m.classList.remove('dormido'); fijarLottie(m, 'reposo'); reaccion(m, 'sorpresa'); clearTimeout(m._td); m._td = setTimeout(momoDeNoche, 4000); return; }
   reaccion(m);
 });
 /* Parpadear y mirar de reojo, a ratos y solo los Momos que se ven (3-dic, suavidad): cada uno a su
@@ -857,7 +869,7 @@ function vidaMomos(){
   if (!MOV() || document.visibilityState !== 'visible') return;
   var capa = $('#tarea-hoja') || $('#hoja') || $('#inicio'); if (!capa) return;
   var ahora = Date.now(), toca = $$('.momo.vivo', capa).filter(function(m){
-    if (m.classList.contains('dormido') || m.classList.contains('leyendo')) return false;
+    if (m.classList.contains('dormido') || m.classList.contains('leyendo') || m.classList.contains('momo-con-lottie')) return false;
     if (!m._pp){ m._pp = ahora + 600 + Math.random() * 4000; return false; }
     if (ahora < m._pp) return false;
     m._pp = ahora + 3000 + Math.random() * 4000; return true;
@@ -873,7 +885,8 @@ setInterval(vidaMomos, 700);
 function momoDeNoche(){
   var m = $('#narrador'); if (!m) return;
   var h = new Date().getHours(), noche = h >= 22 || h < 7;
-  m.classList.toggle('dormido', noche && MOV() && !m.classList.contains('leyendo'));
+  var duerme = noche && MOV() && !m.classList.contains('leyendo');
+  m.classList.toggle('dormido', duerme); fijarLottie(m, duerme ? 'duerme' : 'reposo');
 }
 setInterval(momoDeNoche, 60000);
 /* El del final de cada sección: asoma cuando se llega abajo, con una frase que cambia. */
@@ -3080,6 +3093,7 @@ async function marcarHecha(nn, btn){
   ISSUES.delete(nn); HECHAS_AQUI.set(nn, hh); CERRADAS.set(nn, recortar(cerrada));
   DET.delete(nn);
   delete OCUPADO[nn];
+  HECHO_VISTO = nn; fijarLottie($('#momo-tarea'), 'hecho'); /* la tarea ya está hecha: su Momo se queda con el ✓, no vuelve a «falta» */
   gesto($('#momo-tarea'), 'hecho'); gesto(narrador, 'hecho');
   var mp = $('#momo-portada'); if (mp) gesto(mp, 'hecho');
   var enFoco = metas().some(function(x){ return x.ns.indexOf(nn) >= 0; });
@@ -3383,7 +3397,8 @@ function refrescar(o){
       atras({ sinTransicion:true }); return;
     }
     var sc = $('#tarea-hoja').scrollTop; pintarTarea(ruta.tarea); $('#tarea-hoja').scrollTop = sc;
-    var mt = $('#momo-tarea'); if (mt && (HECHAS_AQUI.has(ruta.tarea) || VISTAS.has(ruta.tarea))) gesto(mt, 'hecho');
+    /* El «✓» de la tarea hecha, una vez por ficha: no en cada lectura con la ficha abierta. */
+    var mt = $('#momo-tarea'); if (mt && (HECHAS_AQUI.has(ruta.tarea) || VISTAS.has(ruta.tarea)) && HECHO_VISTO !== ruta.tarea){ HECHO_VISTO = ruta.tarea; gesto(mt, 'hecho'); }
   }
 }
 
@@ -3436,7 +3451,7 @@ function pintarBusqueda(){
   var idx = 0;
   res.forEach(function(r){
     if (r.g !== g){ g = r.g; html += '<div class="p-grupo">' + esc(g) + '</div>'; }
-    if (r.momo) html += '<div class="p-momo">' + momo('var(--lima)', 40, { vivo:false, estado:'contenta' }) + '<div class="burbuja">' + r.momo + '</div></div>';
+    if (r.momo) html += '<div class="p-momo">' + momo('var(--lima)', 40, { vivo:false, estado:'contenta', clave:'buscar' }) + '<div class="burbuja">' + r.momo + '</div></div>';
     var i = idx++;
     html += '<button class="p-item" type="button" role="option" id="p-op-' + i + '" data-p="' + i + '" aria-selected="' + (i === BUS.sel) + '">' +
       (r.c ? '<span class="punto-color" style="--c:' + colorP(r.c) + '"></span>' : (r.ico ? ico(r.ico) : ico('sube'))) +
@@ -3793,7 +3808,6 @@ function pintarTodo(){
     tacharHechas($('#inicio'));
     pintarInsignia();
     PINTADO = true;
-    prepararLottie(); /* el Momo de Lottie, después de pintar y en un rato libre */
     var r0 = leerHash();
     if (r0.sec || r0.tarea != null){ saltarVT = true; aplicarRuta(r0); }
   } else refrescar();
