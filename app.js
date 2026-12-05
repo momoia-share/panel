@@ -7,7 +7,7 @@ import { PRODUCTOS, URL_TABLERO, MESES, MESES_L, ETQ, tareaDeIssue, parseFecha a
   conMarca, md, esc, enLinea, finHazla, semanasAtras, serieSemanas, TAREA_SEO, leerInformeSEO, leerRetoquesSEO, TAREA_INFORMES, leerRastro, estadoRutinas, rutinasEnRojo, leerPropuestas, leerRespuestas, todasContestadas, puedeUrgente, ACCIONES_PROPUESTA, CAJON_PROPUESTA, tituloPropuesta, textoTareaPropuesta, textoCajonPropuesta, textoRespuesta, textoCierreInforme, leerSalud, TAREA_SALUD, ingresosDe, partirTitulo, fechaFicha, partirFicha, fichaViva, letraDecidida, estadoDeRef, resumenUltimo, tituloDeApunte, TITULO_HOJA, leerHoja, estadoHoja, comentarioRecado, RUTINA_HAZLA, TAREA_SESIONES, leerEstadoSesiones, etiquetasConHazla, etiquetasSinHazla, textoHazla, textoAgente, agenteDe, leerVistos, conVistos, avisosCampana, TAREA_APARATOS, TAREA_VISTOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato, leerResumen, tieneMarcaResumen, resumenCorto, casillas, cuentaCasillas, tituloCasilla, clavesSalud, lineasConTarea, textoTareaSalud, textoMirarSalud, partirEmojis, RE_EMOJI, motivoNoQuitar, textoQuitar, esNotaQuitar } from './modelo.js';
 import { crearTablero, llaveValida } from './tablero.js';
 import { AGENTES, PUEDE } from './agentes.js';
-import { listaPedidos, activoPedido, cuandoPedido, siguientePasada, pasadasDesde, leerPedido } from './modelo.js';
+import { listaPedidos, activoPedido, cuandoPedido, siguientePasada, pasadasDesde, leerPedido, leerEsperaOk, visitaDesde } from './modelo.js';
 /* Motion (motion.dev), la versión pequeña: solo para que las filas que cambian de sitio se vean ir a su
    sitio nuevo (moverFilas) y el cambio de pantalla en los navegadores sin transiciones de vista. Lo hace
    scripts/rehacer-motion.mjs; la guarda 12 vigila su huella. */
@@ -62,11 +62,11 @@ var HECHAS_AQUI = new Map(); /* cerradas desde el panel en esta visita (siguen a
 var VISTAS = new Map();      /* cerradas abiertas solo para mirarlas (un aviso, un enlace «#N»): no las cerró Jota aquí y no cuentan como hechas */
 var FOCO_EST = new Map();    /* tareas del foco que no están abiertas: 'cerrada' | 'abierta' | '?' */
 var ULTIMO = {}, DEC_SABIDO = false; /* el último comentario de cada decisión */
-var LEIDO = null, DESDE_CACHE = false, TAB = null;
+var LEIDO = null, LEIDO_EMP = null, DESDE_CACHE = false, TAB = null;
 var HECHAS_DATOS = new Map();
 
 var CLAVE = 'panel-jota-v1', CLAVE_LLAVE = 'panel-jota-llave', CLAVE_CACHE = 'panel-jota-cache';
-var E = { tema:null, quieto:false, lunes:{}, conectada:null, aparato:null, llaveFin:null, llaveDias:null };
+var E = { tema:null, quieto:false, lunes:{}, conectada:null, aparato:null, llaveFin:null, llaveDias:null, vistaUltima:null, vistaDesde:null };
 try {
   var guardado = JSON.parse(localStorage.getItem(CLAVE) || 'null');
   if (guardado && typeof guardado === 'object'){ for (var k in E){ if (guardado[k] != null) E[k] = guardado[k]; } }
@@ -506,6 +506,8 @@ var SECC = {
   ideas:{ nombre:'Ideas', c:'var(--papel)', s:'var(--texto)', ico:'bombilla' },
   agentes:{ nombre:'Agentes', c:'var(--tinta)', s:'var(--fondo)', ico:'sube' },
   claude:{ nombre:'Pedido a Claude', c:'var(--papel)', s:'var(--texto)', ico:'ia' },
+  ok:{ nombre:'Espera tu OK', c:'var(--papel)', s:'var(--texto)', ico:'tu' },
+  nuevo:{ nombre:'Lo nuevo', c:'var(--papel)', s:'var(--texto)', ico:'estrella' },
   informes:{ nombre:'Informes', c:'var(--papel)', s:'var(--texto)', ico:'libro' },
   dinero:{ nombre:'El dinero', c:'var(--papel)', s:'var(--texto)', ico:'carpeta' },
   salud:{ nombre:'Salud', c:'var(--papel)', s:'var(--texto)', ico:'campana' },
@@ -517,7 +519,7 @@ var SECC = {
 /* Las secciones, en tres grupos (Jota eligió la C con varios mazos, 2-dic; #741): en el Mac, tres
    pilas con su título; en el móvil, una rejilla de baldosas (Jota, 3-dic: «La A, rejilla»). */
 var GRUPOS_PILA = [
-  { id:'hoy', nombre:'Hoy', ids:['hoy','hoja','decisiones','claude','fechas','avisos'] },
+  { id:'hoy', nombre:'Hoy', ids:['hoy','hoja','decisiones','ok','claude','fechas','avisos'] },
   { id:'productos', nombre:'Productos', ids:['producto-momocheck','producto-momotpv','producto-momofactu','producto-momodoc','producto-negocio','producto-personal'] },
   { id:'negocio', nombre:'Negocio', ids:['foco','avance','salud','dinero','seo','agentes','informes','ideas'] }
 ];
@@ -534,6 +536,7 @@ function n(v){ return '<b class="n">' + esc(v) + '</b>'; }
 function lineasParte(){
   var c = cuentas(), top = primeras();
   var l = [{ html:esc(saludo()) + ', Jota.', clase:'primera', gesto:'parpadea' }];
+  l.push({ html:loNuevoHTML(), clase:'nuevo' });
   l.push({ html:'Hoy te tocan ' + n(top.length) + ' cosas de verdad. Hay ' + n(Math.max(0, c.mias.length - top.filter(esMia).length)) + ' más esperando a que decidas o hagas algo.' });
   if (c.peor) l.push({ html:esc(PROD[c.peor].nombre) + ' tiene ' + n(c.peorN) + ' con retraso. En total van ' + n(c.tarde.length) + ' tarde.', gesto:'falta' });
   l.push({ html:'En los últimos siete días se cerraron ' + n(c.semana) + ' tareas, ' + n(c.hoy) + ' de ellas hoy.', gesto:'contenta' });
@@ -789,6 +792,7 @@ function datosTarjeta(id){
     r.mas = (pAct.length ? pAct.length + (pAct.length === 1 ? ' en cola o en marcha' : ' en cola o en marcha') : 'Nada en cola') + (pNu.length ? ' · ' + pNu.length + (pNu.length === 1 ? ' respuesta nueva' : ' respuestas nuevas') : '');
     r.pi = 'Lo que le pides'; r.pd = pNu.length ? 'sin leer' : '';
   }
+  if (id === 'ok'){ var ol = okLista(), t0 = ol[0] && T(ol[0].n); r.num = ol.length; r.mas = ol.length ? 'Arriba: ' + esc(t0 ? t0.t : '#' + ol[0].n) : 'Nada espera tu OK ahora mismo.'; r.pi = 'Solo para verlo'; r.pd = 'El OK, en la sesión principal'; }
   if (id === 'avisos'){ var nv2 = VIS.estado ? nuevosCampana().length : null; r.num = nv2; r.mas = (nv2 == null ? (VIS.error ? 'No sé qué viste ya' : 'Mirando qué viste ya') : nv2 ? nv2 + ' nuevos en la campana' : 'Nada nuevo en la campana') + ' · ' + c.tarde.length + ' con retraso'; r.pi = 'La campana'; r.pd = 'Y el resumen del día'; }
   return r;
 }
@@ -912,10 +916,10 @@ function vigilarMomoFin(){
    el dedo, se inclinan hacia él. Un toque abre la sección con la transición de siempre. */
 var MQ_MOVIL = window.matchMedia ? matchMedia('(max-width:760px)') : null;
 function enMovil(){ return !!(MQ_MOVIL && MQ_MOVIL.matches); }
-var RJ = { anchas:{ hoy:1, foco:1 }, corto:{ foco:'Foco', dinero:'Dinero' }, entro:false, avisos:{}, mirando:{}, veo:{} };
+var RJ = { anchas:{ hoy:1, foco:1 }, corto:{ foco:'Foco', dinero:'Dinero', ok:'Tu OK' }, entro:false, avisos:{}, mirando:{}, veo:{} };
 /* Dónde algo espera a Jota: productos con urgentes y Salud en rojo (r.falta), recados de la hoja,
    decisiones y avisos nuevos. Nunca por suponer: si no se sabe el número, no hay aviso. */
-function esperaAlgo(id, r){ return !!r.falta || ((id === 'hoja' || id === 'decisiones' || id === 'avisos' || id === 'informes') && r.num != null && r.num > 0); }
+function esperaAlgo(id, r){ return !!r.falta || ((id === 'hoja' || id === 'decisiones' || id === 'avisos' || id === 'informes' || id === 'ok') && r.num != null && r.num > 0); }
 /* El aviso de la baldosa dice cuántos y qué son, con palabras (Jota, 4-dic: «que se vean más claro»):
    en rojo lo que corre prisa (urgentes, algo en rojo) y en amarillo lo que te toca. Antes era una
    esquina amarilla con un punto, que no decía qué era y en las baldosas amarillas ni se veía. */
@@ -923,15 +927,16 @@ function avisoBaldosa(id, r){
   if (!esperaAlgo(id, r)) return null;
   /* Informes: en rojo, las tareas programadas que no corrieron bien; si no, en amarillo, lo que hay que contestar. */
   if (id === 'informes') return r.rojos > 0 ? { k:r.rojos, txt:r.rojos + ' en rojo', prisa:true } : r.num > 0 ? { k:r.num, txt:r.num + ' por contestar', prisa:false } : null;
-  var k = id === 'salud' || id === 'hoja' || id === 'decisiones' || id === 'avisos' ? r.num : r.urg;
+  var k = id === 'salud' || id === 'hoja' || id === 'decisiones' || id === 'avisos' || id === 'ok' ? r.num : r.urg;
   if (k == null || !(k > 0)) return null;
   var uno = k === 1, t =
     id === 'salud' ? 'en rojo' :
     id === 'hoja' ? 'por hacer' :
     id === 'decisiones' ? 'por decidir' :
     id === 'avisos' ? (uno ? 'nuevo' : 'nuevos') :
+    id === 'ok' ? (uno ? 'espera OK' : 'esperan OK') :
     (uno ? 'urgente' : 'urgentes');
-  return { k:k, txt:k + ' ' + t, prisa:id !== 'hoja' && id !== 'decisiones' && id !== 'avisos' };
+  return { k:k, txt:k + ' ' + t, prisa:id !== 'hoja' && id !== 'decisiones' && id !== 'avisos' && id !== 'ok' };
 }
 function htmlBaldosa(id){
   var r = datosTarjeta(id), ancha = !!RJ.anchas[id], aviso = avisoBaldosa(id, r);
@@ -1179,6 +1184,10 @@ function construirSeccion(id){
     seccionAgentes(r);
   } else if (id === 'claude'){
     seccionClaude(r);
+  } else if (id === 'ok'){
+    seccionOk(r);
+  } else if (id === 'nuevo'){
+    seccionNuevo(r);
   } else if (id === 'avisos'){
     r.titulo = 'Avisos';
     r.sub = 'Arriba, la campana: solo lo nuevo que te toca, lo roto y lo que vence. Debajo, el resumen del día.';
@@ -2176,6 +2185,196 @@ function seccionClaude(r){
     (res.length ? '<div class="filas">' + res.map(function(x){ return filaPedido(x, 0, prev); }).join('') + '</div>' : (CLD.lista ? vacio('Estos días no ha contestado nada.') : '')) + '</section>' +
     '<p class="th-nota">Claude se pone al momento cuando pulsas «🚀 Hazla ya» (de 8 a 22) y, por si acaso, repasa a las y 23 de cada hora; coge dos cosas por vuelta. Nunca publica nada: lo de riesgo espera tu OK. Te aviso al móvil cuando se pone y cuando acaba.</p>';
   r.despues = function(){ leerPedidosPanel(); };
+}
+/* ================= lo nuevo desde la última vez y lo que espera tu OK (Jota, 5-dic, #794) =================
+   Jota, 2-dic: «mi sensación es la de ir perdiendo el control». Las dos cosas salen del tablero, con la llave
+   de siempre (nada de leer otros repositorios):
+   - «Lo nuevo»: al abrir, Momo cuenta qué ha cambiado desde la última vez que Jota entró en ESTE aparato (la
+     hora se guarda solo aquí, en E.vistaUltima y E.vistaDesde; la regla, en visitaDesde de modelo.js). Cada
+     cifra lleva a su lista, en la sección «Lo nuevo». Lo cerrado sale de lo leído (la última semana): si hacía
+     más que no entraba, se dice y se cuenta la semana. Lo publicado, de la etiqueta «✅ publicado».
+   - «Espera tu OK»: lo que las sesiones dejaron listo y solo espera su OK (la etiqueta «✋ espera tu OK» y su
+     comentario, leerEsperaOk), con qué es y su riesgo; y lo que «Hazla ya» acabó diciendo que necesita su OK.
+     SOLO SE VE: aquí no hay botón de aprobar. El OK lo da en la sesión principal, que es la que fusiona
+     (cierre-comun.md §G del centro). */
+var NV = { desde:null, pub:null, pubError:null, pubDesde:null, pubCuando:0, leyendo:false };
+/* «La última vez» es la hora de la última lectura buena del tablero que se vio en este aparato (no la de
+   tenerlo abierto: abrirlo sin conexión no da nada por visto; revisor, 5-dic). Se guardan solo estos dos
+   campos, leyendo antes lo guardado: otra pestaña abierta no pisa los demás ajustes. */
+function vistaGuardada(){ try { var g = JSON.parse(localStorage.getItem(CLAVE) || 'null') || {}; return { u:+g.vistaUltima || null, d:+g.vistaDesde || null }; } catch (_){ return { u:null, d:null }; } } // callado: sin lo guardado, es como la primera vez
+function guardarVista(){ try { var g = JSON.parse(localStorage.getItem(CLAVE) || 'null') || {}; g.vistaUltima = E.vistaUltima; g.vistaDesde = E.vistaDesde; localStorage.setItem(CLAVE, JSON.stringify(g)); } catch (_) {} } // callado: si no se puede guardar, la próxima vez será como la primera
+function empezarVisita(){
+  var g = vistaGuardada();
+  NV.desde = visitaDesde(Date.now(), g.u, g.d);
+  E.vistaUltima = g.u; E.vistaDesde = NV.desde; guardarVista();
+}
+empezarVisita();
+/* Una lectura buena con el panel a la vista: lo leído ya lo vio. */
+function vistaLeida(ts){ if (document.visibilityState === 'visible' && TAB){ E.vistaUltima = ts; guardarVista(); } }
+document.addEventListener('visibilitychange', function(){
+  if (document.visibilityState !== 'visible') return;
+  var antes = NV.desde; empezarVisita();
+  if (NV.desde !== antes && PINTADO){ NV.pub = null; NV.pubError = null; leerPublicadas(); actualizarParte(); if (ruta.sec === 'nuevo' && ruta.tarea == null) refrescarSeccion(); }
+});
+function nvLimite(){ return sumar(HOY, -6).getTime(); }
+function loNuevo(){
+  if (NV.desde == null) return null;
+  /* Lo que se enseña no es más nuevo que la última visita (sin conexión, o aún leyendo): no se sabe. */
+  if (!LEIDO_EMP || LEIDO_EMP <= NV.desde) return { sinDatos:true };
+  var lim = nvLimite(), d = Math.max(NV.desde, lim), vistas = {}, cerradas = [], vn = {}, nuevas = [];
+  function cerrada(i){ if (vistas[i.number] || !i.closed_at || Date.parse(i.closed_at) < d || i.state_reason === 'not_planned' || i.state_reason === 'duplicate' || INTERNAS().indexOf(i.number) >= 0) return; vistas[i.number] = 1; cerradas.push(i); }
+  CERRADAS.forEach(cerrada); HECHAS_AQUI.forEach(cerrada);
+  cerradas.sort(function(a, b){ return Date.parse(b.closed_at) - Date.parse(a.closed_at); });
+  function nueva(i){ if (vn[i.number] || !i.created_at || Date.parse(i.created_at) < d || INTERNAS().indexOf(i.number) >= 0) return; vn[i.number] = 1; nuevas.push(i); }
+  ISSUES.forEach(nueva); CERRADAS.forEach(nueva);
+  nuevas.sort(function(a, b){ return b.number - a.number; });
+  /* Lo que te toca y te empezó a tocar desde entonces: cuando se le puso «espera: jota» o «para decidir» (o, si
+     no se sabe, cuando se abrió). Lo ya contestado no cuenta (esMia lo quita). */
+  var esperan = TT.filter(function(t){
+    if (t.hecha || t.vista || !esMia(t)) return false;
+    var i = ISSUES.get(t.n), ds = i ? [i.decidirDesde, i.esperaDesde].filter(Boolean).map(Date.parse) : [], desde = ds.length ? Math.max.apply(null, ds) : (i && Date.parse(i.created_at));
+    return !!desde && desde >= d;
+  });
+  return { d:d, capado:NV.desde < lim, cerradas:cerradas, nuevas:nuevas, esperan:esperan };
+}
+async function leerPublicadas(){
+  if (!TAB || NV.leyendo || NV.desde == null) return;
+  var d = Math.max(NV.desde, nvLimite());
+  if ((NV.pub || NV.pubError) && NV.pubDesde === d && Date.now() - NV.pubCuando < 90000) return;
+  NV.leyendo = true;
+  var pub = null, err = null;
+  try { pub = await TAB.publicadas(new Date(d)); } catch (e){ err = e.message || 'error'; }
+  NV.leyendo = false;
+  /* Si mientras leía cambió la visita, esto es de otra hora: se vuelve a leer. */
+  if (NV.desde == null || Math.max(NV.desde, nvLimite()) !== d){ NV.pub = null; NV.pubError = null; leerPublicadas(); return; }
+  NV.pub = pub; NV.pubError = err; NV.pubDesde = d; NV.pubCuando = Date.now();
+  actualizarParte();
+  if (ruta.sec === 'nuevo' && ruta.tarea == null) refrescarSeccion();
+}
+function cuandoVisita(ts){
+  var d = new Date(ts), dia = iso(d), h = d.getHours() + ':' + pad(d.getMinutes());
+  if (dia === iso(HOY)) return 'las ' + h;
+  if (dia === iso(sumar(HOY, -1))) return 'ayer a las ' + h;
+  return 'el ' + SEM_L[d.getDay()] + ' ' + d.getDate() + ' a las ' + h;
+}
+/* Si la etiqueta «publicado» se creó después de «desde», lo de antes no consta: la hora desde la que se sabe. */
+function pubDesdeEtq(d){ var e = NV.pub && NV.pub.desdeEtq ? Date.parse(NV.pub.desdeEtq) : 0; return e > d ? e : null; }
+function juntar(l){ return l.length <= 1 ? (l[0] || '') : l.slice(0, -1).join(', ') + ' y ' + l[l.length - 1]; }
+function cifraNv(txt, ancla, a){ return '<button type="button" class="pm-n" data-ir="' + (a || 'nuevo') + '"' + (ancla ? ' data-ancla="' + ancla + '"' : '') + '>' + txt + '</button>'; }
+/* La burbuja del parte. Cada cifra es un botón que lleva a su lista. */
+function loNuevoHTML(){
+  if (NV.desde == null) return 'Desde ahora, cada vez que entres en este aparato te contaré aquí lo que haya cambiado desde la anterior.';
+  var x = loNuevo();
+  if (x.sinDatos) return 'Lo nuevo desde tu última visita (' + esc(cuandoVisita(NV.desde)) + '): —, aún no he podido leer el tablero después de esa hora.';
+  var p = [], c = x.cerradas.length, nu = x.nuevas.length, es = x.esperan.length;
+  p.push(c ? 'se cerraron ' + cifraNv(c + (c === 1 ? ' tarea' : ' tareas'), 'nv-cerradas') : 'no se cerró nada');
+  if (NV.pub){
+    var pb = NV.pub.lista.length, tarde = pubDesdeEtq(x.d);
+    p.push(!NV.pub.existe ? 'lo publicado aún no lo sé (las sesiones todavía no lo apuntan en el tablero)'
+      : pb ? 'se ' + (pb === 1 ? 'publicó ' : 'publicaron ') + cifraNv(String(pb), 'nv-publicadas') + (tarde ? ' (lo de antes de ' + esc(cuandoVisita(tarde)) + ' no se apuntaba)' : '')
+      : tarde ? 'lo publicado antes de ' + esc(cuandoVisita(tarde)) + ' no lo sé (no se apuntaba) y desde entonces nada' : 'no se publicó nada');
+  }
+  else if (NV.pubError) p.push('lo publicado no lo he podido leer');
+  if (nu) p.push('entraron ' + cifraNv(nu + (nu === 1 ? ' nueva' : ' nuevas'), 'nv-nuevas'));
+  p.push(es ? cifraNv(String(es), 'nv-esperan') + (es === 1 ? ' nueva te espera' : ' nuevas te esperan') : 'nada nuevo te espera');
+  var txt = (x.capado ? 'No entrabas en este aparato desde ' + esc(cuandoVisita(NV.desde)) + '. Cuento desde ' + esc(cuandoVisita(x.d)) + ', que es hasta donde leo lo cerrado: ' : 'Desde ' + esc(cuandoVisita(x.d)) + ', ') + juntar(p) + '.';
+  var k = okLista().length;
+  if (k) txt += ' Y ' + cifraNv(k + (k === 1 ? ' cosa espera' : ' cosas esperan') + ' tu OK', null, 'ok') + '.';
+  return txt;
+}
+function filaRef(n, t, der){
+  var ti = t || tareaDeIssue({ number:n, title:'#' + n, labels:[] });
+  return '<div class="fila"><span class="punto-color" style="--c:' + (PROD[ti.producto] ? colorP(ti.producto) : 'var(--suave)') + '"></span><span class="f-n">' + n + '</span>' +
+    '<span class="f-t"><a href="' + TABLERO(n) + '" target="_blank" rel="noopener noreferrer" data-ref="' + n + '" data-ref-marcado="1">' + esc(ti.t) + '</a></span><span class="f-der">' + (der || '') + '</span></div>';
+}
+function cabGrupo(titulo, k, nota, id){ return '<section class="grupo" id="' + id + '"><div class="grupo-cab"><h2>' + esc(titulo) + '</h2><span class="cnt mono">' + (k == null ? '—' : k) + '</span>' + (nota ? '<span class="nota">' + esc(nota) + '</span>' : '') + '</div>'; }
+function vacioNv(txt){ return '<div class="vacio">' + momo('var(--lima)', 40, { vivo:false, estado:'contenta' }) + '<span>' + esc(txt) + '</span></div>'; }
+function seccionNuevo(r){
+  r.titulo = 'Lo nuevo';
+  if (NV.desde == null){
+    r.sub = 'Lo que cambia entre una visita y la siguiente en este aparato.';
+    r.cuerpo = vacioNv('Es la primera vez que entras en este aparato (o se borró lo que guardaba). La próxima vez te cuento aquí lo que haya cambiado.');
+    return;
+  }
+  var x = loNuevo(), pub = NV.pub && NV.pub.existe ? NV.pub.lista : null, ok = okLista();
+  if (x.sinDatos){ r.sub = 'Desde ' + esc(cuandoVisita(NV.desde)) + ', la última vez que entraste en este aparato.'; r.cuerpo = '<p class="hoja-aviso">—: aún no he podido leer el tablero después de esa hora. En cuanto lo lea, sale aquí.</p>'; return; }
+  r.sub = x.capado ? 'Desde ' + esc(cuandoVisita(x.d)) + ', hasta donde leo lo cerrado (no entrabas en este aparato desde ' + esc(cuandoVisita(NV.desde)) + ').' : 'Desde ' + esc(cuandoVisita(x.d)) + ', la última vez que entraste en este aparato.';
+  r.cuentas = cuenta(x.esperan.length, 'te esperan', 'nv1') + cuenta(x.cerradas.length, 'cerradas', 'nv2') + cuenta(pub ? pub.length : null, 'publicadas', 'nv3');
+  var pubCuerpo = pub ? (pub.length ? '<div class="filas">' + pub.map(function(p){ var i = ISSUES.get(p.n) || CERRADAS.get(p.n); return filaRef(p.n, i ? tareaDeIssue(i) : { t:p.t, producto:null }, '<span class="mono nv-cuando">' + esc(haceTxt(p.cuando)) + '</span>'); }).join('') + '</div>' : vacioNv('No se publicó nada.'))
+    : '<p class="th-nota">— ' + esc(NV.pubError ? 'No he podido leerlo: ' + NV.pubError : NV.pub ? 'Las sesiones todavía no apuntan en el tablero lo que publican (la etiqueta «publicado»).' : 'Leyendo…') + '</p>';
+  var tardeP = pub && pubDesdeEtq(x.d);
+  if (tardeP) pubCuerpo = '<p class="th-nota">Lo publicado antes de ' + esc(cuandoVisita(tardeP)) + ' no lo sé: hasta entonces no se apuntaba en el tablero.</p>' + pubCuerpo;
+  r.cuerpo = grupo('Te esperan', ordenar(x.esperan), { id:'nv-esperan', filas:true, siempre:true, nota:'Te empezaron a tocar desde entonces', vacio:'Nada nuevo te espera.' }) +
+    (ok.length ? '<p class="th-nota" id="nv-ok">' + ok.length + (ok.length === 1 ? ' cosa espera' : ' cosas esperan') + ' tu OK para publicarse. <button class="btn btn-chico" type="button" data-ir="ok">Verlas</button></p>' : '') +
+    cabGrupo('Se publicaron', pub ? pub.length : null, 'Lo que recibió tu OK y se subió', 'nv-publicadas') + pubCuerpo + '</section>' +
+    cabGrupo('Se cerraron', x.cerradas.length, 'Hechas', 'nv-cerradas') + (x.cerradas.length ? '<div class="filas">' + x.cerradas.map(function(i){ return filaRef(i.number, tareaDeIssue(i), '<span class="mono nv-cuando">' + esc(haceTxt(i.closed_at)) + '</span>'); }).join('') + '</div>' : vacioNv('No se cerró nada.')) + '</section>' +
+    cabGrupo('Entraron nuevas', x.nuevas.length, 'Tareas abiertas desde entonces', 'nv-nuevas') + (x.nuevas.length ? '<div class="filas">' + x.nuevas.map(function(i){ var t = T(i.number); return t ? fila(t) : filaRef(i.number, tareaDeIssue(i), '<span class="chip">Ya cerrada</span>'); }).join('') + '</div>' : vacioNv('No entró nada nuevo.')) + '</section>';
+  r.despues = function(){ leerPublicadas(); };
+}
+
+var OKL = { cache:new Map(), falloEn:{}, error:null, leyendo:false, mas:0 };
+var OK_MAX = 30;
+function okIssues(){ var l = []; ISSUES.forEach(function(i){ var e = nombresEtq(i); if (e.indexOf(ETQ.esperaOk) >= 0 && e.indexOf(ETQ.publicado) < 0) l.push(i); }); return l.sort(function(a, b){ return a.number - b.number; }); }
+/* Solo lee lo que cambió desde la última vez (por la hora de cambio de cada tarea), y si falla, no lo vuelve a
+   intentar hasta pasado un minuto. Solo repinta si leyó algo: repintar la sección vuelve a llamar aquí, y sin
+   eso se quedaba en un bucle que congelaba el panel (revisor, 5-dic). */
+async function leerOkPanel(){
+  if (!TAB || OKL.leyendo) return;
+  var is = okIssues().slice(0, OK_MAX), ahora = Date.now();
+  var pedir = is.filter(function(i){ var c = OKL.cache.get(i.number); return !(c && c.upd === i.updated_at) && !(OKL.falloEn[i.number] > ahora - 60000); });
+  OKL.mas = Math.max(0, okIssues().length - OK_MAX);
+  if (!pedir.length) return;
+  OKL.leyendo = true;
+  var err = null;
+  await Promise.all(pedir.map(function(i){
+    return TAB.comentarios(i.number).then(function(cs){ OKL.cache.set(i.number, { upd:i.updated_at, ok:leerEsperaOk(cs) }); delete OKL.falloEn[i.number]; },
+      function(e){ OKL.falloEn[i.number] = Date.now(); err = e && e.message || 'error'; OKL.cache.delete(i.number); });
+  }));
+  OKL.error = err; OKL.leyendo = false;
+  actualizarParte(); pintarPila();
+  if (ruta.sec === 'ok' && ruta.tarea == null) refrescarSeccion();
+}
+/* Lo que espera el OK: lo marcado con la etiqueta y lo que «Hazla ya» acabó con riesgo (y no a medias). */
+function okLista(){
+  var ya = {}, l = okIssues().slice(0, OK_MAX).map(function(i){ ya[i.number] = 1; var c = OKL.cache.get(i.number); return { n:i.number, i:i, ok:c && c.upd === i.updated_at ? c.ok : undefined }; });
+  pedidosVista().forEach(function(x){ if (!ya[x.n] && ISSUES.has(x.n) && nombresEtq(ISSUES.get(x.n)).indexOf(ETQ.publicado) < 0 && x.estado === 'fin' && x.fin && x.fin.riesgo && !x.fin.medias){ ya[x.n] = 1; l.push({ n:x.n, i:ISSUES.get(x.n), hazla:x }); } });
+  /* Lo que lleva más esperando, arriba (por cuándo lo dejó listo la sesión); lo que no se sabe, al final. */
+  function cuando(x){ var c = x.hazla ? x.hazla.fin.cuando : x.ok && x.ok.cuando; return c ? Date.parse(c) : Infinity; }
+  return l.sort(function(a, b){ return cuando(a) - cuando(b) || a.n - b.n; });
+}
+var RIESGO_CLASE = { alto:'af-hoy', medio:'af-podria', bajo:'af-no' };
+function filaOk(x){
+  var t = T(x.n), r = t && t.resumen, o = x.ok, que = null, riesgo = '', extra = [];
+  var titulo = t ? '<button type="button" data-tarea="' + x.n + '">' + esc(t.t) + '</button>' : esc(x.i.title);
+  if (x.hazla){
+    que = x.hazla.fin.linea ? esc(x.hazla.fin.linea) : null;
+    extra.push('Lo hizo Claude desde «Hazla ya» ' + esc(haceTxt(x.hazla.fin.cuando)) + ' y dijo que necesita tu OK');
+  } else if (o === undefined){
+    extra.push(OKL.falloEn[x.n] ? 'No he podido leer lo que dejó la sesión: ' + esc(OKL.error || 'error') : 'Leyendo lo que dejó la sesión…');
+  } else if (o){
+    que = o.que ? esc(o.que) : null;
+    if (o.riesgo) riesgo = '<span class="afecta ' + RIESGO_CLASE[o.riesgo] + '">Riesgo ' + o.riesgo + '</span>' + (o.porque ? ' ' + esc(o.porque) : '');
+    if (o.reviso) extra.push('Lo revisó: ' + esc(o.reviso));
+    if (o.cuando) extra.push('Listo ' + esc(haceTxt(o.cuando)));
+  }
+  if (!que && r && r.cambia) que = esc(sinMarcas(r.cambia)) + ' <span class="nota">(de su resumen)</span>';
+  if (!riesgo) riesgo = 'Riesgo: — (no lo dejó escrito)' + (r && r.afecta ? ' · para los clientes, <span class="afecta af-' + r.afecta + '">' + AFECTA[r.afecta] + '</span>' : '');
+  return '<div class="fila ok-fila"' + (t ? ' data-vt="t-' + x.n + '"' : '') + '><span class="punto-color" style="--c:' + (t ? colorP(t.producto) : 'var(--suave)') + '"></span><span class="f-n">' + x.n + '</span>' +
+    '<span class="f-t"><b>' + titulo + '</b>' +
+    '<span class="ped-linea"><b>Qué es:</b> ' + (que || '—') + '</span>' +
+    '<span class="ped-linea ok-riesgo">' + riesgo + '</span>' +
+    (extra.length ? '<span class="ped-linea">' + extra.join(' · ') + '</span>' : '') + '</span>' +
+    '</div>';
+}
+function seccionOk(r){
+  var l = okLista(), sabidos = l.every(function(x){ return x.ok && x.ok.riesgo; });
+  r.titulo = 'Espera tu OK';
+  r.sub = 'Lo que está listo para publicarse y solo espera tu OK. Aquí solo se ve: el OK se lo das a la sesión principal, en la app de Claude.';
+  r.cuentas = cuenta(l.length, l.length === 1 ? 'espera' : 'esperan', 'ok1') + cuenta(sabidos ? l.filter(function(x){ return x.ok && x.ok.riesgo === 'alto'; }).length : null, 'de riesgo alto', 'ok2');
+  r.cuerpo = (l.length ? '<div class="filas ok-lista">' + l.map(filaOk).join('') + '</div>' : vacioNv('Nada espera tu OK ahora mismo.')) +
+    (OKL.mas ? '<p class="hoja-aviso">Hay ' + OKL.mas + ' más esperando tu OK: solo leo las ' + OK_MAX + ' primeras.</p>' : '') +
+    '<p class="th-nota">Sale aquí lo que una sesión marca como «espera tu OK» en el tablero al pedírtelo, y lo que Claude acabó desde «Hazla ya» diciendo que necesita tu OK (esto último, de los últimos siete días). Cuando se publica o se descarta, sale de aquí.</p>';
+  r.despues = function(){ leerOkPanel(); };
 }
 function tareasAgente(){
   var ab = TT.filter(function(t){ return t.agente && !t.hecha; }).map(function(t){ return { n:t.n, t:t.t, abierta:true, enMarcha:t.enMarcha, pregunta:t.espera === 'jota', id:agenteDe((ISSUES.get(t.n) || {}).body) }; });
@@ -3510,7 +3709,7 @@ document.addEventListener('click', function(e){
   if ((el = e.target.closest('[data-hecha]'))){ marcarHecha(+el.dataset.hecha, el); return; }
   if ((el = e.target.closest('[data-tarea]'))){ abrirTarea(+el.dataset.tarea, el); return; }
   if ((el = e.target.closest('[data-atras]'))){ atras(); return; }
-  if ((el = e.target.closest('[data-ir]'))){ ir(el.dataset.ir, el); return; }
+  if ((el = e.target.closest('[data-ir]'))){ var an = el.dataset.ancla; ir(el.dataset.ir, el); if (an) setTimeout(function(){ irA(an); }, 420); return; }
   if ((el = e.target.closest('[data-buscar]'))){ abrirBuscador(); return; }
   if ((el = e.target.closest('[data-cal-dia]'))){ CAL.dia = CAL.dia === el.dataset.calDia ? null : el.dataset.calDia; refrescarSeccion(); var fd = $('#fechas-dia'); if (fd && innerWidth < 760) fd.scrollIntoView({ behavior:MOV() ? 'smooth' : 'auto', block:'start' }); return; }
   if ((el = e.target.closest('[data-cal-mes]'))){ var dm = +el.dataset.calMes; if (dm === 0){ CAL.y = HOY.getFullYear(); CAL.m = HOY.getMonth(); } else { var nd = new Date(CAL.y, CAL.m + dm, 1); CAL.y = nd.getFullYear(); CAL.m = nd.getMonth(); } refrescarSeccion(); return; }
@@ -3675,7 +3874,7 @@ function aplicarLectura(x){
   ULT_SABIDO = x.abiertas.length > 0 && x.abiertas.every(function(i){ return i.ultimo !== undefined; });
   ULTIMO = x.ultimo || {}; DEC_SABIDO = !!x.decSabido || ULT_SABIDO;
   RECIENTES.forEach(function(r, nn){ if (r.cuando > (x.empezada || x.leido || 0)){ var i = ISSUES.get(nn); if (i && i.ultimo !== undefined) i.ultimo = r.u === undefined ? null : r.u; if (r.u === undefined) delete ULTIMO[nn]; else ULTIMO[nn] = r.u; } else RECIENTES.delete(nn); });
-  LEIDO = x.leido;
+  LEIDO = x.leido; LEIDO_EMP = x.empezada || x.leido;
   var focoIss = x.abiertas.filter(function(i){ return i.labels.indexOf(ETQ.foco) >= 0; }).sort(function(a, b){ return b.number - a.number; })[0];
   D.foco = focoIss ? leerFoco(focoIss) : null;
   SECC.foco.nombre = D.foco && D.foco.mes ? 'Foco de ' + D.foco.mes.toLowerCase() : 'Foco del mes';
@@ -3729,11 +3928,12 @@ async function cargar(){
     aplicarLectura(lectura);
     try { localStorage.setItem(CLAVE_CACHE, JSON.stringify(lectura)); } catch (_) {} // callado: guardar la lectura es solo para abrir rápido; sin ella se lee al abrir
     DESDE_CACHE = false;
+    vistaLeida(lectura.empezada); /* lo que cambie mientras dura la lectura sale la próxima vez */
     pintarTodo();
     if (primeraVez) aparecer();
     marcarRefs(); /* lo que se dejó sin mirar mientras se enseñaba lo guardado */
     pintarFoto('ok');
-    leerVistosPanel(); leerSesionesPanel(true); leerHojaPanel(true); leerAvance(); leerSEO(); leerSaludPanel(); leerInformesPanel(); leerPedidosPanel();
+    leerVistosPanel(); leerSesionesPanel(true); leerHojaPanel(true); leerAvance(); leerSEO(); leerSaludPanel(); leerInformesPanel(); leerPedidosPanel(); leerOkPanel(); leerPublicadas();
   } catch (e){
     if (gen !== GEN) return;
     clearTimeout(RESERVA); acabarLectura();
@@ -3902,11 +4102,11 @@ function desconectar(){
     else if (malTablero && id) tostada('<b>No he podido quitar este aparato de la lista de avisos,</b> pero se dio de baja en el navegador: el Mac lo quitará solo.', { gesto:'falta' });
   })();
   try { localStorage.removeItem(CLAVE_LLAVE); localStorage.removeItem(CLAVE_CACHE); } catch (_) {}
-  E.conectada = null; E.aparato = null; guardar(); GEN++;
+  E.conectada = null; E.aparato = null; E.vistaUltima = null; E.vistaDesde = null; NV.desde = null; guardar(); guardarVista(); GEN++;
   INF.gen++; INF.rastros = null; INF.error = null; INF.cuando = 0; INF.inf = new Map();
   SES.estado = null; SES.error = null; HJ.estado = null; HJ.notas = {}; HJ.recien = {}; HJ.n = null;
   clearTimeout(VIS.t); VIS.estado = null; VIS.error = null; VIS.pendientes = new Set(); VIS.fallos = 0;
-  TAB = null; ISSUES = new Map(); CERRADAS = new Map(); HECHAS_AQUI = new Map(); QUITADAS = new Map(); VISTAS = new Map(); REFS = new Map(); REFS_COLA = []; DET = new Map(); LEIDO = null;
+  TAB = null; ISSUES = new Map(); CERRADAS = new Map(); HECHAS_AQUI = new Map(); QUITADAS = new Map(); VISTAS = new Map(); REFS = new Map(); REFS_COLA = []; DET = new Map(); LEIDO = null; LEIDO_EMP = null;
   try { history.replaceState(null, '', '#inicio'); } catch (_) {}
   aplicarRuta({ sec:null, tarea:null });
   PINTADO = false; NARRADO = false;

@@ -3,7 +3,7 @@
      no deja hablar con nadie más).
    - Una lista que no se pudo traer entera es un error, nunca una lista a medias (regla 3: como
      `scripts/gh-paginas.sh` del centro). */
-import { REPO, DUENO, NOMBRE_REPO, TAREA_APARATOS, TAREA_VISTOS, TAREA_SESIONES, TAREA_SALUD, TAREA_INFORMES, etiquetasApunte, etiquetasAgente, etiquetasPropuesta, consultaSemanas, consultaPedidos } from './modelo.js';
+import { REPO, DUENO, NOMBRE_REPO, TAREA_APARATOS, TAREA_VISTOS, TAREA_SESIONES, TAREA_SALUD, TAREA_INFORMES, etiquetasApunte, etiquetasAgente, etiquetasPropuesta, consultaSemanas, consultaPedidos, ETQ, publicadasDesde } from './modelo.js';
 
 const API = 'https://api.github.com';
 
@@ -207,6 +207,19 @@ export function crearTablero(llave){
       if (!r || r.errors || !r.data || !r.data.p || !r.data.a) throw new ErrorTablero('otro', 'El buscador del tablero no ha contestado bien.');
       if (r.data.p.issueCount > 50 || r.data.a.issueCount > 50) throw new ErrorTablero('otro', 'Hay más de 50 encargos estos días y solo sé leer 50.');
       return r.data.p.nodes.concat(r.data.a.nodes);
+    },
+    /* Lo publicado desde una fecha (5-dic, #794): las tareas que llevan «✅ publicado» y se movieron desde
+       entonces, con la historia de sus etiquetas. Si la etiqueta aún no existe en el tablero, { existe:false }:
+       nadie lo ha apuntado nunca, y el panel dice «—» con el motivo (nunca un 0). Más de 100, error. */
+    publicadas:async (desde) => {
+      const q = 'query($o:String!,$r:String!,$e:String!,$d:DateTime){repository(owner:$o,name:$r){label(name:$e){name createdAt} issues(first:100,states:[OPEN,CLOSED],labels:[$e],filterBy:{since:$d}){pageInfo{hasNextPage} nodes{number title timelineItems(itemTypes:[LABELED_EVENT],last:50){nodes{... on LabeledEvent{createdAt label{name}}}}}}}}';
+      const r = await pedir('/graphql', { method:'POST', body:{ query:q, variables:{ o:DUENO, r:NOMBRE_REPO, e:ETQ.publicado, d:new Date(desde).toISOString() } } });
+      if (!r || r.errors || !r.data || !r.data.repository) throw new ErrorTablero('otro', 'El tablero no ha contestado bien.');
+      const rep = r.data.repository;
+      if (!rep.label) return { existe:false, lista:[] };
+      if (!rep.issues || rep.issues.pageInfo.hasNextPage) throw new ErrorTablero('otro', 'Más de 100 tareas con «publicado» se movieron en ese tiempo y solo sé mirar 100.');
+      /* Lo de antes de crear la etiqueta no se apuntó: se dice desde cuándo se sabe (desdeEtq). */
+      return { existe:true, desdeEtq:rep.label.createdAt || null, lista:publicadasDesde(rep.issues.nodes, desde) };
     },
     /* Cómo están las sesiones de IA (lo escribe el Mac; el panel solo lo lee). */
     sesiones:() => pedir(base + '/issues/' + TAREA_SESIONES),

@@ -22,7 +22,9 @@ const IDS = PRODUCTOS.map(p => p.id);
 export const ETQ = {
   urgente:'🔴 urgente', pronto:'🟠 pronto', 'algun-dia':'🟡 algun dia',
   fecha:'⏰ con fecha', decidir:'🗳️ para decidir', sinTi:'🤖 sin ti', compartido:'⚠️ compartido',
-  ideas:'💡 ideas', foco:'🎯 foco', buzon:'📥 buzon', hazla:'🚀 hazla ya', enMarcha:'🚀 en marcha', agente:'🤖 agente'
+  ideas:'💡 ideas', foco:'🎯 foco', buzon:'📥 buzon', hazla:'🚀 hazla ya', enMarcha:'🚀 en marcha', agente:'🤖 agente',
+  /* Lo que espera el OK de Jota y lo ya publicado (5-dic, #794): las ponen las sesiones, nunca el panel. */
+  esperaOk:'✋ espera tu OK', publicado:'✅ publicado'
 };
 const URGENCIAS = ['urgente', 'pronto', 'algun-dia'];
 
@@ -780,6 +782,61 @@ export function leerPedido(i){
     fin:fin ? { tipo:fin.tipo, cuando:fin.cuando, linea:primeraLinea(fin.body), riesgo:/<!--\s*hazla-riesgo:\s*si\s*-->/.test(b), medias:/<!--\s*hazla-a-medias\s*-->/.test(b) } : null
   };
 }
+/* ---------- Lo que espera tu OK y lo publicado (5-dic, #794) ----------
+   Al pedir el OK a la sesión principal (cierre-comun.md §G del centro), la sesión que hizo el trabajo pone en
+   su tarea la etiqueta «✋ espera tu OK» y deja un comentario suyo con esta forma (una línea cada cosa):
+     ✋ **Listo para publicar:** qué es, en llano
+     **Riesgo:** bajo · por qué
+     **Lo revisó:** Fable
+     **Propuesta de cambio:** https://github.com/momoia-share/<repo>/pull/<n>
+     <!-- espera-ok: riesgo=bajo -->
+     <!-- claude -->
+   Al fusionar con el OK de Jota, la principal le quita «✋ espera tu OK» y le pone «✅ publicado»; si se
+   descarta, solo se la quita. El panel solo lo lee y lo enseña: no aprueba nada. */
+export const RIESGOS = ['bajo', 'medio', 'alto'];
+const RE_PR_OK = /https:\/\/github\.com\/momoia-share\/[A-Za-z0-9._-]+\/pull\/\d+/;
+const cuandoCom = c => (c && (c.created_at || c.createdAt)) || '';
+/* El último aviso de «listo, espera tu OK» de una sesión en los comentarios de una tarea (fuera de bloques de
+   código: ahí es un ejemplo). null si no hay ninguno. Lo que no dice, null: nunca uno adivinado. */
+export function leerEsperaOk(coms){
+  const l = (coms || []).filter(c => origen(c) === 'sesion' && /<!--\s*espera-ok\b/.test(sinCodigo(c.body)));
+  if (!l.length) return null;
+  const c = l.slice().sort((a, b) => Date.parse(cuandoCom(a)) - Date.parse(cuandoCom(b))).pop();
+  const b = sinCodigo(String(c.body || '')).replace(/\r/g, '');
+  const lineas = b.replace(/<!--[\s\S]*?-->/g, '').split('\n').map(x => x.replace(/\*\*|__/g, '').replace(/^\s*(?:[-*>]\s*)*(?:✋\uFE0F?\s*)?/, '').trim());
+  const corta = s => s.length > 200 ? s.slice(0, 197).trimEnd() + '…' : s;
+  const campo = et => { const x = lineas.find(y => norm(y).startsWith(et)); if (x == null) return null; const v = x.slice(et.length).replace(/^[\s:·—-]+/, '').trim(); return v ? corta(v) : null; };
+  const rl = campo('riesgo');
+  const mk = b.match(/<!--\s*espera-ok:\s*riesgo=(bajo|medio|alto)\s*-->/);
+  const deLinea = rl && rl.match(/^(bajo|medio|alto)\b/i);
+  return {
+    id:c.id || null, cuando:cuandoCom(c) || null, que:campo('listo para publicar'),
+    riesgo:mk ? mk[1] : (deLinea ? deLinea[1].toLowerCase() : null),
+    porque:rl ? (rl.replace(/^(bajo|medio|alto)\b[\s·:—,.-]*/i, '').trim() || null) : null,
+    reviso:campo('lo reviso'), pr:(b.match(RE_PR_OK) || [null])[0]
+  };
+}
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+/* Lo que se publicó desde una fecha: las tareas a las que se les puso «✅ publicado» desde entonces (por la
+   historia de sus etiquetas), lo último arriba. */
+export function publicadasDesde(nodes, desde){
+  const d = +new Date(desde);
+  return (nodes || []).map(i => {
+    const ev = ((i.timelineItems && i.timelineItems.nodes) || []).filter(e => e && e.label && e.label.name === ETQ.publicado && Date.parse(e.createdAt) >= d).map(e => e.createdAt).sort((a, b) => Date.parse(a) - Date.parse(b)).pop();
+    return ev ? { n:i.number, t:partirTitulo(i.title || '').resto, cuando:ev } : null;
+  }).filter(Boolean).sort((a, b) => Date.parse(b.cuando) - Date.parse(a.cuando));
+}
+/* ---------- Lo nuevo desde la última vez (5-dic, #794) ----------
+   «La última vez» es la hora en que empezó la última lectura buena del tablero que se vio en ESE aparato (no la de
+   tenerlo abierto: sin conexión no se da nada por visto). Si hace más de media hora, lo nuevo se cuenta desde entonces; si menos (recargar, volver de otra
+   app un momento), se sigue contando desde la misma hora de antes, para que el resumen no se vacíe. La primera
+   vez en un aparato, null: no se sabe desde cuándo. */
+export const HUECO_VISITA = 30 * 60000;
+export function visitaDesde(ahora, ultima, desdeAntes){
+  if (!(ultima > 0) || ultima > ahora) return null;
+  if (ahora - ultima > HUECO_VISITA) return ultima;
+  return desdeAntes > 0 && desdeAntes <= ultima ? desdeAntes : null;
+}
 export function activoPedido(x){ return x.estado === 'espera' || x.estado === 'marcha'; }
 export function cuandoPedido(x){ return (x.fin && x.fin.cuando) || x.cerrada || x.pedido || ''; }
 /* Junta lo leído (sin repetir: gana lo que trae comentarios), quita lo cancelado y lo que acabó hace
@@ -1354,7 +1411,7 @@ export function textoCierreInforme(prop, resp){
 export const EMOJIS = {
   '✅':['hecho','ok'], '✔':['hecho','ok'], '☑':['hecho','ok'], '👍':['hecho','ok'], '🆗':['hecho','ok'],
   '⏳':['falta','falta'], '⌛':['falta','falta'], '⏰':['falta','falta'], '⏱':['falta','falta'], '🕐':['falta','falta'],
-  '👉':['tu','lima'], '➡':['tu','lima'], '▶':['tu','lima'],
+  '👉':['tu','lima'], '✋':['tu','falta'], '➡':['tu','lima'], '▶':['tu','lima'],
   '⚠':['aviso','falta'], '🚨':['aviso','rojo'], '🔥':['aviso','rojo'], '❗':['aviso','rojo'], '‼':['aviso','rojo'],
   '❌':['cruz','rojo'], '⛔':['cruz','rojo'], '🛑':['cruz','rojo'], '🚫':['cruz','rojo'], '✖':['cruz','rojo'],
   '❓':['pregunta','falta'], '❔':['pregunta','falta'], '🤔':['pregunta','falta'], 'ℹ':['info','papel'],
