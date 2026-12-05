@@ -3950,6 +3950,74 @@ setInterval(function(){ if (document.visibilityState === 'visible' && TAB && LEI
   cargar();
 })();
 
+/* El tope de la lista (Jota, 5-dic: «que cuando llegue al final del scroll haga un pequeño rebote y se note
+   una vibración como en iphone»).
+   - El rebote lo pone el propio iPhone: Safari rebota en todo lo que se desplaza, y `overscroll-behavior:
+     contain` (las hojas, la ficha, las cartas) lo deja; solo `none` lo quitaría. La guarda 15 no lo deja
+     poner. Aquí no se añade otro rebote: saldrían dos.
+   - La vibración: Safari del iPhone no tiene `navigator.vibrate`. Lo que sí hace (desde iOS 18) es vibrar
+     al cambiar un interruptor (`<input type="checkbox" switch>`), y pulsar su <label> lo cambia. Así que el
+     panel guarda uno escondido y lo pulsa al llegar al borde. En Android, `navigator.vibrate`. En el Mac,
+     nada (no hay motor). **No se ha probado en un iPhone de verdad**: si iOS no lo deja, no vibra y no
+     pasa nada más.
+   - El gesto: el navegador solo deja ciertas cosas «justo después de un toque» (al levantar el dedo). Si
+     se llega al borde arrastrando y el navegador dice que no hay toque reciente
+     (`navigator.userActivation.isActive`), la vibración del iPhone espera a que se levante el dedo (si sigue
+     en ese borde y en menos de 1,5 s). Con la inercia (el dedo ya levantado) se intenta en el acto. No se
+     sabe si iOS lo deja en esos casos: si no, no vibra.
+   - Que no moleste: una vez por llegada a cada borde (hay que alejarse del borde para que vuelva a sonar),
+     solo si lo mueve el dedo: arrastrando (más de 10 px desde donde se apoyó) o la inercia que sigue sin
+     cortes a un arrastre. No al abrir, ni con ratón o rueda, ni cuando el panel se desplaza solo (aunque
+     sea justo después de un toque), ni en lo que apenas se desplaza (menos de 80 px). Sigue el interruptor
+     del movimiento (`MOV()`): con el panel quieto o «Reducir movimiento», tampoco vibra.
+   Lo que no evita: si una lectura del tablero acorta la lista justo mientras se arrastra hacia el final. */
+var TOPE = { abajo:false, y0:0, arrastra:false, est:new WeakMap(), lab:null, n:0, espera:null };
+function vibrarTope(){
+  TOPE.n++;
+  if (typeof navigator.vibrate === 'function'){ try { navigator.vibrate(10); } catch (_) {} return; }
+  if (!TOPE.lab){
+    var lab = document.createElement('label'), inp = document.createElement('input');
+    inp.type = 'checkbox'; inp.setAttribute('switch', ''); inp.id = 'tope-vibra'; inp.tabIndex = -1; inp.hidden = true;
+    lab.htmlFor = 'tope-vibra'; lab.hidden = true; lab.setAttribute('aria-hidden', 'true'); lab.appendChild(inp);
+    /* Que el clic no llegue a nadie más (cerraría el menú del foco, por ejemplo). */
+    [lab, inp].forEach(function(x){ x.addEventListener('click', function(e){ e.stopPropagation(); }); });
+    document.body.appendChild(lab); TOPE.lab = lab;
+  }
+  TOPE.lab.click();
+}
+function enBorde(el, lado){ var max = el.scrollHeight - el.clientHeight; return lado === 'arriba' ? el.scrollTop <= 0 : el.scrollTop >= max - 1; }
+document.addEventListener('touchstart', function(e){ TOPE.abajo = true; TOPE.arrastra = false; TOPE.y0 = e.touches && e.touches[0] ? e.touches[0].clientY : 0; }, { passive:true, capture:true });
+document.addEventListener('touchmove', function(e){ if (e.touches && e.touches[0] && Math.abs(e.touches[0].clientY - TOPE.y0) > 10) TOPE.arrastra = true; }, { passive:true, capture:true });
+['touchend', 'touchcancel'].forEach(function(ev){ document.addEventListener(ev, function(e){
+  if (e.touches && e.touches.length) return;
+  TOPE.abajo = false;
+  var p = TOPE.espera; TOPE.espera = null;
+  if (ev === 'touchend' && p && Date.now() - p.t < 1500 && enBorde(p.el, p.lado)) vibrarTope();
+}, { passive:true, capture:true }); });
+document.addEventListener('scroll', function(e){
+  var el = e.target === document ? document.scrollingElement : e.target;
+  if (!el || el.nodeType !== 1) return;
+  var st = el.scrollTop, max = el.scrollHeight - el.clientHeight, ahora = Date.now();
+  var s = TOPE.est.get(el);
+  if (!s){ s = { t:0, dedo:false, arriba:false, abajo:false }; TOPE.est.set(el, s); }
+  /* ¿Lo mueve el dedo? Arrastrando ahora, o la inercia: desplazamientos seguidos (sin un hueco de más de
+     250 ms, por si el móvil va cargado) desde un arrastre. Un desplazamiento que empieza sin dedo (el panel que se mueve solo) no. */
+  s.dedo = TOPE.abajo ? TOPE.arrastra : (s.dedo && ahora - s.t < 250);
+  s.t = ahora;
+  if (max < 80) return;
+  /* Cada borde se «arma» al alejarse de él (un cuarto de lo que se desplaza, 48 px como mucho) y suena
+     una vez al llegar. */
+  var m = Math.min(48, max / 4), lado = null;
+  if (st > m) s.arriba = true;
+  if (st < max - m) s.abajo = true;
+  if (st <= 0 && s.arriba){ s.arriba = false; lado = 'arriba'; }
+  else if (st >= max - 1 && s.abajo){ s.abajo = false; lado = 'abajo'; }
+  if (!lado || !s.dedo || !MOV() || document.visibilityState !== 'visible') return;
+  if (TOPE.abajo && typeof navigator.vibrate !== 'function' && navigator.userActivation && !navigator.userActivation.isActive){ TOPE.espera = { el:el, lado:lado, t:ahora }; return; }
+  vibrarTope();
+}, { passive:true, capture:true });
+window.topePanel = TOPE;
+
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')){
   window.addEventListener('load', function(){
     navigator.serviceWorker.register('sw.js').then(function(){ return navigator.serviceWorker.ready; })
