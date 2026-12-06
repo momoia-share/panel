@@ -54,9 +54,13 @@
   <main class="dentro inicio" id="inicio">
     <section class="z-parte" aria-labelledby="rot-parte">
       <p class="rotulo" id="rot-parte"><span>Parte del día</span><button class="foto" id="foto" type="button">Leyendo el tablero…</button></p>
-      <div class="parte">
-        <div class="parte-momo" id="momo-narrador"></div>
-        <div>
+      <div class="parte" id="parte">
+        <div class="parte-momos">
+          <div class="parte-momo" id="momo-narrador"></div>
+          <div class="momos-prod" id="momos-prod"></div>
+        </div>
+        <button class="btn-parte" id="btn-parte" type="button" aria-expanded="false" aria-controls="parte-cuerpo"><span class="bp-txt">Ver el parte del día</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+        <div class="parte-cuerpo" id="parte-cuerpo">
           <div class="chat" id="chat" aria-live="polite"></div>
           <div class="respuestas" id="respuestas"></div>
         </div>

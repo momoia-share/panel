@@ -122,7 +122,25 @@ kbd{font:600 11px/1 var(--f-mono);padding:3px 6px;border:1.5px solid currentColo
 .rotulo .foto{letter-spacing:.04em;text-transform:none;font-weight:600;padding:4px 8px;border:1.5px dashed var(--suave);border-radius:7px}
 
 /* parte del día */
-.parte{display:grid;grid-template-columns:auto 1fr;gap:22px;align-items:start}
+.parte{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}
+/* Los Momos (MomoIA y los cuatro productos) y, debajo, el botón grande que enseña y esconde el parte (6-dic). */
+.parte-momos{display:flex;align-items:flex-end;gap:22px;min-width:0}
+.momos-prod{display:flex;align-items:flex-end;gap:16px;padding-bottom:2px}
+.momo-prod{display:grid;justify-items:center;gap:8px}
+.momo-prod span{font:700 11px/1 var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--suave)}
+.btn-parte{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;min-height:58px;padding:14px 20px;border:2.5px solid var(--borde);border-radius:18px;
+  background:var(--lima);color:var(--sobre-lima);box-shadow:5px 5px 0 var(--sombra);font:800 19px/1.1 var(--f-titulo);font-stretch:88%;letter-spacing:-.02em;cursor:pointer;transition:transform .12s,box-shadow .12s}
+.btn-parte:hover{transform:translate(-1px,-1px);box-shadow:6px 6px 0 var(--sombra)}
+.btn-parte:active{transform:translate(5px,5px);box-shadow:0 0 0 var(--sombra)}
+.btn-parte:focus-visible{outline:3px solid var(--borde);outline-offset:3px}
+.btn-parte .ico{width:22px;height:22px;stroke-width:2.8;transition:transform .2s}
+.parte.abierto .btn-parte{background:var(--papel);color:var(--texto)}
+.parte.abierto .btn-parte .ico{transform:rotate(180deg)}
+.parte-cuerpo{display:none}
+.parte.abierto .parte-cuerpo,.inicio.leyendo .parte-cuerpo,.parte.con-error .parte-cuerpo{display:block}
+/* Escondido, la lectura ocupa solo lo suyo: al acabar, lo de abajo sube menos. */
+.parte:not(.abierto) .chat{min-height:0}
+.parte-momo{flex:none}
 .parte-momo{position:relative;width:138px;height:138px;margin-top:6px}
 .parte-momo .momo,.portada .momo-port .momo{width:100%!important;height:100%!important}
 .portada .momo-port{display:block}
@@ -615,8 +633,14 @@ html.quieto .momo.momo-con-lottie.leyendo,html.quieto .momo.vivo.falta.momo-con-
   .barra-fecha,.marca-nombre em{display:none}
   .btn-buscar{min-width:0;width:42px;padding:0;justify-content:center}
   .btn-buscar .txt,.btn-buscar kbd{display:none}
-  .parte{grid-template-columns:1fr;gap:12px}
+  .parte{gap:14px}
   .parte-momo{width:84px;height:84px;margin:0}
+  .parte-momos{gap:14px}
+  .momos-prod{gap:10px}
+  .momo-prod{gap:6px}
+  .momo-prod .momo{width:46px!important;height:46px!important}
+  .momo-prod span{font-size:10px}
+  .btn-parte{min-height:54px;font-size:18px}
   .chat{min-height:0}
   .burbuja{font-size:16px}
   .burbuja.primera{font-size:22px}
@@ -1136,3 +1160,16 @@ html.quieto .ticket.mantener::after,html.quieto .fila.mantener::after{animation:
 }
 .desb-ver-b,.desb-d[open] .desb-ver-a,.desb-d[open] .desb-ej{display:none}
 .desb-d[open] .desb-ver-b{display:inline}
+/* Entre el móvil y el Mac ancho (un iPad de pie, una ventana estrecha), la columna del parte es más estrecha. */
+@media (min-width:761px) and (max-width:1000px){
+  .parte-momo{width:104px;height:104px}
+  .parte-momos{gap:16px}
+  .momos-prod{gap:10px}
+  .momo-prod .momo{width:50px!important;height:50px!important}
+}
+@media (max-width:360px){
+  .parte-momo{width:68px;height:68px}
+  .parte-momos{gap:10px}
+  .momos-prod{gap:7px}
+  .momo-prod .momo{width:40px!important;height:40px!important}
+}

@@ -26,7 +26,10 @@
 
 /* Los tramos del dibujo (sus marcadores; los mismos que `var T` de momo.js de la web). */
 var T = { reposo:[0, 240], contenta:[240, 360], hecho:[360, 480], falta:[480, 600], risa:[600, 720], reverencia:[720, 840], estira:[840, 960], saluda:[960, 1080],
-  guino:[1080, 1200], rubor:[1200, 1320], duerme:[1320, 1560], clic:[1560, 1620], sorpresa:[1620, 1740] };
+  guino:[1080, 1200], rubor:[1200, 1320], duerme:[1320, 1560], clic:[1560, 1620], sorpresa:[1620, 1740],
+  /* El gesto de cada producto (6-dic, los Momos de producto del parte): Check mira el reloj, TPV cuenta monedas,
+     Factu sella, Doc archiva y MomoIA enciende una bombilla. Los mismos que DE_PRODUCTO en momo.js de la web. */
+  reloj:[1740, 1860], monedas:[1860, 1980], sello:[1980, 2100], archivo:[2100, 2220], bombilla:[2220, 2340] };
 /* La pose en que se queda quieto cada estado (mirado fotograma a fotograma el 4-dic): hecho con su ✓, falta
    con su !, contenta con los ojos en arco y duerme con los ojos cerrados y su «z». Los demás, el primero. */
 var QUIETO = { hecho:420, falta:540, contenta:270, duerme:1440 };
@@ -162,7 +165,7 @@ function crear(m, o){
   catch (x){ caja.remove(); ML.motivo = 'no se pudo dibujar: ' + (x && x.message); return null; }
   var g = nombre(m.getAttribute('data-lottie')) || 'reposo';
   var c = { a:a, m:m, caja:caja, g:g, k:m._k || clave(m), ve:!!(o && o.ve), siempre:!!(o && o.ve), visto:false, listo:false, enGesto:false, t:0,
-    vida:m.hasAttribute('data-lottie-vida') };
+    vida:m.hasAttribute('data-lottie-vida'), propio:nombre(m.getAttribute('data-lottie-propio')) };
   c.tocar = function(n){
     clearTimeout(c.t); c.enGesto = true; ULTIMO = Date.now();
     a.playSegments([T[n][0], T[n][1]], true); /* playSegments arranca: fuera de la vista, quieto */
@@ -178,7 +181,8 @@ function crear(m, o){
          (antes de medir nada: mirar si está tapado obliga a colocar la página). */
       if (otroEnGesto(c) || Date.now() - ULTIMO < 8000) return c.programar(3000 + Math.random() * 4000);
       if (tapado(c.m)) return c.programar();
-      c.tocar(c.g === 'duerme' ? 'duerme' : VIDA[Math.floor(Math.random() * VIDA.length)]);
+      /* Un Momo de producto hace su gesto la mitad de las veces; el resto, lo de todos. */
+      c.tocar(c.g === 'duerme' ? 'duerme' : c.propio && Math.random() < .5 ? c.propio : VIDA[Math.floor(Math.random() * VIDA.length)]);
     }, ms || 9000 + Math.random() * 7000);
   };
   function cargado(){
@@ -311,13 +315,16 @@ export function gestoLottie(m, g){
   return true;
 }
 /* Cambia la pose en que se queda (dormir de noche y despertar). */
-export function fijarLottie(m, g){
+/* quieto: pasa a la pose sin hacer el gesto (los Momos de producto al dormirse o despertar: si no, a las 22:00
+   hacían el gesto los cinco a la vez; revisor, 6-dic). */
+export function fijarLottie(m, g, quieto){
   var n = nombre(g); if (!m || !n) return;
   m.setAttribute('data-lottie', n);
   var c = m._lottie; if (!c) return;
   if (c.g === n) return;
   c.g = n; if (!c.listo) return;
-  if (c.ve && c.visto && !tapado(c.m)) c.tocar(n); else c.parar();
+  /* Parado a mitad de un gesto no salta «complete»: sin programar otra vez, se quedaba sin gestos hasta recargar. */
+  if (!quieto && c.ve && c.visto && !tapado(c.m)) c.tocar(n); else { c.parar(); c.programar(); }
 }
 /* Para las tostadas: si ya está, el Momo de Lottie sale en el acto; si no, el de SVG hasta que llegue (y
    entonces se cambia, como todos: la regla de la 768 no deja otra cosa). */

@@ -66,7 +66,7 @@ var LEIDO = null, LEIDO_EMP = null, DESDE_CACHE = false, TAB = null;
 var HECHAS_DATOS = new Map();
 
 var CLAVE = 'panel-jota-v1', CLAVE_LLAVE = 'panel-jota-llave', CLAVE_CACHE = 'panel-jota-cache';
-var E = { tema:null, quieto:false, lunes:{}, conectada:null, aparato:null, llaveFin:null, llaveDias:null, vistaUltima:null, vistaDesde:null };
+var E = { tema:null, quieto:false, parteAbierto:false, lunes:{}, conectada:null, aparato:null, llaveFin:null, llaveDias:null, vistaUltima:null, vistaDesde:null };
 try {
   var guardado = JSON.parse(localStorage.getItem(CLAVE) || 'null');
   if (guardado && typeof guardado === 'object'){ for (var k in E){ if (guardado[k] != null) E[k] = guardado[k]; } }
@@ -222,7 +222,7 @@ function momo(color, tam, o){
   /* Todos los Momos van en Lottie (regla de la 768, Jota, 4-dic). o.lottie: el gesto con que aparece; si no, la
      pose de su estado. Los vivos y o.vida hacen de vez en cuando otro gesto (lo que antes era parpadear). */
   var est = o.estado || '', pose = o.lottie || (/hecho/.test(est) ? 'hecho' : /falta/.test(est) ? 'falta' : /contenta/.test(est) ? 'contenta' : 'reposo');
-  var lot = ' data-lottie="' + esc(pose) + '"' + (o.vida || vivo ? ' data-lottie-vida' : '') + (o.clave ? ' data-lottie-k="' + esc(o.clave) + '"' : '');
+  var lot = ' data-lottie="' + esc(pose) + '"' + (o.vida || vivo ? ' data-lottie-vida' : '') + (o.clave ? ' data-lottie-k="' + esc(o.clave) + '"' : '') + (o.propio ? ' data-lottie-propio="' + esc(o.propio) + '"' : '');
   return '<span class="momo ' + (vivo ? 'vivo ' : '') + (o.toca ? 'toca ' : '') + (o.estado || '') + '"' + (/falta/.test(o.estado || '') ? ' data-falta="1"' : '') + (o.id ? ' id="' + o.id + '"' : '') + lot + ' style="width:' + tam + 'px;height:' + tam + 'px" aria-hidden="true">' +
   '<svg viewBox="-8 -16 126 126" focusable="false"><g class="m-todo">' +
   '<path d="' + CUERPO + '" transform="translate(8 8)" fill="var(--momo-sombra)" stroke="var(--momo-sombra)" stroke-width="8" stroke-linejoin="round"/>' +
@@ -583,6 +583,39 @@ function burbuja(html, clase){
   return b;
 }
 function escribiendo(){ var e = document.createElement('div'); e.className = 'escribiendo'; e.setAttribute('aria-label', 'Momo está escribiendo'); e.innerHTML = '<i></i><i></i><i></i>'; $('#chat').appendChild(e); return e; }
+/* ---------- los Momos de los productos y el botón del parte (Jota, 6-dic) ----------
+   «el parte del día… se puede esconder y mostrar con un botón y que por defecto esté escondido; además sale el
+   momo de momoia, quiero que también pongas los demás momos que representan a los productos y con sus
+   animaciones especiales de producto y justo debajo un botón estético y grande que esconda y muestre el parte».
+   Todos en Lottie (regla de la 768), con el gesto de su producto (el mismo dibujo que las webs: lottie.js).
+   Abierto o cerrado se recuerda en este aparato (E.parteAbierto). Mientras se lee el tablero, se ve la lectura. */
+var MOMOS_PROD = [{ id:'momocheck', corto:'Check', propio:'reloj' }, { id:'momotpv', corto:'TPV', propio:'monedas' },
+  { id:'momofactu', corto:'Factu', propio:'sello' }, { id:'momodoc', corto:'Doc', propio:'archivo' }];
+function pintarMomosProd(){
+  $('#momos-prod').innerHTML = MOMOS_PROD.map(function(x){
+    return '<div class="momo-prod" style="--c:' + colorP(x.id) + '">' + momo(colorP(x.id), 64, { toca:true, propio:x.propio, clave:'prod-' + x.id }) + '<span class="mono">' + esc(x.corto) + '</span></div>';
+  }).join('');
+}
+function ponerParte(animar){
+  var abierto = !!E.parteAbierto, p = $('#parte'), b = $('#btn-parte');
+  p.classList.toggle('abierto', abierto);
+  b.setAttribute('aria-expanded', abierto);
+  $('.bp-txt', b).textContent = abierto ? 'Esconder el parte' : 'Ver el parte del día';
+  /* Al abrir, las burbujas salen otra vez una tras otra (su animación de siempre, que vuelve a empezar al
+     verse), con poco retraso entre ellas; con el movimiento quitado, nada. */
+  if (abierto){
+    /* Volver a verse relanzaría la entrada de cada burbuja (0,28 s con rebote): se apaga y el bloque entra entero. */
+    $$('#chat .burbuja').forEach(function(x){ x.style.animation = 'none'; });
+    if (animar && MOV()) $('#parte-cuerpo').animate([{ opacity:0, transform:'translateY(-6px)' }, { opacity:1, transform:'none' }], { duration:200, easing:'cubic-bezier(.2,.7,.3,1)' });
+    /* «Lo nuevo» vive en el parte: se da por visto al verlo, no al abrir el panel (revisor, 6-dic). */
+    if (PINTADO && !DESDE_CACHE && LEIDO_EMP) vistaLeida(LEIDO_EMP);
+  }
+}
+$('#btn-parte').addEventListener('click', function(){
+  E.parteAbierto = !E.parteAbierto; guardar(); ponerParte(true);
+  /* Al abrirlo, el Momo de MomoIA enciende su bombilla (como en la web), si no duerme. */
+  var n = $('#narrador'); if (E.parteAbierto && n && !n.classList.contains('dormido')) reaccion(n, 'bombilla');
+});
 var narrando = false;
 async function narrar(){
   narrando = true;
@@ -661,6 +694,7 @@ function pintarInsignia(){
 }
 function acabarLectura(){
   if (!LECTURA) return;
+  $('#parte').classList.toggle('con-error', false);
   if (narrador) narrador.classList.remove('leyendo');
   momoDeNoche();
   $('#inicio').classList.remove('leyendo');
@@ -858,12 +892,17 @@ function reaccion(m, g){
   if (!g){ m._r = ((m._r == null ? -1 : m._r) + 1 + Math.floor(Math.random() * 2)) % REACCIONES.length; g = REACCIONES[m._r]; }
   REACCIONES.concat(['saluda']).forEach(function(c){ m.classList.remove(c); });
   gestoLottie(m, g);
+  /* Solo las reacciones que tienen su CSS ponen clase: los gestos de producto son solo de Lottie, y «sello» es
+     además el sello de la hoja del lunes (se le pegaba su estilo al Momo de MomoFactu; revisor, 6-dic). */
+  if (REACCIONES.indexOf(g) < 0 && g !== 'saluda') return;
   void m.getBoundingClientRect();
   m.classList.add(g);
   clearTimeout(m._tr); m._tr = setTimeout(function(){ m.classList.remove(g); }, g === 'saluda' ? 1400 : 900);
 }
 document.addEventListener('click', function(e){
   var m = e.target.closest && e.target.closest('.momo.toca'); if (!m) return;
+  /* Un Momo de producto, al tocarlo, hace lo suyo: mira el reloj, cuenta monedas, sella, archiva o enciende la bombilla. */
+  if (m.closest('#momos-prod') && m.classList.contains('momo-con-lottie') && !m.classList.contains('dormido')){ reaccion(m, m.dataset.lottiePropio); return; }
   if (m.classList.contains('dormido')){ m.classList.remove('dormido'); fijarLottie(m, 'reposo'); reaccion(m, 'sorpresa'); clearTimeout(m._td); m._td = setTimeout(momoDeNoche, 4000); return; }
   reaccion(m);
 });
@@ -887,10 +926,14 @@ function vidaMomos(){
 setInterval(vidaMomos, 700);
 /* El Momo del parte duerme de 22 a 7 (lo mira cada minuto). */
 function momoDeNoche(){
-  var m = $('#narrador'); if (!m) return;
   var h = new Date().getHours(), noche = h >= 22 || h < 7;
-  var duerme = noche && MOV() && !m.classList.contains('leyendo');
-  m.classList.toggle('dormido', duerme); fijarLottie(m, duerme ? 'duerme' : 'reposo');
+  /* Los de los productos duermen con él (6-dic). */
+  [$('#narrador')].concat($$('#momos-prod .momo')).forEach(function(m, i){
+    if (!m) return;
+    var duerme = noche && MOV() && !m.classList.contains('leyendo');
+    /* Solo el de MomoIA hace el gesto de dormirse o despertar: los otros cuatro pasan a la pose quietos. */
+    m.classList.toggle('dormido', duerme); fijarLottie(m, duerme ? 'duerme' : 'reposo', i > 0);
+  });
 }
 setInterval(momoDeNoche, 60000);
 /* El del final de cada sección: asoma cuando se llega abajo, con una frase que cambia. */
@@ -2210,7 +2253,8 @@ function empezarVisita(){
 }
 empezarVisita();
 /* Una lectura buena con el panel a la vista: lo leído ya lo vio. */
-function vistaLeida(ts){ if (document.visibilityState === 'visible' && TAB){ E.vistaUltima = ts; guardarVista(); } }
+/* Solo con el parte abierto: «Lo nuevo» sale en él, y con el parte escondido no se ha visto (6-dic). */
+function vistaLeida(ts){ if (document.visibilityState === 'visible' && TAB && E.parteAbierto){ E.vistaUltima = ts; guardarVista(); } }
 document.addEventListener('visibilitychange', function(){
   if (document.visibilityState !== 'visible') return;
   var antes = NV.desde; empezarVisita();
@@ -4014,6 +4058,7 @@ function pintarError(e){
   ['#cifras', '#pila', '#rejilla'].forEach(function(s){ if ($(s + ' .esq')) $(s).innerHTML = ''; });
   $('#chat').innerHTML = '';
   burbuja('No he podido leer el tablero. ' + esc(e && e.message || '') + ' <button class="btn btn-chico" type="button" data-recargar>Probar otra vez</button>');
+  $('#parte').classList.add('con-error'); /* se ve aunque el parte esté escondido */
   gesto(narrador, 'falta');
 }
 var NARRADO = false, PENDIENTE = null;
@@ -4090,6 +4135,7 @@ async function abrirDeEnlace(nn, el){
   } finally { ABRIENDO_ENLACE = null; }
 }
 function pintarTodo(){
+  $('#parte').classList.toggle('con-error', false);
   calcular();
   if (!PINTADO){
     pintarRespuestas(); pintarCifras(); pintarPila();
@@ -4185,7 +4231,8 @@ if (!/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) $('#kbd-
 $('#barra-fecha').textContent = (SEM[HOY.getDay()] + ' ' + pad(HOY.getDate()) + '·' + pad(HOY.getMonth() + 1) + '·' + HOY.getFullYear()).toUpperCase();
 $('#momo-barra').innerHTML = momo('var(--lima)', 34, { vivo:false });
 $('#momo-buscador').innerHTML = momo('var(--lima)', 34, { vivo:false });
-$('#momo-narrador').innerHTML = momo('var(--lima)', 138, { id:'narrador', toca:true }); momoDeNoche();
+$('#momo-narrador').innerHTML = momo('var(--lima)', 138, { id:'narrador', toca:true, propio:'bombilla' }); momoDeNoche();
+pintarMomosProd(); ponerParte(false);
 narrador = $('#narrador');
 /* Al volver a la app (el móvil la deja dormida), se lee otra vez si hace más de dos minutos. */
 /* Al volver al panel (otra pestaña, otra ventana o la app del Dock) se vuelve a leer si hace más de
