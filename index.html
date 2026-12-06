@@ -52,6 +52,7 @@
 
 <div class="fuera">
   <main class="dentro inicio" id="inicio">
+    <section class="z-sig" id="siguiente" aria-label="Lo siguiente que te toca"><div class="sig esq"></div></section>
     <section class="z-parte" aria-labelledby="rot-parte">
       <p class="rotulo" id="rot-parte"><span>Parte del día</span><button class="foto" id="foto" type="button">Leyendo el tablero…</button></p>
       <div class="parte" id="parte">
@@ -89,10 +90,11 @@
       <button class="btn btn-chico" id="cerrar-buscador" aria-label="Cerrar el buscador">Esc</button>
     </div>
     <div class="paleta-res" id="buscar-res" role="listbox" aria-label="Resultados"></div>
-    <div class="paleta-pie"><span>↑↓ moverte</span><span>↵ abrir</span><span>H hoy · F foco · D decidir · A avisos · C fechas · N apuntar</span><span>Esc atrás</span></div>
+    <div class="paleta-pie"><span>↑↓ moverte</span><span>↵ abrir</span><span>H hoy · T te toca · F foco · D decidir · A avisos · C fechas · N apuntar</span><span>Esc atrás</span></div>
   </div>
 </div>
 <div class="capa apuntar" id="apuntar" hidden></div>
+<nav class="pie-tabs" id="pie-tabs" aria-label="Ir a"></nav>
 <button class="fab-apuntar" id="fab-apuntar" type="button" aria-label="Apuntar algo en el buzón"><svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
 <div class="tostadas" id="tostadas" aria-live="polite"></div>
 

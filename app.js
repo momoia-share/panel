@@ -9,6 +9,7 @@ import { crearTablero, llaveValida } from './tablero.js';
 import { AGENTES, PUEDE } from './agentes.js';
 import { listaPedidos, activoPedido, cuandoPedido, siguientePasada, pasadasDesde, leerPedido, leerEsperaOk, visitaDesde } from './modelo.js';
 import { productoMayor, rachaLunes, hojasDeBusqueda } from './modelo.js';
+import { loSiguiente } from './modelo.js';
 /* Motion (motion.dev), la versión pequeña: solo para que las filas que cambian de sitio se vean ir a su
    sitio nuevo (moverFilas) y el cambio de pantalla en los navegadores sin transiciones de vista. Lo hace
    scripts/rehacer-motion.mjs; la guarda 12 vigila su huella. */
@@ -524,6 +525,16 @@ var GRUPOS_PILA = [
   { id:'productos', nombre:'Productos', ids:['producto-momocheck','producto-momotpv','producto-momofactu','producto-momodoc','producto-negocio','producto-personal'] },
   { id:'negocio', nombre:'Negocio', ids:['foco','avance','salud','dinero','seo','agentes','informes','ideas'] }
 ];
+/* En el móvil (Jota, 6-dic: «hazlo todo»): «Espera tu OK», «Decisiones» y «Pedido a Claude» van juntas en la
+   bandeja «Te toca» (la barra de abajo), y Google, Informes, Agentes y Salud bajan plegadas a «Más». En el Mac,
+   las tres pilas de siempre (GRUPOS_PILA). */
+var GRUPOS_MOVIL = [
+  { id:'hoy', nombre:'Hoy', ids:['hoy','hoja','fechas','avisos','ideas'] },
+  { id:'productos', nombre:'Productos', ids:['producto-momocheck','producto-momotpv','producto-momofactu','producto-momodoc'] },
+  { id:'negocio', nombre:'Negocio', ids:['foco','dinero','avance','producto-negocio','producto-personal'] }
+];
+var MAS_MOVIL = ['seo','informes','agentes','salud'];
+var TE_TOCA = ['decisiones','ok','claude'];
 var ORDEN_PILA = GRUPOS_PILA.reduce(function(a, g){ return a.concat(g.ids); }, []);
 function infoSec(id){
   if (id.indexOf('producto-') === 0){ var p = PROD[id.slice(9)]; return { nombre:p.nombre, c:colorP(p.id), s:'var(--s-' + p.id + ')', p:p }; }
@@ -985,6 +996,8 @@ function actualizarParte(){
    y entonces dice a qué hora se leyó. Las lecturas siguientes solo cambian lo que cambió. */
 var LECTURA = null, RESERVA = null, FUENTE = new WeakMap();
 function pintarEsqueleto(){
+  if (!PINTADO){ pintarSiguiente({ esq:true }); pintarPie(); }
+  var pn = $('#pie-tabs .pie-num'); if (pn) pn.hidden = true; /* el número de antes no vale mientras se lee */
   $('#cifras').innerHTML = '<div class="esq esq-cifra"></div><div class="esq esq-cifra"></div><div class="esq esq-cifra"></div><div class="esq esq-cifra"></div>';
   $('#pila').innerHTML = ORDEN_PILA.slice(0, 7).map(function(){ return '<div class="esq esq-tarjeta"></div>'; }).join('');
   if ($('#rejilla') && !$('#rj-g-hoy')) $('#rejilla').innerHTML = '<div class="rj-baldosas">' + ORDEN_PILA.slice(0, 9).map(function(id){ return '<div class="esq esq-baldosa' + (RJ.anchas[id] ? ' ancha' : '') + '"></div>'; }).join('') + '</div>';
@@ -1092,7 +1105,7 @@ function datosTarjeta(id){
     var urg = mias.filter(function(t){ return t.urgencia === 'urgente'; }).length;
     var tuyas = mias.filter(esMia).length;
     r.icono = momo(colorP(p.id), 34, { estado:urg ? 'falta' : '' });
-    r.falta = urg > 0; r.urg = urg;
+    r.falta = urg > 0; r.urg = urg; r.tuyas = mias.filter(function(t){ return esMia(t) && !esContestada(t); }).length;
     r.num = mias.length;
     var h7 = D.hechas.filter(function(h){ return h.producto === p.id; }).length;
     r.mas = esc(p.que) + '<br>' + (mias.length ? urg + ' urgentes · ' + tuyas + ' te tocan' : 'Sin tareas con su etiqueta en el tablero');
@@ -1101,13 +1114,13 @@ function datosTarjeta(id){
     return r;
   }
   r.icono = ico(info.ico);
-  if (id === 'hoy'){ var top = primeras(); r.num = c.mias.length; r.mas = top[0] ? 'Lo primero: ' + esc(top[0].t) : 'Nada urgente.'; r.pi = SEM_L[HOY.getDay()].replace(/^./, function(x){ return x.toUpperCase(); }) + ' ' + HOY.getDate(); r.pd = c.tarde.length + ' con retraso'; }
+  if (id === 'hoy'){ var top = primeras(); r.num = c.mias.length; r.tuyas = c.mias.filter(function(t){ return !esContestada(t); }).length; r.mas = top[0] ? 'Lo primero: ' + esc(top[0].t) : 'Nada urgente.'; r.pi = SEM_L[HOY.getDay()].replace(/^./, function(x){ return x.toUpperCase(); }) + ' ' + HOY.getDate(); r.pd = c.tarde.length + ' con retraso'; }
   if (id === 'foco'){
     if (!D.foco){ r.num = null; r.mas = 'No hay tarea de foco abierta en el tablero.'; r.pi = '—'; r.pd = ''; }
     else { r.num = c.focoPct; r.unidad = c.focoPct == null ? '' : '%'; var msT = metas(); r.mas = msT.length ? msT.map(function(x){ return esc(x.m.t) + ' <b class="mono">' + (x.dudas ? '— (no sé cómo están ' + x.dudas + ')' : !x.total ? 'sin tareas' : x.hechas + '/' + x.total) + '</b>'; }).join(' · ') : 'La tarea del foco no tiene metas que yo sepa leer.'; r.pi = D.foco.metas.length + (D.foco.metas.length === 1 ? ' meta' : ' metas'); r.pd = 'Quedan ' + diasQuedanMes() + ' días'; }
   }
   if (id === 'decisiones'){ var dp = decisionesPendientes(); r.num = dp.length; r.mas = dp[0] ? 'Arriba del mazo: ' + esc(dp[0].t) : 'Mazo vacío.'; r.pi = 'Una a una'; r.pd = 'Teclas 1 · 2'; }
-  if (id === 'fechas'){ var fut = porFecha(ab.filter(function(t){ return t.f && !t.f.sinDia && dias(t) >= 0; })); r.num = ab.filter(function(t){ return t.f; }).length; r.mas = fut[0] ? 'Lo próximo, ' + fmtCorta(fut[0].f.d) + ': ' + esc(fut[0].t) : ''; r.pi = 'Calendario'; r.pd = fut.filter(function(t){ return dias(t) < 7; }).length + ' esta semana'; }
+  if (id === 'fechas'){ var fut = porFecha(ab.filter(function(t){ return t.f && !t.f.sinDia && dias(t) >= 0; })); r.num = ab.filter(function(t){ return t.f; }).length; r.mas = fut[0] ? 'Lo próximo, ' + fmtCorta(fut[0].f.d) + ': ' + esc(fut[0].t) : ''; r.pi = 'Calendario'; r.pd = fut.filter(function(t){ return dias(t) < 7; }).length + ' esta semana'; r.tarde = c.tarde.filter(function(t){ return !entreSesiones(t); }).length; }
   if (id === 'ideas'){ var ni = 0, nc = 0; D.productos.forEach(function(p){ ni += ideasDe(p.id).length + cajonDe(p.id).length; if (D.cajones[p.id]) nc += D.cajones[p.id].length; }); r.num = ni; r.mas = 'El cajón de cada producto. Lo que no empuja el foco espera aquí.'; r.pi = nc + (nc === 1 ? ' cajón' : ' cajones'); r.pd = 'Pasar al foco'; }
   if (id === 'informes'){
     var ci = cuentasInformes(), pr = ci && ci.est.filter(function(x){ return x.siguiente; }).sort(function(a, b){ return a.siguiente - b.siguiente; })[0];
@@ -1161,7 +1174,7 @@ function datosTarjeta(id){
   return r;
 }
 function pintarPila(){
-  insigniaApp();
+  insigniaApp(); pintarSiguiente(); pintarPie();
   var pila = $('#pila');
   if (!$('#pila-g-hoy', pila)) pila.innerHTML = GRUPOS_PILA.map(function(g){ return '<div class="pila-grupo"><p class="pila-tit">' + esc(g.nombre) + '</p><div class="pila-mazo" id="pila-g-' + g.id + '"></div></div>'; }).join('');
   GRUPOS_PILA.forEach(function(g){
@@ -1175,6 +1188,161 @@ function pintarPila(){
   });
   pintarRejilla();
 }
+
+/* ================= lo siguiente que te toca, «Te toca» y la barra de abajo (Jota, 6-dic: «hazlo todo») =================
+   - Arriba de la portada, una sola tarjeta con la cosa más importante del momento y su botón (`loSiguiente` en
+     modelo.js dice el orden). Mientras se lee, un hueco; si no se pudo leer, se dice, sin inventar nada.
+   - «Decisiones», «Espera tu OK» y «Pedido a Claude» son una sola bandeja, «Te toca»: las tres secciones de
+     siempre con sus pestañas arriba (`pestanasTT`). La ruta `#tetoca` abre la pestaña que tiene algo.
+   - En el móvil, la barra de abajo (Hoy · Te toca · Productos · Negocio), como en las apps del iPhone. No sale
+     con una ficha, «¿Qué apunto?», el buscador o la llave encima (lo dice el CSS). */
+function siguienteDatos(){
+  var grupos = [], i = tareaDesb();
+  if (i){ var x = leerDesbloquea(i.body, iso(HOY)); if (x.ok) grupos = cuentaDesbloquea(x.grupos, estadoDesb); }
+  var mias = abiertas().filter(function(t){ return esMia(t) && !t.dec && !esContestada(t) && !entreSesiones(t); }) /* !t.dec: lo apartado para el lunes no se le vuelve a poner delante */.sort(function(a, b){ return puntos(b) - puntos(a) || b.n - a.n; });
+  return loSiguiente({ ok:okLista(), decisiones:decisionesPendientes(), mias:mias, grupos:grupos, hoy:HOY });
+}
+function htmlSiguiente(o){
+  var ET = 'Lo siguiente que te toca';
+  if (o && o.esq) return '<div class="sig esq" role="status" aria-label="Leyendo el tablero"></div>';
+  if (o && o.error != null) return '<div class="sig sig-error" role="alert"><span class="sig-et">' + ET + '</span><span class="sig-momo">' + momo('var(--lima)', 52, { estado:'falta', clave:'sig' }) + '</span>' +
+    '<div class="sig-txt"><h2>No he podido leer el tablero</h2><p>' + esc(String(o.error).replace(/[.\s]+$/, '')) + '. Hasta que lo lea no te digo qué toca.</p></div>' +
+    '<div class="sig-bots"><button class="btn btn-tinta" type="button" data-recargar>Probar otra vez</button></div></div>';
+  var s = siguienteDatos(), t = s.n != null ? T(s.n) : null;
+  var nota = DESDE_CACHE ? '<span class="sig-nota">Es lo leído ' + esc(textoLeido()) + ': puede haber cambiado.</span>' : '';
+  if (s.tipo === 'nada' && CLD.lista && !CLD.error){
+    var cn = claudeNuevas()[0], tc = cn && T(cn.n);
+    if (cn) return '<div class="sig" data-sig="claude"><span class="sig-et">' + ET + '</span><span class="sig-momo">' + momo('var(--papel)', 52, { clave:'sig' }) + '</span>' +
+      '<div class="sig-txt"><h2>Claude te ha contestado: ' + esc(tc ? tc.t : cn.t || '#' + cn.n) + '</h2><p>' + (cn.fin && cn.fin.linea ? esc(cn.fin.linea) : 'Lo que le pediste desde el panel') + nota + '</p></div>' +
+      '<div class="sig-bots"><button class="btn btn-sig" type="button" data-ir="claude">Verlo</button></div></div>';
+  }
+  if (s.tipo === 'nada' && (!CLD.lista || CLD.error)) nota += '<span class="sig-nota">' + (CLD.error ? 'No he podido leer lo pedido a Claude' : 'Aún leo lo pedido a Claude') + ': puede faltar algún OK.</span>';
+  if (s.tipo === 'nada' || (s.tipo !== 'ok' && s.tipo !== 'desbloquea' && !t)) return '<div class="sig nada"><span class="sig-et">' + ET + '</span><span class="sig-momo">' + momo('var(--lima)', 52, { estado:'contenta', clave:'sig' }) + '</span>' +
+    '<div class="sig-txt"><h2>Nada que te toque ahora</h2><p>Lo de las sesiones sigue solo. Si algo te toca, sale aquí.' + nota + '</p></div></div>';
+  if (s.tipo === 'desbloquea') return '<div class="sig" data-sig="desbloquea"><span class="sig-et">' + ET + '</span><span class="sig-momo">' + momo('var(--papel)', 52, { clave:'sig' }) + '</span>' +
+    '<div class="sig-txt"><h2>' + esc(s.titulo) + '</h2><p>Es lo que más desbloquea: libera ' + s.libera + (s.libera === 1 ? ' tarea' : ' tareas') + (s.decisiones ? ', ' + (s.decisiones === 1 ? 'una de ellas, una decisión tuya' : s.decisiones + ' de ellas, decisiones tuyas') : '') + '.' + nota + '</p></div>' +
+    '<div class="sig-bots"><button class="btn btn-sig" type="button" data-ir="decisiones">Ver qué hace falta</button><button class="btn btn-sig2" type="button" data-ir="tetoca">Todo lo que te toca</button></div></div>';
+  var tit, linea, bot, prod = t && PROD[t.producto] ? ' · ' + esc(PROD[t.producto].nombre) : '';
+  if (s.tipo === 'ok'){
+    var x = okLista()[0], o2 = x.ok;
+    tit = 'Dar el OK: ' + esc(t ? t.t : x.i.title);
+    linea = x.hazla ? 'Lo hizo Claude desde «Hazla ya» y espera tu OK para publicarse' :
+      'Espera tu OK para publicarse' + (o2 && o2.riesgo ? ' · riesgo ' + esc(o2.riesgo) : '') + (o2 && o2.reviso ? ' · lo revisó ' + esc(o2.reviso) : '');
+    linea += '. El OK se da en la sesión principal.';
+    bot = '<button class="btn btn-sig" type="button" data-ir="ok">Ver qué es</button>';
+  } else if (s.tipo === 'decidir'){
+    var fd = estadoFecha(t);
+    tit = 'Decidir: ' + esc(t.t);
+    var dp0 = decisionesPendientes()[0];
+    linea = s.por === 'fecha' && fd ? esc(fd.txt) : s.por === 'desbloquea' ? 'Es un paso de «Lo que más desbloquea»: su grupo libera ' + s.libera + (s.libera === 1 ? ' tarea' : ' tareas') : dp0 && dp0.n === t.n ? 'La primera del mazo de decisiones' : 'Te toca decidirla';
+    bot = '<button class="btn btn-sig" type="button" data-tu-decidir="' + t.n + '">Decidir ahora</button>';
+  } else {
+    var fe = estadoFecha(t), r = t.resumen;
+    tit = esc(t.t);
+    linea = [s.tipo === 'fecha' && fe ? esc(fe.txt) : esc(porque(t)), r && r.tu ? 'Tú: ' + esc(sinMarcas(r.tu)) : ''].filter(Boolean).join(' · ');
+    bot = '<button class="btn btn-sig" type="button" data-tarea="' + t.n + '">Abrirla</button>';
+  }
+  return '<div class="sig' + (s.tipo === 'ok' ? ' sig-ok' : '') + '" data-sig="' + s.tipo + '"><span class="sig-et">' + ET + prod + '</span><span class="sig-momo">' + momo('var(--papel)', 52, { clave:'sig' }) + '</span>' +
+    '<div class="sig-txt"><h2>' + tit + '</h2><p>' + linea + nota + '</p></div>' +
+    '<div class="sig-bots">' + bot + (s.tipo === 'ok' || s.tipo === 'decidir' ? '<button class="btn btn-sig2" type="button" data-ir="tetoca">Todo lo que te toca</button>' : '<button class="btn btn-sig2" type="button" data-ir="hoy">Todo lo de hoy</button>') + '</div></div>';
+}
+function pintarSiguiente(o){
+  var el = $('#siguiente'); if (!el) return;
+  var h = htmlSiguiente(o);
+  if (el._h === h) return;
+  el.innerHTML = h; el._h = h;
+}
+/* «Te toca»: la pestaña que tiene algo (decidir, luego tu OK, luego lo pedido a Claude). */
+function mejorTT(){
+  if (decisionesPendientes().length) return 'decisiones';
+  if (okLista().length) return 'ok';
+  return claudeNuevas().length ? 'claude' : 'decisiones';
+}
+function claudeNuevas(){
+  var ok = {}; okLista().forEach(function(x){ ok[x.n] = 1; });
+  var vis = vistoClaude();
+  return pedidosVista().filter(function(x){ var tx = T(x.n); return x.estado === 'fin' && !activoPedido(x) && cuandoPedido(x) > vis && !ok[x.n] && !(tx && tx.decidir && !tx.hecha); }); /* lo cerrado sin respuesta no es una respuesta; lo que ya es una decisión cuenta allí */
+}
+function cuentasTT(){ return { decisiones:decisionesPendientes().length, ok:okLista().length + (OKL.mas || 0), claude:datosTarjeta('claude').num }; }
+/* El número de la barra: solo si se sabe todo (lo de Claude y los OK de «Hazla ya» se leen aparte). */
+function numTT(){
+  if (!TT.length || !CLD.lista || CLD.error) return null;
+  /* De Claude, solo lo que te contestó y aún no has visto: lo que está en cola o en marcha le toca a Claude. */
+  var c = cuentasTT(); return c.decisiones + c.ok + claudeNuevas().length;
+}
+var TT_SIN_CASCADA = false;
+var NOM_TT = { decisiones:'Decidir', ok:'Tu OK', claude:'A Claude' };
+function pestanasTT(id){
+  var n = cuentasTT();
+  return '<nav class="tt-pest" aria-label="Te toca">' + TE_TOCA.map(function(k){
+    return '<button type="button" class="tt-p' + (k === id ? ' act" aria-current="page' : '') + '" data-tt="' + k + '">' + NOM_TT[k] + (n[k] != null ? '<em>' + n[k] + '</em>' : '') + '</button>';
+  }).join('') + '</nav>';
+}
+/* Cambiar de pestaña no es ir a otro sitio: sin animación de hoja (ni la propia ni la de Motion) y sin otro
+   paso en el historial (atrás vuelve a la portada). */
+function cambiarTT(k){
+  if (k === ruta.sec || TE_TOCA.indexOf(k) < 0) return;
+  saltarVT = true; VT_UA = true; TT_SIN_CASCADA = true;
+  try { history.replaceState(history.state, '', '#' + k); } catch (_){} // callado: sin historial, la pestaña cambia igual
+  aplicarRuta({ sec:k, tarea:null });
+}
+var PIE_TABS = [['hoy', 'Hoy', 'sol'], ['tetoca', 'Te toca', 'bandeja'], ['productos', 'Productos', 'caja'], ['negocio', 'Negocio', 'diana']];
+function pieActivo(){
+  var s = ruta.sec;
+  if (TE_TOCA.indexOf(s) >= 0) return 'tetoca';
+  if (s){
+    if (GRUPOS_MOVIL[1].ids.indexOf(s) >= 0) return 'productos';
+    if (GRUPOS_MOVIL[2].ids.indexOf(s) >= 0 || MAS_MOVIL.indexOf(s) >= 0) return 'negocio';
+    return 'hoy';
+  }
+  var lim = innerHeight * .45, n = $('#rj-negocio'), p = $('#rj-productos');
+  if (n && n.getBoundingClientRect().top < lim) return 'negocio';
+  if (p && p.getBoundingClientRect().top < lim) return 'productos';
+  return 'hoy';
+}
+function marcarPie(){
+  var nav = $('#pie-tabs'); if (!nav || !nav.firstChild || !enMovil()) return;
+  var act = pieActivo();
+  $$('.pie-tab', nav).forEach(function(b){ var si = b.dataset.pie === act; b.classList.toggle('act', si); if (si) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+}
+function pintarPie(){
+  var nav = $('#pie-tabs'); if (!nav) return;
+  if (!nav.firstChild) nav.innerHTML = PIE_TABS.map(function(x){
+    return '<button type="button" class="pie-tab" data-pie="' + x[0] + '"><span class="pie-ico">' + ico(x[2]) + (x[0] === 'tetoca' ? '<span class="pie-num mono" hidden></span>' : '') + '</span><span class="pie-nom">' + x[1] + '</span></button>';
+  }).join('');
+  requestAnimationFrame(marcarPie); /* medir después de que se escriba todo, no a medio pintar */
+  var k = numTT(), num = $('.pie-num', nav), txt = k > 99 ? '99+' : String(k || '');
+  num.hidden = !(k > 0); if (num.textContent !== txt) num.textContent = txt;
+  $('[data-pie="tetoca"]', nav).setAttribute('aria-label', 'Te toca' + (k != null ? ': ' + k : ''));
+}
+function irPie(k){
+  if (k === 'tetoca'){ ir('tetoca'); return; }
+  var destino = k === 'hoy' ? null : $('#rj-' + k);
+  function bajar(){
+    var barra = $('.barra'), alto = barra ? barra.getBoundingClientRect().bottom : 0;
+    var y = destino ? destino.getBoundingClientRect().top + scrollY - alto - 10 : 0;
+    window.scrollTo({ top:Math.max(0, y), behavior:MOV() ? 'smooth' : 'auto' });
+  }
+  if (ruta.sec && ruta.tarea == null){
+    var st = history.state, d = st && st.agenda ? (st.d || 1) : 0;
+    if (d > 0) history.go(-d);
+    else { try { history.replaceState(null, '', '#inicio'); } catch (_){} aplicarRuta({ sec:null, tarea:null }); } // callado: sin historial, se vuelve igual
+    setTimeout(function(){
+      /* Abierto desde un aviso, la primera entrada no es la portada: si al volver sigue una sección, se remata. */
+      var sigue = !!ruta.sec;
+      if (sigue){ try { history.replaceState(null, '', '#inicio'); } catch (_){} aplicarRuta({ sec:null, tarea:null }); } // callado: sin historial, se vuelve igual
+      setTimeout(function(){ bajar(); marcarPie(); }, sigue ? 320 : 0);
+    }, 340);
+  } else bajar();
+}
+document.addEventListener('click', function(e){
+  var b = e.target.closest && e.target.closest('[data-tt],[data-pie]'); if (!b) return;
+  e.preventDefault();
+  if (b.dataset.tt) cambiarTT(b.dataset.tt); else irPie(b.dataset.pie);
+});
+/* Al desplazar la portada, la pestaña que se ve (después de parar un momento: nada se mide mientras el dedo mueve). */
+var PIE_T = 0;
+window.addEventListener('scroll', function(){ if (ruta.sec || !enMovil()) return; clearTimeout(PIE_T); PIE_T = setTimeout(marcarPie, 140); }, { passive:true });
 
 /* ================= Momo, más vivo (Jota, 2-dic: «añade algún Momo más y anímalo de varias formas»; #743) =================
    - Te sigue con los ojos: hacia el ratón en el Mac y hacia donde tocas en el móvil.
@@ -1298,7 +1466,14 @@ function esperaAlgo(id, r){ return !!r.falta || ((id === 'hoja' || id === 'decis
    en rojo lo que corre prisa (urgentes, algo en rojo) y en amarillo lo que te toca. Antes era una
    esquina amarilla con un punto, que no decía qué era y en las baldosas amarillas ni se veía. */
 function avisoBaldosa(id, r){
-  if (!esperaAlgo(id, r)) return null;
+  /* Y en el móvil (6-dic), para que solo destaque lo que tiene algo: lo tuyo de Hoy y de cada producto, y lo
+     que va tarde en Fechas. */
+  if (id === 'hoy') return r.tuyas > 0 ? { k:r.tuyas, txt:r.tuyas + ' por hacer', prisa:false } : null;
+  if (id === 'fechas') return r.tarde > 0 ? { k:r.tarde, txt:r.tarde + ' tarde', prisa:true } : null;
+  if (!esperaAlgo(id, r)){
+    if (id.indexOf('producto-') === 0 && r.tuyas > 0) return { k:r.tuyas, txt:r.tuyas + ' por hacer', prisa:false };
+    return null;
+  }
   /* Informes: en rojo, las tareas programadas que no corrieron bien; si no, en amarillo, lo que hay que contestar. */
   if (id === 'informes') return r.rojos > 0 ? { k:r.rojos, txt:r.rojos + ' en rojo', prisa:true } : r.num > 0 ? { k:r.num, txt:r.num + ' por contestar', prisa:false } : null;
   var k = id === 'salud' || id === 'hoja' || id === 'decisiones' || id === 'avisos' || id === 'ok' ? r.num : r.urg;
@@ -1314,13 +1489,16 @@ function avisoBaldosa(id, r){
 }
 function htmlBaldosa(id){
   var r = datosTarjeta(id), ancha = !!RJ.anchas[id], aviso = avisoBaldosa(id, r);
+  /* Sin nada pendiente, en gris y sin número (6-dic): así destaca lo que tiene algo. El foco no: es el marcador del mes. */
+  /* Lo que no se sabe (sin número) no es «nada pendiente»: sale con su «—», como siempre. */
+  var quieta = !aviso && id !== 'foco' && r.num != null;
   var largo = String(r.num == null ? '—' : r.num).length + (r.unidad ? r.unidad.length : 0) > (ancha ? 6 : 4);
   var num = '<span class="b-num' + (largo ? ' largo' : '') + '"><span data-odo="rj-' + id + '" data-v="' + (r.num == null ? '' : r.num) + '"></span>' + (r.unidad && r.num != null ? '<small>' + esc(r.unidad) + '</small>' : '') + '</span>';
   var nombre = '<span class="b-nombre">' + esc(ancha ? r.nombre : (RJ.corto[id] || r.nombre)) + '</span>';
   /* en la ancha, el número arriba a la derecha y su línea debajo; en la pequeña, el número encima del nombre (cabe entero) */
-  return '<button class="baldosa' + (ancha ? ' ancha' : '') + (aviso ? ' con-aviso' : '') + '" type="button" data-ir="' + id + '" data-vt="sec-' + id + '" style="--c:' + r.c + ';--s:' + r.s + '" aria-label="' + esc(r.nombre) + (r.num != null ? ': ' + r.num + esc(r.unidad) : '') + (aviso ? ', ' + esc(aviso.txt) : '') + '">' +
-    '<span class="b-arriba"><span class="b-ico' + (r.icono.indexOf('momo') >= 0 ? ' con-momo' : '') + '">' + r.icono + '</span>' + (ancha ? num : '') + '</span>' +
-    (ancha ? '<span class="b-mas">' + r.mas + '</span>' + nombre : '<span class="b-abajo">' + num + nombre + '</span>') +
+  return '<button class="baldosa' + (ancha ? ' ancha' : '') + (aviso ? ' con-aviso' : '') + (quieta ? ' quieta' : '') + '" type="button" data-ir="' + id + '" data-vt="sec-' + id + '" style="--c:' + r.c + ';--s:' + r.s + '" aria-label="' + esc(r.nombre) + (r.num != null ? ': ' + r.num + esc(r.unidad) : '') + (aviso ? ', ' + esc(aviso.txt) : '') + '">' +
+    '<span class="b-arriba"><span class="b-ico' + (r.icono.indexOf('momo') >= 0 ? ' con-momo' : '') + '">' + r.icono + '</span>' + (ancha && !quieta ? num : '') + '</span>' +
+    (ancha ? '<span class="b-mas">' + r.mas + '</span>' + nombre : '<span class="b-abajo">' + (quieta ? '' : num) + nombre + '</span>') +
     (aviso ? '<span class="b-aviso' + (aviso.prisa ? ' prisa' : '') + '" aria-hidden="true" data-aviso="' + esc(aviso.txt) + '"><b>' + aviso.k + '</b><span>' + esc(aviso.txt.slice(String(aviso.k).length + 1)) + '</span></span>' : '') + '</button>';
 }
 /* La cascada va por grupos y empieza cuando cada grupo entra en pantalla (la rejilla suele estar más
@@ -1409,11 +1587,20 @@ setInterval(function(){
 }, 9000);
 function pintarRejilla(){
   var cont = $('#rejilla'); if (!cont) return;
-  if (!$('#rj-g-hoy', cont)) cont.innerHTML = GRUPOS_PILA.map(function(g){ return '<section class="rj-grupo"><div class="rj-cab"><h3>' + esc(g.nombre) + '</h3><span>' + g.ids.length + ' secciones</span></div><div class="rj-baldosas" id="rj-g-' + g.id + '"></div></section>'; }).join('');
+  if (!$('#rj-g-hoy', cont)) cont.innerHTML = GRUPOS_MOVIL.map(function(g){ return '<section class="rj-grupo" id="rj-' + g.id + '"><div class="rj-cab"><h3>' + esc(g.nombre) + '</h3><span>' + g.ids.length + ' secciones</span></div><div class="rj-baldosas" id="rj-g-' + g.id + '"></div></section>'; }).join('') +
+    '<section class="rj-grupo rj-mas" id="rj-mas"><div class="rj-cab"><h3>Más</h3></div><div class="rj-baldosas" id="rj-g-fuera"></div>' +
+    '<details class="rj-plegado" id="rj-plegado"><summary><span id="rj-mas-txt"></span><span class="rj-mas-ver">' + ico('atras') + '</span></summary><div class="rj-baldosas" id="rj-g-mas"></div></details></section>';
   var primera = !RJ.entro && enMovil() && MOV() && typeof IntersectionObserver === 'function';
   if (!RJ.entro && enMovil()) RJ.entro = true;
-  GRUPOS_PILA.forEach(function(g){
-    var caja = $('#rj-g-' + g.id), gr = caja.parentNode, cambiados = ponerHijos(caja, g.ids.map(htmlBaldosa).join(''));
+  /* «Más»: lo que corre prisa (algo en rojo) sale fuera, nunca escondido; lo demás, plegado. */
+  var fuera = [], dentro = [];
+  MAS_MOVIL.forEach(function(id){ var dt = datosTarjeta(id), av = avisoBaldosa(id, dt); (av && av.prisa || (id === 'salud' && SAL.error) ? fuera : dentro).push(id); }); /* Salud que no se pudo leer, fuera: si no se sabe, no se esconde (mientras se lee, en su sitio: si no, saltaba en cada apertura) */
+  var porContestar = dentro.map(function(id){ return avisoBaldosa(id, datosTarjeta(id)); }).filter(Boolean);
+  var mt = dentro.map(function(id){ return RJ.corto[id] || infoSec(id).nombre; }).join(' · ') + (porContestar.length ? ' · ' + porContestar.map(function(x){ return x.txt; }).join(', ') : '');
+  if ($('#rj-mas-txt').textContent !== mt) $('#rj-mas-txt').textContent = mt;
+  $('#rj-plegado').hidden = !dentro.length;
+  GRUPOS_MOVIL.concat([{ id:'fuera', ids:fuera }, { id:'mas', ids:dentro }]).forEach(function(g){
+    var caja = $('#rj-g-' + g.id), gr = caja.closest('.rj-grupo'), cambiados = ponerHijos(caja, g.ids.map(htmlBaldosa).join(''));
     /* el retraso de la cascada: por orden y por diagonal, para que caigan como una ola */
     var col = 0, i = 0;
     $$('.baldosa', caja).forEach(function(b){ var an = b.classList.contains('ancha'), d = i++ * .035 + (Math.floor(col / 3) + col % 3) * .03; col += an ? 2 : 1; b.style.setProperty('--d', d.toFixed(3) + 's'); });
@@ -1609,6 +1796,7 @@ function construirSeccion(id){
     r.cuerpo += hayMetas ? plegable('fuera-' + p.id, 'Fuera de las metas del mes', 'Lo que no empuja ninguna meta', nResto, '<div class="plegado-dentro">' + resto + '</div>') : resto;
     r.cuerpo += cajonSesiones(p.id, gS);
   }
+  if (TE_TOCA.indexOf(id) >= 0){ r.titulo = 'Te toca'; r.cuerpo = pestanasTT(id) + r.cuerpo; }
   return r;
 }
 var CAJON_ABIERTO = {};
@@ -2499,7 +2687,7 @@ async function leerPedidosPanel(forzar){
   try { CLD.lista = await TAB.pedidos(iso(desde)); CLD.error = null; }
   catch (e){ CLD.error = e.message || 'error'; }
   CLD.cuando = Date.now(); CLD.leyendo = false;
-  if (ruta.sec === 'claude' && ruta.tarea == null) refrescarSeccion();
+  if (TE_TOCA.indexOf(ruta.sec) >= 0 && ruta.tarea == null) refrescarSeccion(); /* también las cifras de las pestañas */
   pintarPila();
 }
 /* Lo encontrado por el buscador más lo que la lista de abiertas ya sabe (lo recién pedido, que el
@@ -2708,7 +2896,7 @@ async function leerOkPanel(){
   }));
   OKL.error = err; OKL.leyendo = false;
   actualizarParte(); pintarPila();
-  if (ruta.sec === 'ok' && ruta.tarea == null) refrescarSeccion();
+  if (TE_TOCA.indexOf(ruta.sec) >= 0 && ruta.tarea == null) refrescarSeccion(); /* también las cifras de las pestañas */
 }
 /* Lo que espera el OK: lo marcado con la etiqueta y lo que «Hazla ya» acabó con riesgo (y no a medias). */
 function okLista(){
@@ -3285,7 +3473,8 @@ function pintarSeccion(id){
     '<div class="hoja-cuerpo"><div class="dentro" id="hoja-cuerpo">' + s.cuerpo + '</div>' + momoFin(info) + '</div></article>';
   vigilarMomoFin();
   /* el contenido entra en cascada corta al abrir (no al refrescar); sin «Reducir movimiento» */
-  if (MOV()){
+  var sinCascada = TT_SIN_CASCADA; TT_SIN_CASCADA = false;
+  if (MOV() && !sinCascada){
     var hj = $('#hoja');
     $$('#hoja-cuerpo > *').forEach(function(el, k){ el.style.setProperty('--n', Math.min(k, 4)); });
     $$('#hoja-cuentas > *').forEach(function(el, k){ el.style.setProperty('--n', Math.min(k, 4)); });
@@ -3622,6 +3811,7 @@ function rutaValida(h){ return h === 'inicio' || !!SECC[h] || (h.indexOf('produc
 function leerHash(){
   var h; try { h = decodeURIComponent((location.hash || '').slice(1)); } catch (_){ h = ''; }
   if (!h || h === 'inicio') return { sec:null, tarea:null };
+  if (h === 'tetoca') return { sec:mejorTT(), tarea:null };
   var m = h.match(/^tarea-(\d+)$/);
   if (m) return TTN.has(+m[1]) ? { sec:ruta.sec, tarea:+m[1] } : { sec:null, tarea:null };
   if (rutaValida(h)) return { sec:h, tarea:null };
@@ -3629,9 +3819,11 @@ function leerHash(){
 }
 function ir(h, origen){
   if (origen) origenClick = origen;
+  if (h === 'tetoca'){ if (TE_TOCA.indexOf(ruta.sec) >= 0 && ruta.tarea == null) return; h = mejorTT(); }
   var actual = (location.hash || '').slice(1) || 'inicio';
   if (h === actual && !(h === 'inicio' && (ruta.sec || ruta.tarea))) return;
-  try { history.pushState({ agenda:1 }, '', '#' + h); } catch (_) { location.hash = h; return; }
+  /* d: cuántos pasos lleva desde la portada (la barra de abajo vuelve de una vez) */
+  try { history.pushState({ agenda:1, d:h === 'inicio' ? 0 : ((history.state && history.state.agenda) ? (history.state.d == null ? 1 : history.state.d) : 0) + 1 }, '', '#' + h); } catch (_) { location.hash = h; return; }
   aplicarRuta(leerHash());
 }
 function abrirTarea(nn, origen){ ir('tarea-' + nn, origen); }
@@ -3686,7 +3878,7 @@ function aplicarRuta(nr){
       if (nr.sec !== v.sec){ if (nr.sec) pintarSeccion(nr.sec); else quitarSeccion(); }
       if (nr.tarea != null) pintarTarea(nr.tarea); else quitarTarea();
     }
-    colorBarra();
+    colorBarra(); pintarPie();
   }
   function enfocar(){
     var f = nr.tarea != null ? $('#tarea-atras') : (nr.sec ? $('#hoja-atras') : null);
@@ -4108,10 +4300,12 @@ function buscar(qq){
   if (it) res.push({ g:'Momo dice', momo:it.txt, t:it.et, d:'', hacer:function(){ ir(it.ir); } });
   function casa(txt){ var k = norm(txt); return palabras.every(function(w){ return k.indexOf(w) >= 0; }); }
   if (!palabras.length){
+    res.push({ g:'Ir a', t:'Te toca', d:'decidir, tu OK y lo pedido a Claude', ico:'bandeja', hacer:function(){ ir('tetoca'); } });
     ['hoy','foco','decisiones','fechas','avisos','ideas'].forEach(function(id){ res.push({ g:'Ir a', t:SECC[id].nombre, d:'', ico:SECC[id].ico, hacer:function(){ ir(id); } }); });
     D.productos.forEach(function(p){ res.push({ g:'Productos', t:p.nombre, d:p.que, c:p.id, hacer:function(){ ir('producto-' + p.id); } }); });
     return res;
   }
+  if (casa('Te toca') || casa('bandeja')) res.push({ g:'Ir a', t:'Te toca', d:'decidir, tu OK y lo pedido a Claude', ico:'bandeja', hacer:function(){ ir('tetoca'); } });
   Object.keys(SECC).forEach(function(id){ if (casa(SECC[id].nombre)) res.push({ g:'Ir a', t:SECC[id].nombre, d:'', ico:SECC[id].ico, hacer:function(){ ir(id); } }); });
   D.productos.forEach(function(p){ if (casa(p.nombre + ' ' + p.que + ' ' + p.id)) res.push({ g:'Productos', t:p.nombre, d:p.que, c:p.id, hacer:function(){ ir('producto-' + p.id); } }); });
   var num = q.replace(/^#/, '');
@@ -4271,7 +4465,7 @@ document.addEventListener('keydown', function(e){
   if (k === '/'){ e.preventDefault(); abrirBuscador(); return; }
   /* «No lo sé» escribe en el tablero: solo con el botón, nunca con una tecla (ni repetida). */
   if (ruta.sec === 'decisiones' && ruta.tarea == null && (k === '1' || k === '2')){ e.preventDefault(); if (!e.repeat) accionMazo({ 1:'ahora', 2:'lunes' }[k]); return; }
-  var atajo = { h:'hoy', f:'foco', d:'decisiones', a:'avisos', c:'fechas', i:'ideas' }[k];
+  var atajo = { h:'hoy', t:'tetoca', f:'foco', d:'decisiones', a:'avisos', c:'fechas', i:'ideas' }[k];
   if (atajo && ruta.tarea == null){ e.preventDefault(); ir(atajo); }
 });
 
@@ -4409,6 +4603,7 @@ function pintarError(e){
   $('#chat').innerHTML = '';
   burbuja('No he podido leer el tablero. ' + esc(e && e.message || '') + ' <button class="btn btn-chico" type="button" data-recargar>Probar otra vez</button>');
   $('#parte').classList.add('con-error'); /* se ve aunque el parte esté escondido */
+  if (!PINTADO) pintarSiguiente({ error:e && e.message || 'error' });
   gesto(narrador, 'falta');
 }
 var NARRADO = false, PENDIENTE = null;

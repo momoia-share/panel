@@ -1663,3 +1663,31 @@ export function hojasDeBusqueda(nodes){
     return { n:i.number, creada:Date.parse(i.createdAt), total:ids ? ids.length : null, hechos:ids && est ? ids.filter(id => est[id] && est[id].hecho).length : null, ids };
   });
 }
+
+/* ================= lo siguiente que te toca (Jota, 6-dic) =================
+   Arriba de la portada, una sola cosa: la más importante del momento. El orden lo dio Jota:
+   1. un OK de producción que espera (el que más lleva esperando);
+   2. una decisión con fecha (la que vence antes) o, si no, lo que más desbloquea: el grupo de «Lo que más
+      desbloquea» con más tareas abiertas que libera alguna decisión tuya. Esa decisión espera al grupo (una charla,
+      unas preguntas), así que lo que toca es el grupo, no la decisión (revisor, 6-dic: en la #799 los pasos y lo
+      que se libera son las mismas tareas);
+   3. lo tuyo que vence hoy o va tarde (lo más atrasado primero);
+   4. lo demás tuyo, en el orden de siempre (`mias` ya viene ordenado), y las decisiones que quedan, en el del mazo.
+   Si no hay nada, «nada». Puro: recibe lo ya filtrado (sin contestadas, sin lo apartado ni cosas de las sesiones).
+   - ok: [{ n }] en su orden · decisiones: [{ n, f }] en el orden del mazo · mias: [{ n, f, decidir }] ordenadas
+   - grupos: «Lo que más desbloquea» ya contado (`cuentaDesbloquea`) · hoy: Date a las 0:00 */
+export function loSiguiente(o){
+  const ok = o.ok || [], dec = o.decisiones || [], mias = o.mias || [], grupos = o.grupos || [], hoy = +o.hoy;
+  const conDia = t => !!(t && t.f && !t.f.sinDia && t.f.d);
+  if (ok.length) return { tipo:'ok', n:ok[0].n };
+  const fechadas = dec.filter(conDia).sort((a, b) => a.f.d - b.f.d);
+  if (fechadas.length) return { tipo:'decidir', n:fechadas[0].n, por:'fecha' };
+  const ndec = new Set(dec.map(t => t.n));
+  const g = grupos.filter(x => !x.hecho && x.abiertas > 0 && x.libera.some(n => ndec.has(n))).sort((a, b) => b.abiertas - a.abiertas)[0];
+  if (g) return { tipo:'desbloquea', id:g.id, titulo:g.titulo, libera:g.abiertas, decisiones:g.libera.filter(n => ndec.has(n)).length };
+  const tarde = mias.filter(t => conDia(t) && +t.f.d <= hoy).sort((a, b) => a.f.d - b.f.d);
+  if (tarde.length) return { tipo:tarde[0].decidir ? 'decidir' : 'fecha', n:tarde[0].n, por:'fecha' };
+  if (mias.length) return { tipo:mias[0].decidir ? 'decidir' : 'tuya', n:mias[0].n, por:'orden' };
+  if (dec.length) return { tipo:'decidir', n:dec[0].n, por:'orden' };
+  return { tipo:'nada' };
+}
