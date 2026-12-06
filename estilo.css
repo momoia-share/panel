@@ -372,6 +372,8 @@ button.cifra:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--sombra)}
 .caja-texto{width:100%;min-height:84px;padding:12px;border:2.5px solid var(--borde);border-radius:12px;background:var(--fondo);resize:vertical;font-size:15px}
 .comentario{padding:10px 12px;border:2px solid var(--borde);border-radius:12px;background:var(--fondo);margin-top:10px}
 .comentario .cuando{font:600 11px/1 var(--f-mono);color:var(--suave);margin-bottom:5px}
+/* La fecha que cae en día libre (sábado, domingo o fiesta) y el año sin festivos, en la fila «Fecha» de la ficha. */
+.th-nota-fecha{display:inline-block;margin-top:4px;font-size:13px;font-weight:500;color:var(--suave);max-width:60ch}
 .th-nota{font-size:13.5px;color:var(--suave);border-top:2px dashed var(--borde);padding-top:14px;margin-top:6px;max-width:78ch}
 .hoja-aviso{max-width:78ch}
 

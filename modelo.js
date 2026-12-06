@@ -668,14 +668,16 @@ export function conVistos(claves, desde, inicial){
    t: { n, t, producto, f, mia, roto, huella, actualizada }. Uno por tarea: roto > te toca > vence. */
 export function avisosCampana(tareas, hoy){
   const out = [];
-  const d0 = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
+  const d0 = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate()), libre = !!diaLibre(d0);
   const isoD = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   tareas.forEach(t => {
     if (t.roto) out.push({ clave:'roto:' + t.n + ':' + String(t.huella || t.actualizada || '').replace(/[^0-9a-z-]/g, '').slice(0, 40), tipo:'roto', n:t.n, producto:t.producto, t:t.t });
     else if (t.mia) out.push({ clave:'toca:' + t.n + (t.marca ? ':' + String(t.marca).replace(/[^0-9a-z-]/g, '').slice(0, 40) : ''), tipo:'toca', n:t.n, producto:t.producto, t:t.t });
-    else if (t.f && !t.f.sinDia){
-      const dias = Math.round((t.f.d - d0) / 864e5);
-      if (dias === 0 || dias === 1) out.push({ clave:'vence:' + t.n + ':' + isoD(t.f.d), tipo:'vence', n:t.n, producto:t.producto, t:t.t, dias });
+    else if (t.f && !t.f.sinDia && !libre){
+      /* En días de trabajo (Jota, 6-dic): un viernes, lo del lunes «vence el siguiente»; lo que cae en sábado o en
+         fiesta cuenta el siguiente día de trabajo. Un sábado o un festivo no avisa de nada que corra prisa. */
+      const dias = laborables(d0, sigLaborable(t.f.d));
+      if (dias === 0 || dias === 1) out.push({ clave:'vence:' + t.n + ':' + isoD(t.f.d), tipo:'vence', n:t.n, producto:t.producto, t:t.t, dias, cuando:dias === 0 ? 'hoy' : diaSiguienteTexto(d0) });
     }
   });
   return out;
@@ -1690,4 +1692,86 @@ export function loSiguiente(o){
   if (mias.length) return { tipo:mias[0].decidir ? 'decidir' : 'tuya', n:mias[0].n, por:'orden' };
   if (dec.length) return { tipo:'decidir', n:dec[0].n, por:'orden' };
   return { tipo:'nada' };
+}
+
+/* ================= días de trabajo (Jota, 6-dic) =================
+   «Solo se trabaja de lunes a viernes. Lo que hago fuera de esos días es porque quiero… Y los festivos nacionales
+   también». Y el mismo día: «añade los días de Murcia». Un día de trabajo es de lunes a viernes y no es fiesta en
+   toda España ni en la Región de Murcia.
+   - Las fiestas salen de la resolución de cada año de la Dirección General de Trabajo en el BOE, de las filas que
+     marcan las 19 columnas (17 comunidades, Ceuta y Melilla). Son las mismas que `festivosNacionales` de MomoCheck
+     (src/lib/festivos.ts), y se comprobaron contra el XML del BOE el 6-dic.
+   - Una fiesta NO se calcula: si el 1-nov o el 6-dic caen en domingo, cada comunidad decide si la pasa al lunes, y
+     entonces no es de toda España (2026: ni el 2-nov ni el 7-dic). Un año sin su BOE no tiene fiestas aquí: el panel
+     lo dice («no sé los festivos de 2028») y cuenta solo los fines de semana. Nunca se da una fiesta por supuesta.
+   - Las de la Región de Murcia (`murcia`) salen de la columna «Región Murcia» de esa misma resolución: las fiestas
+     que Murcia pone por su cuenta o elige en lugar de otras (San José, Jueves Santo, el Día de la Región, el lunes
+     de la Constitución…). Solo las de la Región, no las de cada municipio. Un año se sabe solo si tiene las dos.
+   - El BOE de cada año sale en octubre: se añade aquí a mano, comprobado contra su XML (tarea con fecha en el tablero).
+   Las fechas son `Date` locales a las 0:00, como `HOY` del panel. */
+export const FESTIVOS = {
+  2026: { boe:'BOE-A-2025-21667', dias:{ '01-01':'Año Nuevo', '01-06':'Epifanía del Señor', '04-03':'Viernes Santo',
+    '05-01':'Fiesta del Trabajo', '08-15':'Asunción de la Virgen', '10-12':'Fiesta Nacional de España',
+    '12-08':'Inmaculada Concepción', '12-25':'Navidad' },
+    murcia:{ '03-19':'San José', '04-02':'Jueves Santo', '06-09':'Día de la Región de Murcia',
+    '12-07':'Lunes de la Constitución' } },
+  2027: { boe:'BOE-A-2026-21254', dias:{ '01-01':'Año Nuevo', '01-06':'Epifanía del Señor', '03-26':'Viernes Santo',
+    '05-01':'Fiesta del Trabajo', '10-12':'Fiesta Nacional de España', '11-01':'Todos los Santos',
+    '12-06':'Día de la Constitución', '12-08':'Inmaculada Concepción', '12-25':'Navidad' },
+    murcia:{ '03-19':'San José', '03-25':'Jueves Santo', '06-09':'Día de la Región de Murcia' } }
+};
+const dosC = n => (n < 10 ? '0' : '') + n;
+const dia0 = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+const masDias = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+/* Si se sabe qué fiestas tiene ese año. */
+export function festivosSabidos(anio){ return !!(FESTIVOS[anio] && FESTIVOS[anio].murcia); }
+/* El nombre de la fiesta de ese día (de toda España o de la Región de Murcia), null si no lo es, o undefined si no se
+   sabe (año sin su BOE, o sin las de Murcia). */
+export function festivoDe(d){
+  const f = FESTIVOS[d.getFullYear()]; if (!f || !f.murcia) return undefined;
+  const k = dosC(d.getMonth() + 1) + '-' + dosC(d.getDate());
+  return f.dias[k] || f.murcia[k] || null;
+}
+/* Por qué no se trabaja ese día: { tipo:'finde'|'festivo', nombre } o null si es de trabajo. Un año sin BOE solo
+   sabe de fines de semana. */
+export function diaLibre(d){
+  const s = d.getDay();
+  if (s === 0 || s === 6) return { tipo:'finde', nombre:s === 6 ? 'sábado' : 'domingo' };
+  const f = festivoDe(d);
+  return f ? { tipo:'festivo', nombre:f } : null;
+}
+export function esLaborable(d){ return !diaLibre(d); }
+/* El primer día de trabajo desde ese día (él mismo si lo es). */
+export function sigLaborable(d){
+  let x = dia0(d);
+  for (let i = 0; i < 20 && !esLaborable(x); i++) x = masDias(x, 1);
+  return x;
+}
+/* Cuántos días de trabajo hay de `a` a `b`: los de (a, b] si b va después, en negativo los de (b, a] si va antes.
+   De un viernes al lunes siguiente, 1; del lunes al viernes de antes, -1. */
+export function laborables(a, b){
+  const x = dia0(a), y = dia0(b);
+  if (+x === +y) return 0;
+  const sg = y > x ? 1 : -1, [ini, fin] = sg > 0 ? [x, y] : [y, x];
+  let n = 0;
+  for (let d = masDias(ini, 1), i = 0; d <= fin && i < 4000; d = masDias(d, 1), i++) if (esLaborable(d)) n++;
+  return sg * n;
+}
+/* El primer día de trabajo de la semana de ese día (de lunes a domingo): el de la cita de los lunes. Si toda la
+   semana es fiesta, su lunes. */
+export function primerLaborableSemana(d){
+  const l = masDias(dia0(d), -((d.getDay() + 6) % 7));
+  for (let i = 0; i < 5; i++){ const x = masDias(l, i); if (esLaborable(x)) return x; }
+  return l;
+}
+/* Cómo se llama el siguiente día de trabajo visto desde `d`: «mañana» o «el lunes». */
+const SEM_LARGO = ['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
+export function diaSiguienteTexto(d){
+  const x = sigLaborable(masDias(dia0(d), 1));
+  return +x === +masDias(dia0(d), 1) ? 'mañana' : 'el ' + SEM_LARGO[x.getDay()];
+}
+/* Los años entre `desde` y `hasta` (incluidos) de los que no se saben las fiestas. */
+export function aniosSinFestivos(desde, hasta){
+  const out = []; for (let y = desde; y <= hasta && out.length < 50; y++) if (!festivosSabidos(y)) out.push(y);
+  return out;
 }
