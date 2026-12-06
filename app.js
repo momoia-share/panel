@@ -408,7 +408,7 @@ function tachar(span, animado){
     else p.style.strokeDashoffset = '0';
   }
 }
-function tacharHechas(raiz){ $$('.tachable[data-tachada="1"]', raiz).forEach(function(s){ tachar(s, false); }); }
+function tacharHechas(raiz){ $$('.tachable[data-tachada="1"]', raiz).forEach(function(s){ tachar(s, false); }); reencoger(raiz); }
 
 /* ================= avisos breves ================= */
 function tostada(html, o){
@@ -729,6 +729,189 @@ function rachaHTML(){
     (r.noLeidas.length ? ' No cuento ' + (r.noLeidas.length === 1 ? 'la tarea ' + r.noLeidas[0] : 'las tareas ' + r.noLeidas.join(', ')) + ': se llama' + (r.noLeidas.length === 1 ? '' : 'n') + ' «La hoja» pero no trae' + (r.noLeidas.length === 1 ? '' : 'n') + ' una hoja que yo sepa leer.' : '') + '</p></section>';
 }
 
+/* ================= el pulido (Jota, 6-dic) =================
+   Siete detalles pequeños. Todo se apaga con «Reducir movimiento» o el panel quieto (MOV()), salvo lo que
+   no es movimiento: el número del icono y el color de la barra de arriba. */
+
+/* 1 · La vibración al marcar o tachar algo. Safari del iPhone no tiene navigator.vibrate; desde iOS 18 vibra
+   al cambiar un interruptor (<input type="checkbox" switch>), y pulsar su <label> lo cambia. Solo vale DENTRO
+   del toque de la persona (lo dice la librería web-haptics): por eso se llama al principio de lo que hace el
+   botón, antes de esperar a nada. Al llegar al final de una lista no funcionó (5-dic, #784): allí no hay toque.
+   Sin interruptor (Mac, iOS viejo), no pasa nada. */
+var VIBRA = null;
+function vibrar(){
+  if (!MOV()) return;
+  try {
+    if (!VIBRA){
+      var lab = document.createElement('label'), inp = document.createElement('input');
+      inp.type = 'checkbox'; inp.setAttribute('switch', ''); inp.id = 'panel-vibra'; inp.tabIndex = -1; inp.hidden = true;
+      lab.htmlFor = 'panel-vibra'; lab.hidden = true; lab.setAttribute('aria-hidden', 'true'); lab.appendChild(inp);
+      /* Que el clic no llegue a nadie más (cerraría el menú del foco, por ejemplo). */
+      [lab, inp].forEach(function(x){ x.addEventListener('click', function(e){ e.stopPropagation(); }); });
+      document.body.appendChild(lab); VIBRA = lab;
+    }
+    VIBRA.click();
+  } catch (_){} // callado: sin interruptor no vibra, y no hay nada más que hacer
+}
+
+/* 3 · Al marcar hecha desde una lista: el tachón se dibuja (tachar) y luego la fila se encoge y se va. La
+   lista se cierra sobre el hueco al releer (moverFilas). Una clase y no una animación suelta: si la lista
+   se repinta antes (otra marcada justo antes), la fila nueva sale ya encogida, sin volver a verse. Cada
+   tarea va por su lado: marcar varias seguidas no espera a nada. */
+var ENCOGE = new Set();
+function filasDe(nn, raiz){ return $$('[data-vt="t-' + nn + '"]', raiz).filter(function(f){ return !f.closest('#capa-tarea'); }); }
+function encoger(nn){
+  if (!MOV() || !$('#capa-tarea').hidden) return; /* desde la ficha, la fila de detrás no se toca */
+  ENCOGE.add(nn);
+  setTimeout(function(){ if (ENCOGE.has(nn)) filasDe(nn).forEach(function(f){ f.classList.add('encoge'); }); }, 430);
+}
+function desencoger(nn){ ENCOGE.delete(nn); filasDe(nn).forEach(function(f){ f.classList.remove('encoge', 'sin-trans'); }); }
+function reencoger(raiz){ ENCOGE.forEach(function(nn){ filasDe(nn, raiz).forEach(function(f){ f.classList.add('encoge', 'sin-trans'); }); }); }
+
+/* 4 · «La semana en números», como un panel de aeropuerto: cuando una cifra cambia, sus casillas pasan una
+   a una hasta la nueva (las piezas del marcador del foco). Si no cambia, no se toca. */
+function ponerCifra(el, v, clave){
+  if (!el) return;
+  /* Con una sección o una ficha encima no se ve: gira al volver a la portada (cifrasAlVolver). */
+  if (el.dataset.v && document.documentElement.classList.contains('con-capa')) return;
+  if (v == null){ if (el.dataset.v !== '—'){ el.textContent = '—'; el.title = 'No se sabe'; el.dataset.v = '—'; FLIP_PREV.delete(clave); } return; }
+  var s = String(v); if (el.dataset.v === s) return;
+  el.dataset.v = s; el.title = '';
+  el.innerHTML = celdas(clave, s) + '<span class="oculto">' + esc(s) + '</span>';
+  FLIP_PREV.set(clave, s);
+  $$('.flip-c', el).forEach(function(c, k){ rodarCelda(c, s[k], 60 + k * 90); });
+}
+
+/* 5 · El color de la barra de arriba del iPhone (theme-color): el de la cabecera de lo que tienes delante (la
+   ficha, la sección o el fondo de la portada), leído de la pantalla, así sale bien en claro y en oscuro y
+   sigue al botón del tema (antes solo seguía al del sistema). */
+function rgbDe(s){ var m = /rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?/.exec(s || ''); return m ? [+m[1], +m[2], +m[3], m[4] == null ? 1 : +m[4]] : null; }
+function colorBarra(){
+  var capa = !$('#capa-tarea').hidden ? $('#capa-tarea') : !$('#capa-seccion').hidden ? $('#capa-seccion') : null;
+  var el = capa && $('.hoja-cab', capa), raiz = getComputedStyle(document.documentElement);
+  var c = el ? getComputedStyle(el).backgroundColor : raiz.getPropertyValue('--fondo').trim();
+  /* Si la cabecera de la ficha no llega arriba (la ficha corta del móvil), lo que hay bajo la barra es el
+     velo sobre la portada: ese color. Las secciones, siempre el suyo (lo pidió Jota). */
+  var velo = capa && capa.id === 'capa-tarea' && $('.velo', capa);
+  if (el && velo && el.getBoundingClientRect().top > 16){
+    var f = document.createElement('i'); f.style.color = raiz.getPropertyValue('--fondo').trim(); document.body.appendChild(f);
+    var a = rgbDe(getComputedStyle(f).color), v = rgbDe(getComputedStyle(velo).backgroundColor); f.remove();
+    if (a && v) c = 'rgb(' + [0, 1, 2].map(function(k){ return Math.round(v[k] * v[3] + a[k] * (1 - v[3])); }).join(', ') + ')';
+  }
+  if (!c) return;
+  $$('meta[name="theme-color"]').forEach(function(m){ if (m.content !== c) m.content = c; });
+}
+
+/* 6 · El número en el icono de la app: cuántas cosas esperan tu OK. Solo si se sabe de verdad (lo leído ahora,
+   no lo guardado de la última vez, y con lo de «Hazla ya» leído); si no, se quita: nunca un número viejo.
+   En el iPhone solo sale con el permiso de avisos, que se pide solo con el botón «Recibir avisos aquí». */
+var INSIGNIA_APP;
+function insigniaApp(){
+  if (typeof navigator.setAppBadge !== 'function') return;
+  var n = TAB && PINTADO && !DESDE_CACHE && CLD.lista && !CLD.error ? okLista().length + OKL.mas : null;
+  if (n === INSIGNIA_APP) return; INSIGNIA_APP = n;
+  var p; try { p = n ? navigator.setAppBadge(n) : navigator.clearAppBadge(); } catch (_){ p = null; } // callado: sin permiso no sale, y se dice en Avisos
+  if (p && p.catch) p.catch(function(){ INSIGNIA_APP = undefined; }); // callado: sin permiso de avisos iOS no lo pone; se prueba en la próxima lectura
+}
+
+/* 7 · Tirar hacia abajo en la portada para leer otra vez el tablero: Momo baja estirándose como un chicle y,
+   al soltar pasado el punto, salta y se lee. Todo pasivo: no se quita el rebote del iPhone (guarda 15), Momo
+   sale en el hueco que deja. Solo en la portada (en una sección, tirar de la cabecera la cierra) y solo si
+   se empieza arriba del todo. Con el movimiento quitado, Momo baja sin estirarse. */
+var TIRA = null, TIRA_LISTO = 64;
+function tiraEl(){
+  var t = $('#tirar');
+  if (!t){
+    t = document.createElement('div'); t.id = 'tirar'; t.className = 'tirar'; t.hidden = true; t.setAttribute('aria-hidden', 'true');
+    t.innerHTML = '<span class="tirar-momo">' + momo('var(--lima)', 46, { lottie:'reposo', clave:'tirar' }) + '</span><span class="tirar-txt"></span>';
+    document.body.appendChild(t);
+  }
+  return t;
+}
+function pintarTira(p){
+  var t = tiraEl(), m = $('.tirar-momo', t), k = MOV() ? Math.min(.45, p / 260) : 0;
+  t.style.transform = 'translateY(' + Math.round(p - 58) + 'px)';
+  t.style.opacity = Math.min(1, p / 40);
+  m.style.transform = k ? 'scale(' + (1 - k * .35).toFixed(3) + ',' + (1 + k).toFixed(3) + ')' : '';
+  var listo = p >= TIRA_LISTO;
+  if (t.classList.contains('listo') !== listo){ t.classList.toggle('listo', listo); $('.tirar-txt', t).textContent = listo ? 'Suelta y leo' : ''; }
+}
+function esconderTira(){
+  var t = $('#tirar'); if (!t) return;
+  var fin = function(){ t.hidden = true; t.classList.remove('listo', 'leyendo'); t.style.transform = ''; t.style.opacity = ''; $('.tirar-momo', t).style.transform = ''; };
+  if (!MOV() || !t.animate){ fin(); return; }
+  var a = t.animate([{ opacity:getComputedStyle(t).opacity }, { opacity:0, transform:'translateY(-58px)' }], { duration:200, easing:'ease-in' });
+  a.onfinish = fin; a.oncancel = fin;
+}
+function soltarTira(){
+  var x = TIRA; TIRA = null;
+  if (!x || !x.activo) return;
+  var t = tiraEl(), m = $('.tirar-momo', t);
+  if (x.p < TIRA_LISTO || !TAB || CARGANDO !== false){ esconderTira(); return; }
+  t.classList.add('leyendo'); $('.tirar-txt', t).textContent = 'Leyendo…';
+  t.style.transform = 'translateY(' + (TIRA_LISTO - 58) + 'px)'; m.style.transform = '';
+  if (MOV() && m.animate){
+    /* El salto: sube y baja, dos tramos cortos sin rebote (guarda 13). */
+    m.animate([{ transform:'translateY(0)' }, { transform:'translateY(-16px)' }], { duration:160, easing:'ease-out' }).onfinish = function(){
+      m.animate([{ transform:'translateY(-16px)' }, { transform:'translateY(0)' }], { duration:160, easing:'ease-in' });
+    };
+    gesto($('.momo', m), 'salta');
+  }
+  vibrar();
+  var desde = Date.now();
+  cargar();
+  /* CARGANDO vale el número de la lectura (0 la primera vez): «false» es que no lee. */
+  (function mirar(){ if (CARGANDO !== false && Date.now() - desde < 30000) setTimeout(mirar, 150); else setTimeout(esconderTira, Math.max(0, 700 - (Date.now() - desde))); })();
+}
+/* Se suelta sin leer (otro dedo, el sistema se queda el toque): Momo se va, nunca se queda colgado. */
+function cortarTira(){ var x = TIRA; TIRA = null; if (x && x.activo) esconderTira(); }
+document.addEventListener('touchstart', function(e){
+  cortarTira();
+  if (e.touches.length !== 1 || !TAB || !PINTADO || CARGANDO !== false || window.scrollY > 0 || ruta.sec || ruta.tarea != null) return;
+  if (document.documentElement.classList.contains('con-capa') || ($('#tirar') && !$('#tirar').hidden)) return;
+  /* Solo sobre la portada misma: no con el buscador, el menú del foco o la pantalla de la llave encima. */
+  if (!e.target.closest || !e.target.closest('#inicio') || e.target.closest('input,textarea,select,[contenteditable]')) return;
+  if ($('#buscador') && !$('#buscador').hidden || $('.menu-foco') || $('#llave') && !$('#llave').hidden) return;
+  TIRA = { y0:e.touches[0].clientY, x0:e.touches[0].clientX, p:0, activo:false };
+}, { passive:true });
+document.addEventListener('touchmove', function(e){
+  if (!TIRA) return;
+  if (e.touches.length !== 1){ cortarTira(); return; }
+  var dy = e.touches[0].clientY - TIRA.y0, dx = e.touches[0].clientX - TIRA.x0;
+  if (!TIRA.activo){
+    if (dy < 12){ if (dy < -4 || Math.abs(dx) > 12) TIRA = null; return; }
+    if (Math.abs(dx) > dy * .7 || window.scrollY > 0){ TIRA = null; return; }
+    TIRA.activo = true; TIRA.y0 = e.touches[0].clientY; dy = 0;
+    tiraEl().hidden = false; /* su Lottie ya se creó en un rato libre (prepararTira) */
+    /* Quieto en su pose: ni su primer gesto ni el salto de la vez anterior, que quedó a medias al esconderse. */
+    var cl = $('#tirar .momo')._lottie; if (cl && cl.listo) cl.parar();
+  }
+  /* Cuesta más cuanto más se tira, como el rebote del iPhone. */
+  TIRA.p = Math.min(130, dy * .55 - Math.max(0, dy - 120) * .2);
+  pintarTira(Math.max(0, TIRA.p));
+}, { passive:true });
+document.addEventListener('touchend', soltarTira, { passive:true });
+document.addEventListener('touchcancel', cortarTira, { passive:true });
+/* El Momo de tirar se crea (con su Lottie) en un rato libre tras pintar, no al empezar a tirar: crear uno
+   cuesta 15-90 ms y caería justo al principio del gesto. Se monta sin verse un momento para que Lottie lo
+   haga; si Lottie aún no está, se vuelve a probar. Al cambiar de tema Lottie los rehace todos: otra vez. */
+var TIRA_PREP = 0;
+function prepararTira(){
+  if (!MOV() || !('ontouchstart' in window) || TIRA_PREP > 8) return;
+  var hecho = false;
+  var ir2 = function(){
+    var t = tiraEl(), m = $('.momo', t);
+    if (m._lottie || !t.hidden){ hecho = true; return; }
+    t.classList.add('prep'); t.hidden = false;
+    hecho = momoLottieYa(m);
+    /* Dado por visto: al tirar sale quieto en su pose, sin dibujar su primer gesto mientras se mueve el dedo. */
+    if (hecho && m._lottie){ m._lottie.visto = true; if (m._lottie.listo) m._lottie.parar(); } /* si ya se dibujó, lo para en su pose */
+    t.hidden = true; t.classList.remove('prep');
+    if (!hecho && ++TIRA_PREP <= 8) setTimeout(prepararTira, 3000);
+  };
+  if (window.requestIdleCallback) requestIdleCallback(ir2, { timeout:4000 }); else setTimeout(ir2, 1500);
+}
+
 var MOMOS_PROD = [{ id:'momocheck', corto:'Check', propio:'reloj' }, { id:'momotpv', corto:'TPV', propio:'monedas' },
   { id:'momofactu', corto:'Factu', propio:'sello' }, { id:'momodoc', corto:'Doc', propio:'archivo' }];
 function pintarMomosProd(){
@@ -812,16 +995,19 @@ function empezarLectura(total){
   pintarEsqueleto();
   var chat = $('#chat'); chat.innerHTML = '';
   var el = document.createElement('div'); el.className = 'lectura';
-  el.innerHTML = '<div class="lect-mazo" aria-hidden="true">' + PRODUCTOS.slice(0, 5).map(function(p, i){ return '<i style="--c:' + colorP(p.id) + ';--i:' + i + '"></i>'; }).join('') + '</div>' +
-    '<div class="lect-txt"><b>' + esc(saludo()) + ', Jota.</b><span>Leyendo el tablero<span class="lect-cuenta" aria-hidden="true"></span>…</span></div>' +
+  /* Pulido (6-dic): en vez de «Leyendo el tablero…», Momo mirando el reloj (el de arriba, en Lottie). */
+  el.innerHTML = '<div class="lect-txt"><b>' + esc(saludo()) + ', Jota.</b><span class="oculto">Leyendo el tablero…</span><span class="lect-cuenta" aria-hidden="true"></span></div>' +
     '<div class="lect-barra" aria-hidden="true"><i class="' + (total ? '' : 'indef') + '"></i></div>';
   chat.appendChild(el);
-  if (narrador){ narrador.classList.add('leyendo'); narrador.classList.remove('dormido'); fijarLottie(narrador, 'reposo'); }
+  if (narrador){ narrador.classList.add('leyendo'); narrador.classList.remove('dormido'); fijarLottie(narrador, 'reloj'); }
   LECTURA = { el:el, total:total || 0 };
+  /* Mientras dure, vuelve a mirar el reloj cada poco (cada gesto dura 2 s y la lectura suele durar 1-3 s). */
+  var vueltas = 0;
+  LECTURA.t = setInterval(function(){ if (LECTURA && narrador && MOV() && vueltas++ < 2) gestoLottie(narrador, 'reloj'); }, 2100);
 }
 function avanceLectura(n){
   if (!LECTURA) return;
-  $('.lect-cuenta', LECTURA.el).textContent = ' · ' + n + (n === 1 ? ' tarea' : ' tareas');
+  $('.lect-cuenta', LECTURA.el).textContent = n + (n === 1 ? ' tarea leída' : ' tareas leídas');
   var b = $('.lect-barra i', LECTURA.el);
   if (LECTURA.total) b.style.transform = 'scaleX(' + Math.max(.08, Math.min(.92, n / LECTURA.total)) + ')';
 }
@@ -835,7 +1021,8 @@ function pintarInsignia(){
 function acabarLectura(){
   if (!LECTURA) return;
   $('#parte').classList.toggle('con-error', false);
-  if (narrador) narrador.classList.remove('leyendo');
+  clearInterval(LECTURA.t);
+  if (narrador){ narrador.classList.remove('leyendo'); fijarLottie(narrador, 'reposo', true); }
   momoDeNoche();
   $('#inicio').classList.remove('leyendo');
   LECTURA = null;
@@ -890,10 +1077,10 @@ function pintarCifras(){
   /* La racha de los lunes (6-dic): si no se sabe, «—» (odo) y el motivo al entrar en la hoja. */
   var rr = racha(); cf.push({ v:rr && rr.ok ? rr.racha : null, que:rr && rr.ok ? (rr.racha === 1 ? 'lunes seguido con la hoja hecha' : 'lunes seguidos con la hoja hecha') : 'lunes seguidos (aún no lo sé)', ir:'hoja', clase:'racha' });
   if ($$('#cifras .cifra').length !== cf.length){
-    $('#cifras').innerHTML = cf.map(function(x, i){ return '<button class="cifra' + (x.clase ? ' ' + x.clase : '') + '" type="button" data-ir="' + x.ir + '" id="cifra-' + i + '"><span class="valor" data-odo="cifra-' + i + '"></span><span class="que">' + esc(x.que) + '</span></button>'; }).join('');
+    $('#cifras').innerHTML = cf.map(function(x, i){ return '<button class="cifra' + (x.clase ? ' ' + x.clase : '') + '" type="button" data-ir="' + x.ir + '" id="cifra-' + i + '"><span class="valor"></span><span class="que">' + esc(x.que) + '</span></button>'; }).join('');
   }
   cf.forEach(function(x, i){ var q = $('#cifra-' + i + ' .que'); if (q && q.textContent !== x.que) q.textContent = x.que; });
-  cf.forEach(function(x, i){ odo($('[data-odo="cifra-' + i + '"]'), x.v, 'cifra-' + i); });
+  cf.forEach(function(x, i){ ponerCifra($('#cifra-' + i + ' .valor'), x.v, 'cf' + i); });
 }
 
 /* ---------- inicio: la pila tipo cartera ---------- */
@@ -974,6 +1161,7 @@ function datosTarjeta(id){
   return r;
 }
 function pintarPila(){
+  insigniaApp();
   var pila = $('#pila');
   if (!$('#pila-g-hoy', pila)) pila.innerHTML = GRUPOS_PILA.map(function(g){ return '<div class="pila-grupo"><p class="pila-tit">' + esc(g.nombre) + '</p><div class="pila-mazo" id="pila-g-' + g.id + '"></div></div>'; }).join('');
   GRUPOS_PILA.forEach(function(g){
@@ -1492,7 +1680,7 @@ function abrirApuntar(texto){
   c.hidden = false; document.documentElement.classList.add('con-capa');
   var t = $('#apuntar-texto'); t.focus(); t.setSelectionRange(t.value.length, t.value.length);
 }
-function cerrarApuntar(){ pararVoz(); var c = $('#apuntar'); c.hidden = true; c.innerHTML = ''; AP_N.abierta = false; if ($('#capa-seccion').hidden && $('#capa-tarea').hidden) document.documentElement.classList.remove('con-capa'); }
+function cerrarApuntar(){ pararVoz(); var c = $('#apuntar'); c.hidden = true; c.innerHTML = ''; AP_N.abierta = false; if ($('#capa-seccion').hidden && $('#capa-tarea').hidden) { document.documentElement.classList.remove('con-capa'); cifrasAlVolver(); } }
 function pararVoz(){ if (AP_N.oyendo){ try { AP_N.oyendo.stop(); } catch (_) {} AP_N.oyendo = null; } } // callado: parar algo que ya paró no importa
 function dictar(btn){
   if (AP_N.oyendo){ pararVoz(); return; }
@@ -2232,6 +2420,7 @@ async function guardarRecado(id, cambiarHecho){
   if (!cambiarHecho && nota === (e.nota || '')){ tostada('<b>Sin cambios</b> en la nota.', { gesto:'contenta' }); return; }
   if (/github_pat_|ghp_|gho_|sk-ant-|sbp_|eyJ[A-Za-z0-9_-]{20,}/.test(nota)){ tostada('<b>Eso parece una llave:</b> no lo guardo. Díselo a Claude en el chat.', { gesto:'falta' }); return; }
   if (/contrase[ñn]a|password|passwd|\bclave\b|\bpin\b|token/i.test(nota) && !confirm('La nota habla de una contraseña o una clave. Se publica en el tablero: ¿seguro que no lleva ninguna? (Si la lleva, díselo a Claude en el chat.)')) return;
+  if (cambiarHecho) vibrar();
   HJ.guardando[id] = 1; refrescarSeccion();
   try {
     var c = await TAB.comentar(r.i.number, conMarca(comentarioRecado(r.x, hecho, nota)));
@@ -2764,6 +2953,7 @@ function avisosMovilHTML(){
   else if (AP.lista) otros = '<p class="th-nota">' + (AP.lista.length ? 'Reciben avisos: ' + AP.lista.map(function(a){ return esc(a.nombre) + (mio && a.id === mio.id ? ' (este)' : '') + (a.desde ? ' desde el ' + esc(fmtCorta(deIso(a.desde))) : ''); }).join(' · ') + '.' : 'Ningún aparato recibe avisos todavía.') + '</p>';
   if (AP.aviso) otros += '<p class="th-nota">' + esc(AP.aviso) + '</p>';
   return '<section class="grupo" id="avisos-movil"><div class="grupo-cab"><h2>Avisos al móvil</h2></div><div class="filas">' + fila1 + '</div>' +
+    (typeof navigator.setAppBadge === 'function' ? '<p class="th-nota">El número del icono del panel dice cuántas cosas esperan tu OK' + (esIOS() ? '; en el iPhone sale si este aparato recibe avisos' : '') + '.</p>' : '') +
     '<p class="th-nota">Te aviso cuando algo vence, te toca o se rompe' + (RUTINA_HAZLA ? ', cuando Claude termina lo que le pediste con «Hazla ya»' : '') + ', y por la mañana un parte corto. De 22 a 8, nada. Los manda tu Mac: si está apagado o dormido, no salen.</p>' +
     (TAB && TAB.lenta ? '<p class="th-nota">La última lectura del tablero fue por el camino lento (tarda unos segundos más): ' + esc(TAB.lenta) + '</p>' : '') +
     (SES.estado ? '<p class="th-nota">' + (minutosDesde(SES.estado.leido) > 25 ? '⚠️ Tu Mac no da señales desde ' + esc(haceTxt(SES.estado.leido)) + ': mientras tanto no salen avisos.' : 'Tu Mac miró por última vez ' + esc(haceTxt(SES.estado.leido)) + '.') + '</p>' : '') + otros + '</section>';
@@ -2897,7 +3087,7 @@ async function rodarCelda(c, obj, retraso){
   while (i !== j && pasos < 12 && c.isConnected){ i = (i + 1) % CARS.length; await voltear(c, CARS[i], 62); pasos++; }
 }
 function rodarMarcador(){
-  $$('[data-flip]').forEach(function(f, fi){
+  $$('[data-flip]').filter(function(f){ return !f.closest('.cifra'); }).forEach(function(f, fi){
     var obj = f.dataset.obj; FLIP_PREV.set(f.dataset.flip, obj);
     $$('.flip-c', f).forEach(function(c, i){ rodarCelda(c, obj[i], 120 + fi * 140 + i * 90); });
   });
@@ -3081,7 +3271,8 @@ function fechasHTML(conF){
 
 /* ================= capas: pintar y quitar ================= */
 function pintarSeccion(id){
-  FLIP_PREV.clear();
+  /* el marcador del foco vuelve a rodar al abrir; las cifras de la portada («cf…») no */
+  Array.from(FLIP_PREV.keys()).forEach(function(k){ if (!/^cf\d/.test(k)) FLIP_PREV.delete(k); });
   /* Una visita nueva a una sección (no otra pintada de la misma: el cambio de ruta llega dos veces) */
   if (FIESTA_SEC !== id){ FIESTA_VISITA.clear(); FIESTA_SEC = id; }
   FIESTA_ARRIBA = true;
@@ -3162,6 +3353,7 @@ function fotoFilas(cuerpo){
   var foto = new Map(), cuenta = {}, alto = innerHeight, c = cuerpo.getBoundingClientRect();
   $$(SEL_FILAS, cuerpo).forEach(function(el){
     var k = el.dataset.vt; cuenta[k] = (cuenta[k] || 0) + 1;
+    if (el.classList.contains('encoge')) return; /* ya se fue: si sigue en otra lista, llega allí sin cruzar la pantalla */
     var r = el.getBoundingClientRect();
     if (r.height && r.bottom > -alto / 2 && r.top < alto * 1.5) foto.set(k, { x:r.left - c.left, y:r.top - c.top });
   });
@@ -3194,7 +3386,9 @@ function moverFilas(cuerpo, foto){
   });
   return movidas.length;
 }
-function quitarSeccion(){ FIESTA_VISITA.clear(); FIESTA_SEC = null; var c = $('#capa-seccion'); c.hidden = true; c.innerHTML = ''; if ($('#capa-tarea').hidden) document.documentElement.classList.remove('con-capa'); }
+function quitarSeccion(){ FIESTA_VISITA.clear(); FIESTA_SEC = null; var c = $('#capa-seccion'); c.hidden = true; c.innerHTML = ''; if ($('#capa-tarea').hidden){ document.documentElement.classList.remove('con-capa'); cifrasAlVolver(); } }
+/* Lo que cambió mientras había una sección encima, se ve girar al volver (cuando acaba la transición). */
+function cifrasAlVolver(){ if (PINTADO) setTimeout(function(){ if (!document.documentElement.classList.contains('con-capa')) pintarCifras(); }, 280); }
 function cerradaTxt(i){ return (i.state_reason === 'not_planned' ? 'Cerrada sin hacer' : i.state_reason === 'duplicate' ? 'Cerrada como repetida' : 'Hecha') + (i.closed_at ? ' el ' + fmtCorta(deIso(diaLocal(i.closed_at))) : ''); }
 function pintarTarea(nn){
   var t = T(nn); if (!t) return false;
@@ -3408,7 +3602,7 @@ function pintarDetalle(nn){
   var r = $('#th-resumen'); if (r){ var h = resumenHTML(nn); if (r.dataset.h !== h){ r.innerHTML = h; r.dataset.h = h; } }
   var pr = $('#th-propuestas'); if (pr){ var hp = propuestasHTML(nn); if (pr.dataset.h !== hp){ pr.innerHTML = hp; pr.dataset.h = hp; } }
 }
-function quitarTarea(){ var c = $('#capa-tarea'); c.hidden = true; c.innerHTML = ''; if ($('#capa-seccion').hidden) document.documentElement.classList.remove('con-capa'); }
+function quitarTarea(){ var c = $('#capa-tarea'); c.hidden = true; c.innerHTML = ''; if ($('#capa-seccion').hidden){ document.documentElement.classList.remove('con-capa'); cifrasAlVolver(); } }
 function prepararArrastre(asa, panel){
   if (!asa || !panel) return;
   var y0 = null, dy = 0, id = null;
@@ -3423,7 +3617,7 @@ function prepararArrastre(asa, panel){
 }
 
 /* ================= navegación ================= */
-var ruta = { sec:null, tarea:null }, origenClick = null, saltarVT = false, vtActual = null;
+var ruta = { sec:null, tarea:null }, origenClick = null, saltarVT = false, VT_UA = false, vtActual = null;
 function rutaValida(h){ return h === 'inicio' || !!SECC[h] || (h.indexOf('producto-') === 0 && !!PROD[h.slice(9)]); }
 function leerHash(){
   var h; try { h = decodeURIComponent((location.hash || '').slice(1)); } catch (_){ h = ''; }
@@ -3459,7 +3653,8 @@ function origenTarea(nn){
 }
 function aplicarRuta(nr){
   if (nr.tarea != null && !T(nr.tarea)) nr = { sec:nr.sec, tarea:null };
-  var v = ruta;
+  var v = ruta, saltar = saltarVT, porUA = VT_UA;
+  saltarVT = false; VT_UA = false; /* de un solo uso, también si no hay nada que cambiar */
   if (v.sec === nr.sec && v.tarea === nr.tarea) return;
   /* «Decidir ahora» pone esa carta arriba solo mientras se está en el mazo (revisor, 3-dic). */
   if (nr.sec !== 'decisiones') MAZO_PRIMERA = null;
@@ -3468,8 +3663,7 @@ function aplicarRuta(nr){
   if (nr.sec === 'informes'){ if (!INF.dentro){ INF.dentro = true; entrarInformes(); } }
   else if (nr.tarea == null && INF.dentro){ INF.dentro = false; INF.prev = vistoInformes(); } /* al salir, lo visto deja de ser «nuevo» */
   cerrarMenu();
-  var usar = MOV() && typeof document.startViewTransition === 'function' && !saltarVT;
-  saltarVT = false;
+  var usar = MOV() && typeof document.startViewTransition === 'function' && !saltar;
   var nombrados = [];
   function nombrar(el, nom){ if (el){ el.style.viewTransitionName = nom; nombrados.push(el); } }
   var tipo = 'otro';
@@ -3492,6 +3686,7 @@ function aplicarRuta(nr){
       if (nr.sec !== v.sec){ if (nr.sec) pintarSeccion(nr.sec); else quitarSeccion(); }
       if (nr.tarea != null) pintarTarea(nr.tarea); else quitarTarea();
     }
+    colorBarra();
   }
   function enfocar(){
     var f = nr.tarea != null ? $('#tarea-atras') : (nr.sec ? $('#hoja-atras') : null);
@@ -3502,8 +3697,8 @@ function aplicarRuta(nr){
   if (!usar){
     cambio();
     /* Sin transiciones de vista (navegadores viejos): la hoja sube un poco, con Motion y en 0,22 s. */
-    if (MOV()){ var el = tipo === 'abreTarea' ? $('#tarea-hoja') : (tipo === 'abreSec' || (tipo === 'otro' && nr.sec) ? $('#hoja') : null); if (el && tipo !== 'cierraTarea' && tipo !== 'cierraSec'){ try { limpiarAlAcabar(motion(el, { transform:['translateY(40px) scale(.96)', 'none'] }, { duration:.22, ease:[.2, .8, .2, 1] }), el, 'transform'); } catch (_) {} } } // callado: si no se puede animar, la hoja ya está puesta
-    enfocar(); return;
+    if (MOV() && !porUA){ var el = tipo === 'abreTarea' ? $('#tarea-hoja') : (tipo === 'abreSec' || (tipo === 'otro' && nr.sec) ? $('#hoja') : null); if (el && tipo !== 'cierraTarea' && tipo !== 'cierraSec'){ try { limpiarAlAcabar(motion(el, { transform:['translateY(40px) scale(.96)', 'none'] }, { duration:.22, ease:[.2, .8, .2, 1] }), el, 'transform'); } catch (_) {} } } // callado: si no se puede animar, la hoja ya está puesta
+    enfocar(); setTimeout(colorBarra, 300); return;
   }
   if (tipo === 'abreSec'){ nombrar(tarjeta(nr.sec), 'hoja'); if (!enMovil()) nombrar($('#pila'), 'pila'); }
   else if (tipo === 'cierraSec'){ nombrar($('#hoja'), 'hoja'); }
@@ -3520,10 +3715,12 @@ function aplicarRuta(nr){
   vt.finished.then(fin, fin);
   /* si el navegador no pinta (pestaña en segundo plano), no se queda esperando: se salta la animación */
   setTimeout(function(){ if (!hecho){ try { vt.skipTransition(); } catch (_) {} setTimeout(function(){ if (!hecho){ cambioUnaVez(); fin(); } }, 250); } }, 500);
-  function fin(){ nombrados.forEach(function(el){ el.style.viewTransitionName = ''; }); if (vtActual === vt) vtActual = null; enfocar(); }
+  function fin(){ nombrados.forEach(function(el){ el.style.viewTransitionName = ''; }); if (vtActual === vt) vtActual = null; enfocar(); colorBarra(); }
   origenClick = null;
 }
-window.addEventListener('popstate', function(){ aplicarRuta(leerHash()); });
+/* Volver con el gesto del iPhone (deslizar desde el borde): Safari ya anima el cambio y no se pone otra
+   transición encima (hasUAVisualTransition; donde no existe, como siempre). */
+window.addEventListener('popstate', function(e){ if (e && e.hasUAVisualTransition){ saltarVT = true; VT_UA = true; } aplicarRuta(leerHash()); });
 window.addEventListener('hashchange', function(){ aplicarRuta(leerHash()); });
 
 /* ================= acciones sobre tareas =================
@@ -3555,11 +3752,13 @@ async function marcarHecha(nn, btn){
   if (!ISSUES.has(nn)){ tostada('<b>Esa tarea ya no está abierta</b> en el tablero.', { gesto:'falta' }); return; }
   if (OCUPADO[nn]){ tostada('<b>Un momento:</b> esa tarea aún se está cambiando.', { gesto:'falta' }); return; }
   OCUPADO[nn] = 1; ocupando(btn, true);
+  vibrar(); /* aquí y no antes: solo si de verdad se marca (y aún dentro del toque) */
   var nota = ruta.tarea === nn && $('#th-com') ? $('#th-com').value.trim() : '';
   $$('.tachable[data-n="' + nn + '"]').forEach(function(s){ tachar(s, true); });
+  encoger(nn);
   var cerrada;
   try { cerrada = await TAB.cerrar(nn); }
-  catch (e){ delete OCUPADO[nn]; ocupando(btn, false); $$('.tachable[data-n="' + nn + '"]').forEach(function(s){ var c = s.closest('.t-titulo,.th-titulo,.carta h3,.f-t,.fr-t') || s.parentElement; $$('.tachon', c).forEach(function(x){ x.remove(); }); }); avisoError(e, 'No se ha cerrado'); return; }
+  catch (e){ desencoger(nn); delete OCUPADO[nn]; ocupando(btn, false); $$('.tachable[data-n="' + nn + '"]').forEach(function(s){ var c = s.closest('.t-titulo,.th-titulo,.carta h3,.f-t,.fr-t') || s.parentElement; $$('.tachon', c).forEach(function(x){ x.remove(); }); }); avisoError(e, 'No se ha cerrado'); return; }
   var com = null, faltaNota = false;
   try { com = await TAB.comentar(nn, conMarca('✅ Hecho' + (nota ? ': ' + nota : '.') + ' Lo cerró Jota desde el panel.')); }
   catch (_){ faltaNota = true; }
@@ -3577,7 +3776,8 @@ async function marcarHecha(nn, btn){
   var enFoco = metas().some(function(x){ return x.ns.indexOf(nn) >= 0; });
   tostada('<b>Hecho.</b> Cerrada en el tablero.' + (faltaNota ? ' No se pudo dejar la nota de cierre.' : '') + (enFoco ? ' El marcador del foco se mueve.' : ''),
     { gesto:'hecho', deshacer:function(){ deshacerHecha(nn, com && com.id); } });
-  setTimeout(refrescar, MOV() ? 850 : 0);
+  /* Releer quita la fila (ya no está abierta); si alguna se queda (en «hechas»), vuelve a verse. */
+  setTimeout(function(){ try { refrescar(); } finally { desencoger(nn); } }, MOV() ? 850 : 0);
 }
 /* «Deshacer» mientras la tarea aún se está cambiando: espera a que acabe (hasta 20 s) en vez de
    rendirse (#725). */
@@ -3611,6 +3811,7 @@ async function quitarDelTablero(nn, btn){
   if (mot){ tostada('<b>No se puede quitar.</b> ' + esc(mot), { gesto:'falta' }); return; }
   if (OCUPADO[nn] || PIDIENDO[nn] || QUITADAS.has(nn)){ tostada('<b>Un momento:</b> esa tarea aún se está cambiando.', { gesto:'falta' }); return; }
   OCUPADO[nn] = 1; ocupando(btn, true);
+  vibrar(); /* con la pulsación larga quizá no vibre: salta por un temporizador, no por el toque */
   /* Lo escrito en «Escribir en la tarea» va en la nota, como al marcarla hecha. La ficha se queda
      abierta hasta que el tablero diga que sí: si dice que no, el texto sigue ahí. */
   var enFicha = ruta.tarea === nn, nota = '';
@@ -3730,7 +3931,7 @@ var MANTENER = { ms:600, trasDesplazar:600 };
   ['pointerup', 'pointercancel'].forEach(function(t){ document.addEventListener(t, cancelar, true); });
   document.addEventListener('scroll', function(){ desplazado = Date.now(); cancelar(); }, { capture:true, passive:true });
   /* El clic que llega al soltar tras quitarla no abre nada, y el menú del sistema no sale. */
-  document.addEventListener('click', function(e){ if (tragar && e.detail !== 0){ e.preventDefault(); e.stopPropagation(); tragar = false; } }, true);
+  document.addEventListener('click', function(e){ if (tragar && e.detail !== 0 && !(e.target.closest && e.target.closest('#panel-vibra,label[for="panel-vibra"]'))){ e.preventDefault(); e.stopPropagation(); tragar = false; } }, true);
   document.addEventListener('contextmenu', function(e){ if (p || tragar) e.preventDefault(); }, true);
 })();
 /* Cambiar título o etiquetas: se lee la tarea fresca justo antes, para no pisar lo que otra
@@ -4049,7 +4250,7 @@ $('#btn-avisos').addEventListener('click', function(e){ ir('avisos', e.currentTa
 $('#ir-inicio').addEventListener('click', function(){ if (ruta.sec || ruta.tarea) ir('inicio'); else window.scrollTo({ top:0, behavior:MOV() ? 'smooth' : 'auto' }); });
 $('#btn-tema').addEventListener('click', function(){
   var oscuro = document.documentElement.dataset.theme ? document.documentElement.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
-  E.tema = oscuro ? 'light' : 'dark'; document.documentElement.dataset.theme = E.tema; guardar();
+  E.tema = oscuro ? 'light' : 'dark'; document.documentElement.dataset.theme = E.tema; guardar(); colorBarra(); TIRA_PREP = 0; setTimeout(prepararTira, 1500);
   gesto(narrador, 'parpadea');
 });
 document.addEventListener('keydown', function(e){
@@ -4291,6 +4492,7 @@ function pintarTodo(){
     tacharHechas($('#inicio'));
     pintarInsignia();
     PINTADO = true;
+    setTimeout(prepararTira, 2500); /* también si lo primero que se pinta es lo guardado (lectura lenta o sin conexión) */
     var r0 = leerHash();
     if (r0.sec || r0.tarea != null){ saltarVT = true; aplicarRuta(r0); }
   } else refrescar();
@@ -4355,6 +4557,7 @@ function desconectar(){
      del navegador (así el servicio la da por muerta y el Mac la borra aunque falle lo otro) y de
      la tarea de los aparatos. Si falla algo, se dice. */
   var tab = TAB, id = E.aparato && E.aparato.id;
+  INSIGNIA_APP = 0; try { if (typeof navigator.clearAppBadge === 'function') navigator.clearAppBadge().catch(function(){}); } catch (_){} // callado: sin número que quitar, nada que hacer
   (async function(){
     var malTablero = false, malNavegador = false;
     if (id && tab){ try { var ia = await tab.aparatos(); await tab.cambiarAparatos(sinAparato(ia.body, id)); } catch (_){ malTablero = true; } }
@@ -4384,6 +4587,8 @@ $('#momo-buscador').innerHTML = momo('var(--lima)', 34, { vivo:false });
 $('#momo-narrador').innerHTML = momo('var(--lima)', 138, { id:'narrador', toca:true, propio:'bombilla' }); momoDeNoche();
 pintarMomosProd(); ponerParte(false);
 narrador = $('#narrador');
+colorBarra();
+try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function(){ setTimeout(colorBarra, 0); TIRA_PREP = 0; setTimeout(prepararTira, 1500); }); } catch (_){} // callado: navegador viejo; el color queda el de las etiquetas de la página
 /* Al volver a la app (el móvil la deja dormida), se lee otra vez si hace más de dos minutos. */
 /* Al volver al panel (otra pestaña, otra ventana o la app del Dock) se vuelve a leer si hace más de
    30 s: Jota contesta en GitHub y vuelve, y no puede seguirle saliendo lo que ya contestó (3-dic). */
