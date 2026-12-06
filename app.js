@@ -3,7 +3,7 @@
    los datos llegan del tablero con la llave de Jota y lo que marca, aplaza, comenta o decide
    se escribe en el tablero de verdad (tablero.js). */
 import { PRODUCTOS, URL_TABLERO, MESES, MESES_L, ETQ, tareaDeIssue, parseFecha as leerFecha, fmtCorta as escribirFecha,
-  tituloConFecha, etiquetasConUrgencia, etiquetasConFecha, leerFoco, leerCajon, fichaDe, letrasDe, origen, contestada,
+  tituloConFecha, leerDesbloquea, cuentaDesbloquea, textoCompartir, QUIEN_DESB, etiquetasConUrgencia, etiquetasConFecha, leerFoco, leerCajon, fichaDe, letrasDe, origen, contestada,
   conMarca, md, esc, enLinea, finHazla, semanasAtras, serieSemanas, TAREA_SEO, leerInformeSEO, leerRetoquesSEO, TAREA_INFORMES, leerRastro, estadoRutinas, rutinasEnRojo, leerPropuestas, leerRespuestas, todasContestadas, puedeUrgente, ACCIONES_PROPUESTA, CAJON_PROPUESTA, tituloPropuesta, textoTareaPropuesta, textoCajonPropuesta, textoRespuesta, textoCierreInforme, leerSalud, TAREA_SALUD, ingresosDe, partirTitulo, fechaFicha, partirFicha, fichaViva, letraDecidida, estadoDeRef, resumenUltimo, tituloDeApunte, TITULO_HOJA, leerHoja, estadoHoja, comentarioRecado, RUTINA_HAZLA, TAREA_SESIONES, leerEstadoSesiones, etiquetasConHazla, etiquetasSinHazla, textoHazla, textoAgente, agenteDe, leerVistos, conVistos, avisosCampana, TAREA_APARATOS, TAREA_VISTOS, LLAVE_AVISOS, leerAparatos, conAparato, sinAparato, leerResumen, tieneMarcaResumen, resumenCorto, casillas, cuentaCasillas, tituloCasilla, clavesSalud, lineasConTarea, textoTareaSalud, textoMirarSalud, partirEmojis, RE_EMOJI, motivoNoQuitar, textoQuitar, esNotaQuitar } from './modelo.js';
 import { crearTablero, llaveValida } from './tablero.js';
 import { AGENTES, PUEDE } from './agentes.js';
@@ -136,7 +136,7 @@ function esTarde(t){ return !!(t.f && !t.f.sinDia && dias(t) < 0); }
 /* Le toca a Jota: espera a él o es una decisión, y no la ha contestado ya ni se la ha pedido a Claude. */
 function esMia(t){ return (t.espera === 'jota' || t.decidir) && !(t.dec && t.dec.tipo !== 'lunes') && !((t.hazla || t.enMarcha) && RUTINA_HAZLA); }
 /* Los encargos a agentes no son tareas de Jota: salen solo en Agentes. La hoja, solo en la hoja. */
-function abiertas(){ return TT.filter(function(t){ return !t.hecha && t.tipo !== 'foco' && !(t.agente && t.espera !== 'jota') && !t.hoja; }); }
+function abiertas(){ return TT.filter(function(t){ return !t.hecha && t.tipo !== 'foco' && t.tipo !== 'desbloquea' && !(t.agente && t.espera !== 'jota') && !t.hoja; }); }
 function estadoFecha(t){
   if (!t.f) return null;
   if (t.f.sinDia) return { txt:'En ' + MESES_L[t.f.mes] + ', sin día', tarde:false };
@@ -554,7 +554,7 @@ function movidasHoy(){
   var hoyTxt = HOY.getDate() + '-' + MESES[HOY.getMonth()], hoyIso = iso(HOY), vistas = {};
   function de(t){ var r = t.resumen; return r && fechaRes(r.fecha) === hoyTxt; }
   /* Las hechas aquí se miran como abiertas: con «hecha», entreSesiones diría siempre que no. */
-  var l = TT.filter(function(t){ return !t.vista && de(t) && t.tipo !== 'foco' && t.tipo !== 'ideas' && !t.hoja && !t.agente && !entreSesiones(t.hecha ? Object.assign({}, t, { hecha:false }) : t); });
+  var l = TT.filter(function(t){ return !t.vista && de(t) && t.tipo !== 'foco' && t.tipo !== 'desbloquea' && t.tipo !== 'ideas' && !t.hoja && !t.agente && !entreSesiones(t.hecha ? Object.assign({}, t, { hecha:false }) : t); });
   l.forEach(function(t){ vistas[t.n] = 1; });
   CERRADAS.forEach(function(i, nn){
     if (vistas[nn] || i.state_reason === 'not_planned' || i.state_reason === 'duplicate' || diaLocal(i.closed_at) !== hoyIso || !i.resumen || fechaRes(i.resumen.fecha) !== hoyTxt) return;
@@ -1144,7 +1144,7 @@ function construirSeccion(id){
     r.sub = 'Una carta por decisión. Decides ahora, la dejas para el lunes o dices que no lo sabes: las tres valen.';
     r.cuentas = cuenta(dp.length, 'en el mazo', 'd1') + cuenta(DEC_SABIDO ? TT.filter(function(t){ return t.dec && t.dec.tipo === 'decidida'; }).length : null, 'contestadas', 'd2');
     r.momo = momo('var(--lima)', 118, { id:'momo-portada', toca:true, estado:dp.length ? '' : 'hecho' });
-    r.cuerpo = (DEC_SABIDO ? '' : '<div class="vacio" style="margin-bottom:20px">' + momo('var(--lima)', 40, { vivo:false, estado:'falta' }) + '<span>No he podido saber cuáles ya contestaste: salen todas en el mazo.</span></div>') + mazoHTML(dp);
+    r.cuerpo = desbloqueaHTML() + (DEC_SABIDO ? '' : '<div class="vacio" style="margin-bottom:20px">' + momo('var(--lima)', 40, { vivo:false, estado:'falta' }) + '<span>No he podido saber cuáles ya contestaste: salen todas en el mazo.</span></div>') + mazoHTML(dp);
   } else if (id === 'fechas'){
     r.titulo = 'Fechas';
     r.sub = 'Lo que vence, ordenado en el tiempo. Toca un día para ver lo suyo.';
@@ -2721,6 +2721,71 @@ function rodarMarcador(){
    recomendación). Contestar escribe un comentario en la tarea, como hasta ahora desde el móvil:
    después `/decidir aplicar` lo lleva al tablero. «El lunes» no escribe nada: lo de Jota ya sale
    en la cita de los lunes; solo se aparta en este aparato hasta ese día. */
+/* ---------- «Lo que más desbloquea», arriba de Decisiones (Jota, 6-dic) ----------
+   Lo que desatasca más tareas paradas de una vez, ordenado por cuántas libera. El panel no agrupa: lee la
+   lista que deja una sesión en la tarea fija «🔓 desbloquea» (leerDesbloquea, en modelo.js). Una tarea
+   cerrada no cuenta en la cifra y sale tachada: así la cifra baja sola cuando se avanza. Las que no están
+   en lo leído se preguntan una a una (marcarRefs) y, al saberse, se vuelve a contar (desbSupo). */
+var DESB_VISTOS = 5, DESB_NUMS = new Set(), DESB_GRUPOS = [], desbPend = null;
+function tareaDesb(){ var l = []; ISSUES.forEach(function(i){ if (nombresEtq(i).indexOf(ETQ.desbloquea) >= 0) l.push(i); }); return l.sort(function(a, b){ return b.number - a.number; })[0] || null; }
+function estadoDesb(n){ return estadoDeRef(n, DESDE_CACHE ? null : ISSUES, cerradasConocidas(), REFS); }
+/* Solo si se supo de verdad (no si falló la pregunta): si no, cada reintento repintaba el mazo entero. */
+function desbSupo(n){
+  var r = REFS.get(n);
+  if (!DESB_NUMS.has(n) || desbPend || !r || r === '?' || r.fallo) return;
+  desbPend = setTimeout(function(){ desbPend = null; if (ruta.sec === 'decisiones' && ruta.tarea == null) refrescarSeccion(); }, 250);
+}
+function refDesb(n){
+  var e = estadoDesb(n), i = ISSUES.get(n) || CERRADAS.get(n), tit = i ? i.title : null;
+  /* Lo que no se sabe se deja sin marcar: marcarRefs pregunta y lo tacha si está cerrada. */
+  return '<a class="desb-ref' + (e === 'cerrada' ? ' ref-cerrada' : '') + '" href="' + TABLERO(n) + '" target="_blank" rel="noopener noreferrer" data-ref="' + n + '"' + (e ? ' data-ref-marcado="1"' : '') + (tit ? ' title="' + esc(tit) + '"' : '') + '>' + n + '</a>' + (e === 'cerrada' ? '<span class="ref-nota"> (ya cerrada)</span>' : '');
+}
+/* Un trozo de texto que cabe en una línea o dos, cortado por una palabra. */
+function cortoDesb(s, max){ if (s.length <= max) return s; var c = s.slice(0, max - 1), b = c.lastIndexOf(' '); return (b > max * 0.6 ? c.slice(0, b) : c).replace(/[\s,;:.¿¡(«]+$/, '') + '…'; }
+function grupoDesb(g, k){
+  var palabra = g.accion === 'compartir' ? ['pregunta', 'preguntas'] : ['paso', 'pasos'], quedan = g.pasos.filter(function(p){ return !p.hecho; });
+  var libera = g.hecho ? 'ya no queda ninguna parada por esto' : 'libera ' + (g.abiertas === 1 ? '1 tarea' : g.abiertas + ' tareas') + (g.nose ? ' y ' + g.nose + ' que aún no sé cómo están' : '');
+  var meta = [QUIEN_DESB[g.quien], g.esfuerzo, libera].filter(Boolean).map(esc).join(' · ') + (g.cerradas ? ' <span class="nota">(ya se cerraron ' + g.cerradas + ')</span>' : '');
+  var ej = quedan.length ? (quedan.length === 1 ? '' : quedan.length + ' ' + palabra[1] + '. Por ejemplo: ') + '«' + esc(cortoDesb(quedan[0].texto, 90)) + '»' : '';
+  var ver = g.pasos.length ? 'Ver ' + (g.pasos.length === 1 ? 'el ' + palabra[0] : (palabra[0] === 'pregunta' ? 'las ' : 'los ') + g.pasos.length + ' ' + palabra[1]) : 'Ver las tareas';
+  var mandar = g.accion === 'compartir' && quedan.length ? '<div class="desb-acc"><button class="btn btn-lima btn-chico" type="button" data-desb-compartir="' + esc(g.id) + '">Mandar ' + (palabra[0] === 'pregunta' ? 'las ' : 'los ') + palabra[1] + '</button><span class="nota">' + (navigator.share ? 'Se abre para mandarlo por WhatsApp o donde quieras' : 'Se copia el texto') + ', sin números de tarea. Léelo antes de mandarlo.</span></div><pre class="desb-texto" hidden>' + esc(textoCompartir(g)) + '</pre>' : '';
+  return '<li class="desb-g' + (g.hecho ? ' hecho' : '') + '"><details class="desb-d" data-plegado="desb-g-' + esc(g.id) + '"' + (PLEGADO_ABIERTO.has('desb-g-' + g.id) ? ' open' : '') + '>' +
+    '<summary><span class="desb-num mono">' + (k + 1) + '</span><span class="desb-tx"><b>' + esc(g.titulo) + '</b><span class="desb-meta">' + meta + '</span>' + (ej ? '<span class="desb-ej">' + ej + '</span>' : '') + '</span><span class="btn btn-chico desb-ver" aria-hidden="true"><span class="desb-ver-a">' + esc(ver) + '</span><span class="desb-ver-b">Recoger</span></span></summary>' +
+    '<div class="desb-dentro">' + mandar +
+    (g.pasos.length ? '<ol class="desb-pasos">' + g.pasos.map(function(p){ return '<li' + (p.hecho ? ' class="hecho"' : '') + '><span>' + esc(p.texto) + '</span>' + (p.tareas.length ? '<span class="desb-refs">' + p.tareas.map(refDesb).join(' ') + '</span>' : '') + '</li>'; }).join('') + '</ol>' : '') +
+    '<p class="desb-libera"><b>Libera:</b> ' + g.libera.map(refDesb).join(' ') + '</p></div></details></li>';
+}
+function desbloqueaHTML(){
+  var i = tareaDesb(), cab = function(nota){ return '<section class="grupo desb" id="desb"><div class="grupo-cab"><h2>Lo que más desbloquea</h2>' + (nota ? '<span class="nota">' + nota + '</span>' : '') + '</div>'; };
+  DESB_NUMS = new Set(); DESB_GRUPOS = [];
+  if (!i) return cab('se pone al día cada lunes') + '<p class="hoja-aviso">—: todavía no hay en el tablero una lista de lo que más desbloquea.</p></section>';
+  var x = leerDesbloquea(i.body, iso(HOY)), ver = ' <button class="btn btn-chico" type="button" data-tarea="' + i.number + '">Ver la tarea</button>';
+  /* Lo guardado de antes de esto traía la tarea sin texto: no es que no tenga la lista, es que aún no la leí. */
+  if (!x.ok && DESDE_CACHE && !String(i.body || '').trim()) return cab('se pone al día cada lunes') + '<p class="hoja-aviso">—: aún no la he leído; lo que enseño es de la última vez.</p></section>';
+  if (!x.ok) return cab('se pone al día cada lunes') + '<p class="hoja-aviso">—: ' + esc(x.motivo) + '.' + ver + '</p></section>';
+  x.grupos.forEach(function(g){ g.libera.forEach(function(n){ DESB_NUMS.add(n); }); g.pasos.forEach(function(p){ p.tareas.forEach(function(n){ DESB_NUMS.add(n); }); }); });
+  var gs = DESB_GRUPOS = cuentaDesbloquea(x.grupos, estadoDesb);
+  var nota = 'se pone al día cada lunes · ' + (x.edad === 0 ? 'al día hoy' : 'al día el ' + esc(fmtCorta(deIso(x.alDia))));
+  if (!gs.length) return cab(nota) + '<p class="th-nota">Nada parado que se desbloquee de una vez.</p></section>';
+  var vis = gs.slice(0, DESB_VISTOS), resto = gs.slice(DESB_VISTOS);
+  return cab(nota) + '<ol class="desb-lista">' + vis.map(grupoDesb).join('') + '</ol>' +
+    (resto.length ? plegable('desb-mas', 'Ver ' + (resto.length === 1 ? 'otra' : 'otras ' + resto.length), 'Liberan menos', resto.length, '<ol class="desb-lista" start="' + (DESB_VISTOS + 1) + '">' + resto.map(function(g, k){ return grupoDesb(g, k + DESB_VISTOS); }).join('') + '</ol>') : '') +
+    '</section>';
+}
+async function compartirDesb(id, btn){
+  var g = DESB_GRUPOS.filter(function(x){ return x.id === id; })[0]; if (!g) return;
+  var txt = textoCompartir(g), dentro = btn.closest('.desb-dentro'), pre = dentro && $('.desb-texto', dentro);
+  if (navigator.share){
+    try { await navigator.share({ text:txt }); return; }
+    catch (e){ if (e && e.name === 'AbortError') return; } // callado: lo cancelaste tú; si falla por otra cosa, se copia
+  }
+  try { await navigator.clipboard.writeText(txt); btn.textContent = 'Copiado: pégalo en WhatsApp'; setTimeout(function(){ btn.textContent = 'Mandar ' + (g.accion === 'compartir' ? 'las preguntas' : 'los pasos'); }, 2500); }
+  catch (_){ // callado: sin portapapeles se enseña el texto seleccionado, para copiarlo a mano
+    if (pre){ pre.hidden = false; var rg = document.createRange(); rg.selectNodeContents(pre); var sl = getSelection(); sl.removeAllRanges(); sl.addRange(rg); }
+    btn.textContent = 'Seleccionado: cópialo';
+  }
+}
+
 var BANDEJA = null;
 function fichaHTML(t){
   var i = ISSUES.get(t.n), f = i ? fichaDe(i.body) : null;
@@ -2964,12 +3029,12 @@ function pintarTarea(nn){
     '<div id="th-resumen">' + resumenHTML(nn) + '</div>' +
     '<div id="th-propuestas">' + propuestasHTML(nn) + '</div>' +
     '<div class="th-datos">' + datos.map(function(x){ return '<div class="th-dato"><span>' + x[0] + '</span><b>' + x[1] + '</b></div>'; }).join('') + '</div>' +
-    '<div class="th-bloque"><h3>¿Está hecha?</h3><div class="th-acciones">' + (t.hecha ? '<span class="chip" style="background:var(--ok);color:var(--momo-tinta)">' + (t.vista ? cerradaTxt(VISTAS.get(t.n) || {}) : 'Hecha') + '</span>' + (t.vista ? ((VISTAS.get(t.n) || {}).state_reason === 'not_planned' ? '<button class="btn" type="button" data-reabrir="' + t.n + '">Volver a abrirla</button>' : '') : '<button class="btn" type="button" id="th-deshacer">Deshacer</button>') : (t.tipo === 'foco' || t.tipo === 'ideas') ? '<span class="th-nota" style="border:0;margin:0;padding:0">' + (t.tipo === 'foco' ? 'La tarea del foco la cierran las sesiones a final de mes.' : 'El cajón de ideas no se cierra: se vacía.') + '</span>' : '<button class="btn btn-lima" type="button" id="th-hecha">' + ico('check') + 'Marcar hecha</button>' + botonQuitar(t)) + '</div>' + notaNoQuitar(t) + '</div>' +
-    (t.hecha ? '' : '<div class="th-bloque" id="th-aplazar"><h3>Aplazar</h3><div class="fila-fechas">' +
+    '<div class="th-bloque"><h3>¿Está hecha?</h3><div class="th-acciones">' + (t.hecha ? '<span class="chip" style="background:var(--ok);color:var(--momo-tinta)">' + (t.vista ? cerradaTxt(VISTAS.get(t.n) || {}) : 'Hecha') + '</span>' + (t.vista ? ((VISTAS.get(t.n) || {}).state_reason === 'not_planned' ? '<button class="btn" type="button" data-reabrir="' + t.n + '">Volver a abrirla</button>' : '') : '<button class="btn" type="button" id="th-deshacer">Deshacer</button>') : (t.tipo === 'foco' || t.tipo === 'ideas' || t.tipo === 'desbloquea') ? '<span class="th-nota" style="border:0;margin:0;padding:0">' + (t.tipo === 'foco' ? 'La tarea del foco la cierran las sesiones a final de mes.' : t.tipo === 'desbloquea' ? 'Es la lista de «Lo que más desbloquea»: no se cierra, la pone al día una sesión cada lunes.' : 'El cajón de ideas no se cierra: se vacía.') + '</span>' : '<button class="btn btn-lima" type="button" id="th-hecha">' + ico('check') + 'Marcar hecha</button>' + botonQuitar(t)) + '</div>' + notaNoQuitar(t) + '</div>' +
+    (t.hecha || t.tipo === 'desbloquea' ? '' : '<div class="th-bloque" id="th-aplazar"><h3>Aplazar</h3><div class="fila-fechas">' +
       [[hoy7, 'Mañana'], [lunes, 'El lunes'], [semana, 'En una semana'], [finMes, 'Fin de mes']].map(function(x){ return '<button class="btn btn-chico" type="button" data-aplazar="' + iso(x[0]) + '">' + x[1] + ' <span class="mono" style="opacity:.7">' + fmtCorta(x[0]) + '</span></button>'; }).join('') +
       '<span class="otra-fecha"><label class="oculto" for="th-fecha">Otra fecha</label><input type="date" id="th-fecha" min="' + iso(HOY) + '" max="' + (HOY.getFullYear() + 3) + '-12-31" value="' + (t.f && !t.f.sinDia ? iso(t.f.d) : '') + '"><button class="btn btn-chico" type="button" id="th-fecha-ok">Aplazar a ese día</button></span></div></div>' +
     '<div class="th-bloque"><h3>Urgencia</h3><div class="seg" role="group" aria-label="Urgencia">' + [['urgente','Urgente'],['pronto','Pronto'],['algun-dia','Algún día']].map(function(x){ return '<button type="button" data-urg="' + x[0] + '" aria-pressed="' + (t.urgencia === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div></div>') +
-    (t.hecha || t.tipo === 'foco' || t.tipo === 'ideas' || t.agente ? '' : '<div class="th-bloque"><h3>Que la haga Claude</h3>' + (t.enMarcha
+    (t.hecha || t.tipo === 'foco' || t.tipo === 'ideas' || t.tipo === 'desbloquea' || t.agente ? '' : '<div class="th-bloque"><h3>Que la haga Claude</h3>' + (t.enMarcha
       ? '<div class="th-acciones"><span class="chip ia">Claude está en ello</span></div><p class="th-nota">La está haciendo la rutina «Hazla ya». Cuando acabe, lo dice en la tarea.</p>'
       : t.hazla
       ? '<div class="th-acciones"><span class="chip ia">Pedido: Claude la hará</span><button class="btn btn-chico" type="button" data-hazla-quitar="' + t.n + '">Ya no</button></div><p class="th-nota">' + (RUTINA_HAZLA ? 'La recoge la rutina «Hazla ya» de Claude en la nube, con las reglas de siempre. Cómo va, en «Pedido a Claude» (en Hoy).' : 'Queda apuntado en la tarea. Todavía no hay quien lo recoja (falta poner la rutina): sigue en lo tuyo.') + '</p>'
@@ -3066,9 +3131,9 @@ function accionTu(t, tipo){
   var b = '';
   if (tipo === 'decidir') b = t.decidir && !t.dec ? '<button class="btn btn-lima btn-chico" type="button" data-tu-decidir="' + t.n + '">Decidir ahora</button>' : '<button class="btn btn-chico" type="button" data-tu-escribir="">Escribir lo que decides</button>';
   else if (tipo === 'ok') b = '<button class="btn btn-lima btn-chico" type="button" data-tu-escribir="OK, adelante.">Dar el OK</button>';
-  else if (tipo === 'hazla') b = t.tipo === 'foco' || t.tipo === 'ideas' || t.agente ? '' : t.enMarcha ? '<span class="chip ia">Claude está en ello</span>' : t.hazla ? '<span class="chip ia">Ya se lo pediste</span>' : '<button class="btn btn-lima btn-chico" type="button" data-tu-hazla="' + t.n + '">🚀 Hazla ya</button>';
+  else if (tipo === 'hazla') b = t.tipo === 'foco' || t.tipo === 'ideas' || t.tipo === 'desbloquea' || t.agente ? '' : t.enMarcha ? '<span class="chip ia">Claude está en ello</span>' : t.hazla ? '<span class="chip ia">Ya se lo pediste</span>' : '<button class="btn btn-lima btn-chico" type="button" data-tu-hazla="' + t.n + '">🚀 Hazla ya</button>';
   else if (tipo === 'aplazar') b = '<button class="btn btn-chico" type="button" data-tu-ir="th-aplazar">Aplazar</button>';
-  else if (tipo === 'hecha') b = t.tipo === 'foco' || t.tipo === 'ideas' ? '' : '<button class="btn btn-lima btn-chico" type="button" data-tu-hecha="' + t.n + '">' + ico('check') + 'Marcar hecha</button>';
+  else if (tipo === 'hecha') b = t.tipo === 'foco' || t.tipo === 'ideas' || t.tipo === 'desbloquea' ? '' : '<button class="btn btn-lima btn-chico" type="button" data-tu-hecha="' + t.n + '">' + ico('check') + 'Marcar hecha</button>';
   else if (tipo === 'recado') b = '<button class="btn btn-chico" type="button" data-ir="hoja">Ver la hoja</button>';
   return b ? '<div class="res-accion">' + b + '</div>' : '';
 }
@@ -3346,7 +3411,7 @@ var QUITADAS = new Map(); /* nn → { i, cuando, enCurso, cerrada } */
 function noQuitar(t){ return motivoNoQuitar(t, INTERNAS()); }
 function botonQuitar(t){ return noQuitar(t) ? '' : '<button class="btn th-quitar" type="button" data-quitar="' + t.n + '" title="Se cierra como «no se hace». Se puede deshacer.">Quitar: no se hace</button>'; }
 function notaNoQuitar(t){
-  if (t.hecha || t.tipo === 'foco' || t.tipo === 'ideas') return '';
+  if (t.hecha || t.tipo === 'foco' || t.tipo === 'ideas' || t.tipo === 'desbloquea') return '';
   var m = noQuitar(t); return m ? '<p class="th-nota">No se puede quitar. ' + esc(m) + '</p>' : '';
 }
 async function quitarDelTablero(nn, btn){
@@ -3729,6 +3794,7 @@ document.addEventListener('click', function(e){
   if (e.target.closest('[data-avance-releer]')){ leerAvance(true); return; }
   if (e.target.closest('[data-claude-releer]')){ leerPedidosPanel(true); return; }
   if (e.target.closest('[data-hoja-releer]')){ leerHojaPanel(true); return; }
+  if ((el = e.target.closest('[data-desb-compartir]'))){ compartirDesb(el.dataset.desbCompartir, el); return; }
   if ((el = e.target.closest('[data-hoja-copiar]'))){ var rh = itemHoja(el.dataset.hojaCopiar); if (rh.x){ var bt = el; (navigator.clipboard ? navigator.clipboard.writeText(rh.x.msg) : Promise.reject()).then(function(){ bt.textContent = 'Copiado'; }, function(){ var pre = bt.previousElementSibling, rg = document.createRange(); rg.selectNodeContents(pre); var sl = getSelection(); sl.removeAllRanges(); sl.addRange(rg); bt.textContent = 'Seleccionado: cópialo'; }); setTimeout(function(){ bt.textContent = 'Copiar el texto'; }, 2500); } return; }
   if ((el = e.target.closest('#th-hazla-ok'))){ hazlaYa(ruta.tarea, el); return; }
   if ((el = e.target.closest('[data-salud-mirar]'))){ mirarSaludAhora(el); return; }
@@ -3822,7 +3888,7 @@ function recortar(i){
   /* GitHub da «null» de texto a una tarea que solo tiene título: es un texto vacío, no «no se sabe»
      (revisor, 3-dic: una sola así apagaba «En ello» en todo el panel). Lo ya recortado trae ''. */
   if (i.body === null) i = Object.assign({}, i, { body:'' });
-  var l = nombresEtq(i), conTexto = l.indexOf(ETQ.foco) >= 0 || l.indexOf(ETQ.ideas) >= 0 || l.indexOf(ETQ.decidir) >= 0 || i.title === TITULO_ROJO || l.indexOf(ETQ.agente) >= 0 || String(i.title || '').indexOf(TITULO_HOJA) === 0;
+  var l = nombresEtq(i), conTexto = l.indexOf(ETQ.foco) >= 0 || l.indexOf(ETQ.ideas) >= 0 || l.indexOf(ETQ.desbloquea) >= 0 || l.indexOf(ETQ.decidir) >= 0 || i.title === TITULO_ROJO || l.indexOf(ETQ.agente) >= 0 || String(i.title || '').indexOf(TITULO_HOJA) === 0;
   return { number:i.number, title:i.title, labels:l, state:i.state, state_reason:i.state_reason || null, created_at:i.created_at || null, updated_at:i.updated_at, closed_at:i.closed_at || null, body:conTexto ? (i.body || '') : '',
     ultimo:i.ultimo === undefined ? undefined : (l.indexOf(ETQ.decidir) >= 0 || l.indexOf('espera: jota') >= 0 ? resumenUltimo(i.ultimo) : null),
     esperaDesde:i.esperaDesde || null, decidirDesde:i.decidirDesde || null,
@@ -4002,7 +4068,7 @@ function marcarRefs(){
     var n = REFS_COLA.shift(); REFS_VAN++;
     TAB.tarea(n).then(function(x){ REFS.set(this, x && x.state ? { state:x.state, pull_request:!!x.pull_request } : { fallo:Date.now() }); }.bind(n),
       function(){ REFS.set(this, { fallo:Date.now() }); /* sin red o con error no se marca nada (no se dice «cerrada» sin saberlo); se vuelve a preguntar pasados 2 minutos */ }.bind(n))
-      .then(function(){ REFS_VAN--; marcarRefs(); }, function(){ REFS_VAN--; }); // callado: el contador siempre vuelve; lo que no se sabe, no se marca
+      .then(function(){ REFS_VAN--; marcarRefs(); desbSupo(this); }.bind(n), function(){ REFS_VAN--; }); // callado: el contador siempre vuelve; lo que no se sabe, no se marca
   }
 }
 /* Al llegar una lectura nueva, se vuelve a mirar lo que estaba sin marcar (los que fallaron, tras 2 min). */

@@ -24,7 +24,9 @@ export const ETQ = {
   fecha:'⏰ con fecha', decidir:'🗳️ para decidir', sinTi:'🤖 sin ti', compartido:'⚠️ compartido',
   ideas:'💡 ideas', foco:'🎯 foco', buzon:'📥 buzon', hazla:'🚀 hazla ya', enMarcha:'🚀 en marcha', agente:'🤖 agente',
   /* Lo que espera el OK de Jota y lo ya publicado (5-dic, #794): las ponen las sesiones, nunca el panel. */
-  esperaOk:'✋ espera tu OK', publicado:'✅ publicado'
+  esperaOk:'✋ espera tu OK', publicado:'✅ publicado',
+  /* La tarea fija de «Lo que más desbloquea» (6-dic): la escribe la IA, el panel solo la lee. */
+  desbloquea:'🔓 desbloquea'
 };
 const URGENCIAS = ['urgente', 'pronto', 'algun-dia'];
 
@@ -63,7 +65,7 @@ export function tareaDeIssue(issue){
     agente:l.includes(ETQ.agente),
     compartido:l.includes(ETQ.compartido),
     talla:talla ? talla.replace(/^talla:\s*/, '') : null,
-    tipo:l.includes(ETQ.ideas) ? 'ideas' : l.includes(ETQ.foco) ? 'foco' : /^Comprobar/i.test(resto) ? 'comprobar' : 'tarea',
+    tipo:l.includes(ETQ.ideas) ? 'ideas' : l.includes(ETQ.foco) ? 'foco' : l.includes(ETQ.desbloquea) ? 'desbloquea' : /^Comprobar/i.test(resto) ? 'comprobar' : 'tarea',
     actualizada:String(issue.updated_at || '').slice(0, 10),
     cerrada:issue.state === 'closed' ? String(issue.closed_at || '').slice(0, 10) : null,
     etiquetas:l
@@ -837,6 +839,111 @@ export function visitaDesde(ahora, ultima, desdeAntes){
   if (ahora - ultima > HUECO_VISITA) return ultima;
   return desdeAntes > 0 && desdeAntes <= ultima ? desdeAntes : null;
 }
+/* ---------- «Lo que más desbloquea» (Jota, 6-dic) ----------
+   Muchas tareas paradas se desbloquean con lo mismo (una charla con Molina, una tarde con el móvil, unos
+   recados). Una sesión las junta y deja el resultado en una tarea fija con la etiqueta «🔓 desbloquea»,
+   entre <!-- desbloquea:inicio --> y <!-- desbloquea:fin -->, como JSON (si quiere, en un bloque ```json):
+     { "version":1, "al_dia":"2026-12-06", "grupos":[ { "id":"charla-molina", "titulo":"Una charla con Molina",
+       "quien":"molina", "esfuerzo":"media hora", "libera":[8,9,362], "pasos":[ { "texto":"¿…?", "tareas":[8,9] } ],
+       "accion":"compartir" } ] }
+   El panel no agrupa nada: lo lee ENTERO O NADA (un campo que no es del formato y no se pinta ningún grupo,
+   con el motivo), y con más de 10 días, tampoco. El texto es de la IA: se escapa todo al pintarlo. */
+export const QUIEN_DESB = { molina:'Molina', jota:'Tú', javi:'Javi', asesor:'El asesor', cacharro:'Un aparato', otro:'Otra persona' };
+export const DESB_MAX_DIAS = 10, DESB_MAX_GRUPOS = 8;
+/* Topes holgados a propósito (revisor, 6-dic): se lee entero o nada, y una frase un poco larga no puede
+   dejar Decisiones con «—» toda la semana. Solo frenan lo que no es una lista. */
+const DESB_INI = '<!-- desbloquea:inicio -->', DESB_FIN = '<!-- desbloquea:fin -->';
+function diaIso(s){ const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || '')); if (!m) return null; const d = Date.UTC(+m[1], +m[2] - 1, +m[3]); return new Date(d).toISOString().slice(0, 10) === s ? d : null; }
+function numsDesb(a, max){
+  if (!Array.isArray(a) || a.length > max) return null;
+  const out = [];
+  for (const n of a){ if (!Number.isInteger(n) || n < 1 || n > 999999) return null; if (out.indexOf(n) < 0) out.push(n); }
+  return out;
+}
+function textoDesb(s, max, vacio){
+  if (s == null) return vacio ? '' : null;
+  if (typeof s !== 'string') return null;
+  s = s.replace(/\s+/g, ' ').trim();
+  return (!s && !vacio) || s.length > max ? null : s;
+}
+/* hoy: «AAAA-MM-DD» del día de Jota. Devuelve { ok:true, alDia, edad, grupos } o { ok:false, motivo }. */
+export function leerDesbloquea(body, hoy){
+  const s = String(body || ''), i = s.indexOf(DESB_INI), f = s.indexOf(DESB_FIN);
+  if (i < 0 && f < 0) return { ok:false, motivo:'la tarea todavía no trae la lista' };
+  if (i < 0 || f < i || s.indexOf(DESB_INI, i + 1) >= 0 || s.indexOf(DESB_FIN, f + 1) >= 0) return { ok:false, motivo:'la lista está mal cerrada en la tarea' };
+  let dentro = s.slice(i + DESB_INI.length, f).trim();
+  const cod = /^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n?```$/.exec(dentro);
+  if (cod) dentro = cod[1];
+  let j;
+  try { j = JSON.parse(dentro); } catch (_) { return { ok:false, motivo:'la lista no se entiende (está mal escrita)' }; }
+  const mal = que => ({ ok:false, motivo:'la lista no se entiende: ' + que });
+  if (!j || typeof j !== 'object' || Array.isArray(j)) return mal('no es una ficha');
+  if (j.version !== 1) return mal('es de otra versión');
+  const dAl = diaIso(j.al_dia), dHoy = diaIso(hoy);
+  if (dAl == null) return mal('no dice qué día se puso al día');
+  const edad = dHoy == null ? null : Math.round((dHoy - dAl) / 864e5);
+  if (edad != null && edad < -1) return mal('dice que se puso al día en el futuro');
+  if (!Array.isArray(j.grupos)) return mal('no trae grupos');
+  if (j.grupos.length > DESB_MAX_GRUPOS) return mal('trae ' + j.grupos.length + ' grupos y como mucho son ' + DESB_MAX_GRUPOS);
+  const ids = new Set(), grupos = [];
+  for (let k = 0; k < j.grupos.length; k++){
+    const g = j.grupos[k], n = 'el grupo ' + (k + 1);
+    if (!g || typeof g !== 'object' || Array.isArray(g)) return mal(n + ' no es un grupo');
+    if (typeof g.id !== 'string' || !g.id.trim() || g.id.length > 80 || ids.has(g.id)) return mal(n + ' no tiene un nombre interno válido');
+    ids.add(g.id);
+    const titulo = textoDesb(g.titulo, 300);
+    if (!titulo) return mal(n + ' no tiene título');
+    if (!Object.prototype.hasOwnProperty.call(QUIEN_DESB, g.quien)) return mal(n + ' no dice de quién depende');
+    const esfuerzo = textoDesb(g.esfuerzo, 120, true);
+    if (esfuerzo == null) return mal(n + ' tiene mal lo que cuesta');
+    const libera = numsDesb(g.libera, 300);
+    if (!libera || !libera.length) return mal(n + ' no dice qué tareas libera');
+    if (g.pasos != null && (!Array.isArray(g.pasos) || g.pasos.length > 60)) return mal(n + ' tiene mal los pasos');
+    const pasos = [];
+    for (const p of g.pasos || []){
+      if (!p || typeof p !== 'object' || Array.isArray(p)) return mal(n + ' tiene un paso que no es un paso');
+      const texto = textoDesb(p.texto, 2000), tareas = p.tareas == null ? [] : numsDesb(p.tareas, 60);
+      if (!texto || !tareas) return mal(n + ' tiene un paso mal escrito');
+      pasos.push({ texto, tareas });
+    }
+    if (g.accion != null && g.accion !== 'compartir') return mal(n + ' pide una acción que el panel no sabe hacer');
+    grupos.push({ id:g.id, titulo, quien:g.quien, esfuerzo:esfuerzo || null, libera, pasos, accion:g.accion || null });
+  }
+  if (edad != null && edad > DESB_MAX_DIAS) return { ok:false, viejo:true, alDia:j.al_dia, edad, motivo:'se puso al día hace ' + edad + ' días y con más de ' + DESB_MAX_DIAS + ' ya no me fío' };
+  return { ok:true, alDia:j.al_dia, edad, grupos };
+}
+/* Cuántas libera cada grupo, según cómo esté cada tarea: estado(n) → 'abierta' | 'cerrada' | 'otra' | null.
+   Las cerradas NO cuentan (la cifra baja sola al avanzar); las que no se sabe cómo están, aparte. Ordenados
+   de más a menos (a igualdad, como vinieron); los que ya no liberan nada, al final y marcados. */
+export function cuentaDesbloquea(grupos, estado){
+  return (grupos || []).map((g, k) => {
+    let abiertas = 0, cerradas = 0, nose = 0;
+    g.libera.forEach(n => { const e = estado(n); if (e === 'abierta') abiertas++; else if (e === 'cerrada') cerradas++; else if (e !== 'otra') nose++; });
+    const pasos = g.pasos.map(p => ({ texto:p.texto, tareas:p.tareas, hecho:p.tareas.length > 0 && p.tareas.every(n => estado(n) === 'cerrada') }));
+    /* «Ya no queda nada» solo si se sabe: alguna cerrada y ninguna abierta ni por saber. */
+    return Object.assign({}, g, { pasos, abiertas, cerradas, nose, hecho:abiertas === 0 && nose === 0 && cerradas > 0, orden:k });
+  /* Se ordena solo por lo que se sabe abierto: lo que no se sabe no sube a nadie (revisor, 6-dic). */
+  }).sort((a, b) => (a.hecho - b.hecho) || (b.abiertas - a.abiertas) || (a.orden - b.orden));
+}
+/* Lo que se manda (WhatsApp o donde sea): el título y los pasos que quedan, sin números de tarea (también
+   los que la IA dejó dentro del texto: «(#362)», «la #8»). Los nombres no se pueden saber: Jota lo lee antes. */
+export function sinNumerosTarea(s){
+  const REFS = '#\\d+(?:\\s*(?:,|y|e|/|-)\\s*#\\d+)*';
+  return String(s || '')
+    /* «(#8, #9)», «(tareas #8 y #9)»: fuera entero */
+    .replace(new RegExp('\\s*\\(\\s*(?:(?:las?|los?|el|tareas?)\\s+)?' + REFS + '\\s*\\)', 'gi'), '')
+    /* «lo de la #362», «las #4 y #5»: «eso», para que la frase se siga entendiendo */
+    .replace(new RegExp('(^|[^\\p{L}\\p{N}])(?:las?|los?|el|tareas?)\\s+' + REFS, 'giu'), '$1eso')
+    /* cualquier otro «#8», donde esté */
+    .replace(new RegExp(REFS, 'g'), '')
+    .replace(/\(\s*\)|«\s*»|"\s*"/g, '')
+    .replace(/([¿¡«(])\s+/g, '$1').replace(/\s+([?!.,;:)»])/g, '$1')
+    .replace(/^[\s:;,.\-–—]+/, '').replace(/\s{2,}/g, ' ').trim();
+}
+export function textoCompartir(g){
+  const quedan = g.pasos.filter(p => !p.hecho);
+  return sinNumerosTarea(g.titulo) + '\n\n' + quedan.map((p, k) => (k + 1) + '. ' + sinNumerosTarea(p.texto)).join('\n');
+}
 export function activoPedido(x){ return x.estado === 'espera' || x.estado === 'marcha'; }
 export function cuandoPedido(x){ return (x.fin && x.fin.cuando) || x.cerrada || x.pedido || ''; }
 /* Junta lo leído (sin repetir: gana lo que trae comentarios), quita lo cancelado y lo que acabó hace
@@ -1466,6 +1573,7 @@ export function motivoNoQuitar(t, internas){
   if (t.hecha || t.vista) return 'Ya está cerrada.';
   if (t.tipo === 'foco') return 'La tarea del foco no se quita: la cierran las sesiones a final de mes.';
   if (t.tipo === 'ideas') return 'El cajón de ideas no se quita: se vacía.';
+  if (t.tipo === 'desbloquea') return 'Es la lista de «Lo que más desbloquea»: la pone al día una sesión cada lunes.';
   if (+t.n === TAREA_NOCHE) return 'Es el diario del turno de noche: lo escriben las rutinas.';
   if (+t.n === TAREA_SEO) return 'Ahí llega cada semana el informe de Google.';
   if ((internas || []).indexOf(+t.n) >= 0 || +t.n === TAREA_INFORMES) return 'La usa el panel por dentro.';
