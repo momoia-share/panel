@@ -8,6 +8,7 @@ import { PRODUCTOS, URL_TABLERO, MESES, MESES_L, ETQ, tareaDeIssue, parseFecha a
 import { crearTablero, llaveValida } from './tablero.js';
 import { AGENTES, PUEDE } from './agentes.js';
 import { listaPedidos, activoPedido, cuandoPedido, siguientePasada, pasadasDesde, leerPedido, leerEsperaOk, visitaDesde } from './modelo.js';
+import { productoMayor, rachaLunes, hojasDeBusqueda } from './modelo.js';
 /* Motion (motion.dev), la versión pequeña: solo para que las filas que cambian de sitio se vean ir a su
    sitio nuevo (moverFilas) y el cambio de pantalla en los navegadores sin transiciones de vista. Lo hace
    scripts/rehacer-motion.mjs; la guarda 12 vigila su huella. */
@@ -589,6 +590,145 @@ function escribiendo(){ var e = document.createElement('div'); e.className = 'es
    animaciones especiales de producto y justo debajo un botón estético y grande que esconda y muestre el parte».
    Todos en Lottie (regla de la 768), con el gesto de su producto (el mismo dibujo que las webs: lottie.js).
    Abierto o cerrado se recuerda en este aparato (E.parteAbierto). Mientras se lee el tablero, se ve la lectura. */
+/* ================= los detalles de juego (Jota, 6-dic: «sí, hazlo así») =================
+   Premian avanzar, no hacer mucho: nada de puntos, niveles ni medallas. Tres cosas, en sitios que ya existían:
+   - La fiesta: cuando un grupo de «Lo que más desbloquea» queda hecho, o una meta del foco llega a todas
+     cerradas, sale arriba de su sección con el Momo del producto haciendo su gesto. Una vez por cosa y aparato:
+     se da por vista cuando se ve de verdad (vigilarFiestas), no al pintarla; durante esa visita se queda, y la
+     próxima ya no sale. Si deja de valer en la misma visita («Deshacer»), se olvida y saldrá cuando vuelva a valer.
+   - El «Siguiente» de cada meta del foco: la primera tarea abierta de su lista.
+   - La racha de los lunes: semanas seguidas con la hoja hecha (rachaLunes, en modelo.js), arriba de «La hoja»
+     y en «La semana en números». */
+var CLAVE_FIESTAS = 'panel-fiestas', FIESTA_VISITA = new Set(), FIESTA_SEC = null, FIESTA_ARRIBA = true, OBS_FIESTA = null;
+function fiestasHechas(){ try { var l = JSON.parse(localStorage.getItem(CLAVE_FIESTAS) || '[]'); return Array.isArray(l) ? l : []; } catch (_){ return []; } } // callado: sin lo guardado, la fiesta sale otra vez (no se pierde nada)
+function guardarFiestas(l){ try { localStorage.setItem(CLAVE_FIESTAS, JSON.stringify(l.slice(-300))); } catch (_) {} } // callado: si no se puede guardar, saldrá otra vez la próxima visita
+/* Las que tocan: las que ya salieron en esta visita (al releer el tablero la sección se pinta de nuevo y la
+   fiesta no se va de golpe) y, como mucho hasta tres, las que aún no se han visto en este aparato. Una nueva
+   solo entra si Jota está arriba de la sección (FIESTA_ARRIBA): meterla encima de lo que lee lo empujaría.
+   Solo con lo leído ahora: con lo guardado de la última vez (sin conexión) no se celebra nada. */
+function fiestasPendientes(l, pref){
+  if (DESDE_CACHE) return [];
+  var ya = fiestasHechas(), claves = l.map(function(f){ return f.k; });
+  /* Lo que se celebró en esta visita y ya no vale («Deshacer»): se olvida, para que salga cuando vuelva a valer. */
+  var olvidar = Array.from(FIESTA_VISITA).filter(function(k){ return k.indexOf(pref) === 0 && claves.indexOf(k) < 0; });
+  if (olvidar.length){ olvidar.forEach(function(k){ FIESTA_VISITA.delete(k); }); guardarFiestas(ya.filter(function(k){ return olvidar.indexOf(k) < 0; })); }
+  var out = l.filter(function(f){ return FIESTA_VISITA.has(f.k); });
+  l.forEach(function(f){ if (out.length < 3 && FIESTA_ARRIBA && !FIESTA_VISITA.has(f.k) && ya.indexOf(f.k) < 0){ FIESTA_VISITA.add(f.k); out.push(f); } });
+  return out;
+}
+/* Se da por vista cuando se ve al menos media fiesta y no la tapa una ficha; entonces, si hay movimiento, entra
+   con su animación (antes, fuera de la pantalla, la animación corría sin que nadie la viera). */
+function vigilarFiestas(){
+  var fs = $$('.fiesta[data-fk]:not(.vista)'); if (!fs.length) return;
+  function ver(el){
+    if (!$('#capa-tarea').hidden) return false;
+    var l = fiestasHechas(); if (l.indexOf(el.dataset.fk) < 0) guardarFiestas(l.concat([el.dataset.fk]));
+    el.classList.add('vista'); if (MOV()) el.classList.add('nueva');
+    return true;
+  }
+  if (typeof IntersectionObserver !== 'function'){ fs.forEach(ver); return; }
+  if (OBS_FIESTA) OBS_FIESTA.disconnect();
+  OBS_FIESTA = new IntersectionObserver(function(es){ es.forEach(function(x){ if (x.isIntersecting && ver(x.target)) OBS_FIESTA.unobserve(x.target); }); }, { threshold:.5 });
+  fs.forEach(function(f){ OBS_FIESTA.observe(f); });
+}
+function momoDeProducto(p){
+  var x = MOMOS_PROD.filter(function(y){ return y.id === p; })[0];
+  return x ? { c:colorP(x.id), gesto:x.propio } : { c:'var(--lima)', gesto:'bombilla' };
+}
+function prodDeNum(n){ var t = T(n); if (t) return t.producto; var i = ISSUES.get(+n) || CERRADAS.get(+n) || VISTAS.get(+n); return i ? tareaDeIssue(i).producto : null; }
+/* Una fiesta: f = { k, titulo, linea, prod }. El Momo aparece haciendo el gesto de su producto (con Lottie);
+   sin movimiento, quieto y contento. El confeti es solo de adorno y solo la primera vez que se pinta. */
+function fiestaHTML(f){
+  var mp = momoDeProducto(f.prod), visto = fiestasHechas().indexOf(f.k) >= 0;
+  /* El Momo de MomoIA es lima: sobre el lima de la fiesta solo se le veía el borde (revisor, 6-dic). */
+  return '<div class="fiesta' + (visto ? ' vista' : '') + (mp.gesto === 'bombilla' ? ' de-momoia' : '') + '" role="status" data-fk="' + esc(f.k) + '"><span class="conf" aria-hidden="true"><i></i><i></i><i></i><i></i></span>' +
+    momo(mp.c, 64, { estado:'contenta', lottie:mp.gesto, propio:mp.gesto, vida:true, clave:'fiesta-' + f.k }) +
+    '<div><b>' + esc(f.titulo) + '</b><p>' + f.linea + '</p></div></div>';
+}
+function fiestasHTML(l, pref){ var p = fiestasPendientes(l, pref); return p.length ? '<div class="fiestas">' + p.map(fiestaHTML).join('') + '</div>' : ''; }
+/* El «Siguiente» de una meta: la primera tarea abierta de su lista (la de «Las tareas de cada meta»; si no la
+   hay, las que nombra la ficha). Si alguna de antes no se sabe cómo está, no se adivina: null y se dice. */
+function siguienteMeta(x){
+  /* Primero la lista de la meta, en su orden; después, las que solo nombra la ficha. */
+  var l = (x.m.lista || []).concat(x.m.tareas.filter(function(nn){ return (x.m.lista || []).indexOf(nn) < 0; }));
+  for (var k = 0; k < l.length; k++){
+    var nn = l[k], t = T(nn);
+    if (t && !t.hecha) return { t:t };
+    /* Abierta, pero no está en lo leído (se abrió después de leer): solo se sabe su número. */
+    if (!t && FOCO_EST.get(nn) === 'abierta') return { n:nn };
+    if (!t && !HECHAS_DATOS.has(nn) && FOCO_EST.get(nn) !== 'cerrada') return { nose:true };
+  }
+  return null;
+}
+function siguienteHTML(x){
+  if (x.total && !x.dudas && x.hechas === x.total) return '';
+  var s = siguienteMeta(x);
+  if (!s) return '';
+  if (s.nose) return '<div class="m-sig">Siguiente: — <span>(no sé cómo están algunas de sus tareas)</span></div>';
+  if (s.n) return '<div class="m-sig">Siguiente: <a class="enlace" href="' + TABLERO(s.n) + '" target="_blank" rel="noopener noreferrer">la tarea ' + s.n + '</a></div>';
+  return '<div class="m-sig">Siguiente: <button class="enlace" type="button" data-tarea="' + s.t.n + '">' + esc(s.t.t) + '</button></div>';
+}
+function fiestasFoco(ms){
+  return fiestasHTML(ms.filter(function(x){ return x.total > 0 && !x.dudas && x.hechas === x.total; }).map(function(x){
+    /* «Cerradas», no «hechas»: una cerrada como «no se hace» también cuenta en el marcador (revisor, 6-dic). */
+    return { k:'meta:' + D.foco.n + ':' + x.m.t.toLowerCase(), titulo:'¡Meta cumplida! «' + x.m.t + '»', linea:(x.total === 1 ? 'Cerrada su única tarea.' : 'Cerradas las ' + x.total + ' tareas de la meta.'), prod:productoMayor(x.ns, prodDeNum) };
+  }), 'meta:');
+}
+function fiestasDesb(gs, idTarea){
+  return fiestasHTML(gs.filter(function(g){ return g.hecho; }).map(function(g){
+    var nums = g.libera.slice(); g.pasos.forEach(function(p){ p.tareas.forEach(function(n){ if (nums.indexOf(n) < 0) nums.push(n); }); });
+    return { k:'desb:' + idTarea + ':' + g.id, titulo:'¡Hecho! «' + g.titulo + '»', linea:(g.cerradas === 1 ? 'Queda libre <b>1 tarea</b>.' : 'Quedan libres <b>' + g.cerradas + ' tareas</b>.'), prod:productoMayor(nums, prodDeNum) };
+  }), 'desb:');
+}
+
+/* ---------- la racha de los lunes ---------- */
+var RCH = { hojas:null, error:null, cuando:0, leyendo:null };
+async function leerRacha(forzar){
+  /* «leyendo» es la generación: una lectura de antes de desconectar no frena la de después (revisor, 6-dic). */
+  if (!TAB || RCH.leyendo === GEN || (!forzar && (RCH.hojas || RCH.error) && Date.now() - RCH.cuando < (RCH.error ? 60000 : 600000))) return;
+  var gen = RCH.leyendo = GEN, tab = TAB;
+  try {
+    var l = hojasDeBusqueda(await tab.hojas());
+    /* Una hoja con más de 100 comentarios no vino entera: sus comentarios, aparte. */
+    await Promise.all(l.filter(function(h){ return h.ids && h.hechos == null; }).map(function(h){
+      return tab.comentarios(h.n).then(function(cs){ var e = estadoHoja(cs); h.hechos = h.ids.filter(function(id){ return e[id] && e[id].hecho; }).length; });
+    }));
+    if (gen !== GEN) return;
+    RCH.hojas = l; RCH.error = null;
+  }
+  catch (e){ if (gen !== GEN) return; RCH.error = e.message || 'error'; }
+  finally { if (RCH.leyendo === gen) RCH.leyendo = null; }
+  RCH.cuando = Date.now();
+  pintarCifras();
+  /* Mientras «Leyendo lo que ya marcaste», no: repintar volvería a pedir los comentarios de la hoja. */
+  if (ruta.sec === 'hoja' && ruta.tarea == null && (HJ.estado || HJ.error || !tareaHoja())) pintarHoja();
+}
+/* La hoja abierta, con lo marcado que ya se leyó aquí (es más fresco que el buscador, que tarda en ver lo
+   recién guardado). */
+function racha(){
+  if (!RCH.hojas) return null;
+  var l = RCH.hojas.map(function(h){
+    if (HJ.n === h.n && HJ.estado && h.ids) return Object.assign({}, h, { hechos:h.ids.filter(function(id){ return HJ.estado[id] && HJ.estado[id].hecho; }).length });
+    return h;
+  });
+  return rachaLunes(l, Date.now());
+}
+function fechaLunes(k){ var p = k.split('-'); return +p[2] + '/' + +p[1]; }
+function rachaHTML(){
+  var cab = '<section class="grupo racha-bloque" id="racha"><div class="grupo-cab"><h2>La racha de los lunes</h2><span class="nota">Semanas seguidas con la hoja hecha</span></div>';
+  if (!RCH.hojas) return cab + '<p class="hoja-aviso">' + (RCH.error ? '—: no he podido leer las hojas de otras semanas (' + esc(RCH.error) + '). <button class="btn btn-chico" type="button" data-racha-releer>Probar otra vez</button>' : 'Leyendo las hojas de otras semanas…') + '</p></section>';
+  var r = racha();
+  if (!r.ok) return cab + '<p class="hoja-aviso">—: ' + esc(r.motivo) + '.</p></section>';
+  var vis = r.semanas.slice(-8), ETQ_R = { hecha:'hecha', curso:'esta semana', comodin:'comodín', fallo:'sin hacer' };
+  return cab + '<div class="racha-fila"><span class="racha-num mono">' + r.racha + '</span><span>' + (r.racha === 1 ? 'lunes seguido' : 'lunes seguidos') + ' · tu mejor racha: ' + r.mejor + '</span></div>' +
+    '<ol class="racha-sem">' + vis.map(function(s){
+      var tit = 'Semana del ' + fechaLunes(s.lunes) + ': ' + (s.hoja ? (s.estado === 'hecha' ? 'hoja hecha' : s.hechos + ' de ' + s.total + ' recados') : 'sin hoja') + (s.estado === 'comodin' ? ' (gastó el comodín del mes)' : '');
+      return '<li class="' + s.estado + '" title="' + esc(tit) + '"><span class="rs-caja" aria-hidden="true">' + (s.estado === 'hecha' ? ico('check') : s.estado === 'comodin' ? '★' : '') + '</span><span class="rs-dia mono">' + fechaLunes(s.lunes) + '</span><span class="oculto">' + esc(tit) + ', ' + ETQ_R[s.estado] + '</span></li>';
+    }).join('') + '</ol>' +
+    '<p class="th-nota racha-nota">Cuenta si marcas todos los recados de la hoja de esa semana. Si una semana no se puede, no se pierde la racha: tienes un comodín al mes' + (r.comodinLibre ? ' (el de ' : ' (el de ') + MESES_L[r.mesComodin] + (r.comodinLibre ? ', sin gastar)' : ' ya se gastó)') + '. Se cuenta desde el ' + esc(fechaLunes(r.inicio)) + ', la semana de la primera hoja del tablero: antes no había.' +
+    (r.noLeidas.length ? ' No cuento ' + (r.noLeidas.length === 1 ? 'la tarea ' + r.noLeidas[0] : 'las tareas ' + r.noLeidas.join(', ')) + ': se llama' + (r.noLeidas.length === 1 ? '' : 'n') + ' «La hoja» pero no trae' + (r.noLeidas.length === 1 ? '' : 'n') + ' una hoja que yo sepa leer.' : '') + '</p></section>';
+}
+
 var MOMOS_PROD = [{ id:'momocheck', corto:'Check', propio:'reloj' }, { id:'momotpv', corto:'TPV', propio:'monedas' },
   { id:'momofactu', corto:'Factu', propio:'sello' }, { id:'momodoc', corto:'Doc', propio:'archivo' }];
 function pintarMomosProd(){
@@ -747,9 +887,12 @@ function pintarCifras(){
     { v:c.semana, que:'hechas en 7 días', ir:'avisos' },
     { v:c.dec, que:'decisiones en el mazo', ir:'decisiones' }
   ];
-  if (!$('#cifras .cifra')){
-    $('#cifras').innerHTML = cf.map(function(x, i){ return '<button class="cifra" type="button" data-ir="' + x.ir + '" id="cifra-' + i + '"><span class="valor" data-odo="cifra-' + i + '"></span><span class="que">' + esc(x.que) + '</span></button>'; }).join('');
+  /* La racha de los lunes (6-dic): si no se sabe, «—» (odo) y el motivo al entrar en la hoja. */
+  var rr = racha(); cf.push({ v:rr && rr.ok ? rr.racha : null, que:rr && rr.ok ? (rr.racha === 1 ? 'lunes seguido con la hoja hecha' : 'lunes seguidos con la hoja hecha') : 'lunes seguidos (aún no lo sé)', ir:'hoja', clase:'racha' });
+  if ($$('#cifras .cifra').length !== cf.length){
+    $('#cifras').innerHTML = cf.map(function(x, i){ return '<button class="cifra' + (x.clase ? ' ' + x.clase : '') + '" type="button" data-ir="' + x.ir + '" id="cifra-' + i + '"><span class="valor" data-odo="cifra-' + i + '"></span><span class="que">' + esc(x.que) + '</span></button>'; }).join('');
   }
+  cf.forEach(function(x, i){ var q = $('#cifra-' + i + ' .que'); if (q && q.textContent !== x.que) q.textContent = x.que; });
   cf.forEach(function(x, i){ odo($('[data-odo="cifra-' + i + '"]'), x.v, 'cifra-' + i); });
 }
 
@@ -774,7 +917,7 @@ function datosTarjeta(id){
   if (id === 'hoy'){ var top = primeras(); r.num = c.mias.length; r.mas = top[0] ? 'Lo primero: ' + esc(top[0].t) : 'Nada urgente.'; r.pi = SEM_L[HOY.getDay()].replace(/^./, function(x){ return x.toUpperCase(); }) + ' ' + HOY.getDate(); r.pd = c.tarde.length + ' con retraso'; }
   if (id === 'foco'){
     if (!D.foco){ r.num = null; r.mas = 'No hay tarea de foco abierta en el tablero.'; r.pi = '—'; r.pd = ''; }
-    else { r.num = c.focoPct; r.unidad = c.focoPct == null ? '' : '%'; r.mas = D.foco.metas.length ? D.foco.metas.map(function(m){ return esc(m.t); }).join(' · ') : 'La tarea del foco no tiene metas que yo sepa leer.'; r.pi = D.foco.metas.length + (D.foco.metas.length === 1 ? ' meta' : ' metas'); r.pd = 'Quedan ' + diasQuedanMes() + ' días'; }
+    else { r.num = c.focoPct; r.unidad = c.focoPct == null ? '' : '%'; var msT = metas(); r.mas = msT.length ? msT.map(function(x){ return esc(x.m.t) + ' <b class="mono">' + (x.dudas ? '— (no sé cómo están ' + x.dudas + ')' : !x.total ? 'sin tareas' : x.hechas + '/' + x.total) + '</b>'; }).join(' · ') : 'La tarea del foco no tiene metas que yo sepa leer.'; r.pi = D.foco.metas.length + (D.foco.metas.length === 1 ? ' meta' : ' metas'); r.pd = 'Quedan ' + diasQuedanMes() + ' días'; }
   }
   if (id === 'decisiones'){ var dp = decisionesPendientes(); r.num = dp.length; r.mas = dp[0] ? 'Arriba del mazo: ' + esc(dp[0].t) : 'Mazo vacío.'; r.pi = 'Una a una'; r.pd = 'Teclas 1 · 2'; }
   if (id === 'fechas'){ var fut = porFecha(ab.filter(function(t){ return t.f && !t.f.sinDia && dias(t) >= 0; })); r.num = ab.filter(function(t){ return t.f; }).length; r.mas = fut[0] ? 'Lo próximo, ' + fmtCorta(fut[0].f.d) + ': ' + esc(fut[0].t) : ''; r.pi = 'Calendario'; r.pd = fut.filter(function(t){ return dias(t) < 7; }).length + ' esta semana'; }
@@ -1170,7 +1313,7 @@ function construirSeccion(id){
       r.cuerpo = '<div class="vacio">' + momo('var(--lima)', 44, { vivo:false, estado:'falta' }) + '<span>No sé leer las metas de la tarea del foco. <a href="' + TABLERO(D.foco.n) + '" target="_blank" rel="noopener noreferrer">Ábrela en el tablero</a>.</span></div>';
       return r;
     }
-    r.cuerpo = marcadorHTML(ms) + '<div style="height:30px"></div>' + ms.map(function(x){
+    r.cuerpo = fiestasFoco(ms) + marcadorHTML(ms) + '<div style="height:30px"></div>' + ms.map(function(x){
       var ts = x.ns.map(T).filter(Boolean);
       var cerradas = x.ns.filter(function(nn){ return !T(nn) && (HECHAS_DATOS.has(nn) || FOCO_EST.get(nn) === 'cerrada'); });
       var dudas = x.ns.filter(function(nn){ return !T(nn) && !HECHAS_DATOS.has(nn) && FOCO_EST.get(nn) !== 'cerrada' && FOCO_EST.get(nn) !== 'abierta'; });
@@ -2044,13 +2187,13 @@ function pintarHoja(){
 function seccionHoja(r){
   var i = tareaHoja(), h = i ? leerHoja(i.body) : null;
   r.titulo = h ? esc(h.titulo) : 'La hoja';
-  if (!i){ r.sub = 'Lo que te toca hacer a ti, en una página.'; r.cuerpo = '<div class="vacio">' + momo('var(--lima)', 44, { vivo:false, estado:'contenta' }) + '<span>No hay hoja abierta. La prepara la sesión del centro en la cita de los lunes (o cuando se lo pidas).</span></div>'; return r; }
+  if (!i){ r.sub = 'Lo que te toca hacer a ti, en una página.'; r.despues = function(){ leerRacha(); }; r.cuerpo = rachaHTML() + '<div class="vacio">' + momo('var(--lima)', 44, { vivo:false, estado:'contenta' }) + '<span>No hay hoja abierta. La prepara la sesión del centro en la cita de los lunes (o cuando se lo pidas).</span></div>'; return r; }
   if (!h){ r.sub = ''; r.cuerpo = '<div class="vacio">' + momo('var(--lima)', 44, { vivo:false, estado:'falta' }) + '<span>La hoja del tablero (' + i.number + ') no tiene la forma que sé leer. <a href="' + TABLERO(i.number) + '" target="_blank" rel="noopener noreferrer">Ábrela en el tablero</a>.</span></div>'; return r; }
   var todos = []; h.bloques.forEach(function(b){ b.items.forEach(function(x){ todos.push(x); }); });
   var est = HJ.n === i.number ? HJ.estado : null, hechos = est ? todos.filter(function(x){ return est[x.id] && est[x.id].hecho; }).length : null;
   r.sub = enLinea(h.lead || 'Lo que te toca a ti, en el orden en que se hace. Marca cada recado y escribe lo que veas: lo leen las sesiones.');
   r.cuentas = cuenta(hechos, 'hechos', 'hj1') + cuenta(todos.length, 'recados', 'hj2');
-  if (!est && !HJ.error){ r.cuerpo = '<p class="th-nota cargando">Leyendo lo que ya marcaste…</p>'; r.despues = function(){ leerHojaPanel(true); }; return r; }
+  if (!est && !HJ.error){ r.cuerpo = '<p class="th-nota cargando">Leyendo lo que ya marcaste…</p>'; r.despues = function(){ leerHojaPanel(true); leerRacha(); }; return r; }
   var aviso = '<p class="hoja-aviso"><b>Nunca escribas aquí una contraseña, una llave ni el nombre de un trabajador.</b> ' + (h.aviso ? enLinea(h.aviso) : 'En las notas, solo lo que viste («tope sí», «hecho en los tres»).') + '</p>';
   var err = HJ.error ? '<p class="th-nota">No he podido leer lo que marcaste (' + esc(HJ.error) + '): las casillas pueden no estar al día. <button class="btn btn-chico" type="button" data-hoja-releer>Probar otra vez</button></p>' : '';
   var pct = hechos == null ? 0 : Math.round(hechos / todos.length * 100);
@@ -2070,9 +2213,9 @@ function seccionHoja(r){
           '<div class="rc-pie"><button class="btn btn-chico" type="button" data-hoja-guardar="' + esc(x.id) + '"' + (g ? ' disabled' : '') + '>' + (g ? 'Guardando…' : 'Guardar la nota') + '</button>' + (e.cuando ? '<span class="rc-cuando">Guardado ' + esc(haceTxt(e.cuando)) + '</span>' : '') + '</div></article>';
       }).join('') + '</section>';
   }).join('');
-  r.cuerpo = aviso + err + barra + cuerpo + (h.fuera ? '<p class="th-nota"><b>Lo que no está, a propósito:</b> ' + enLinea(h.fuera) + '</p>' : '') +
+  r.cuerpo = rachaHTML() + aviso + err + barra + cuerpo + (h.fuera ? '<p class="th-nota"><b>Lo que no está, a propósito:</b> ' + enLinea(h.fuera) + '</p>' : '') +
     '<p class="th-nota">Cada casilla o nota que guardas queda como un comentario tuyo en la hoja del tablero (<a href="' + TABLERO(i.number) + '" target="_blank" rel="noopener noreferrer">' + i.number + '</a>): lo leen las sesiones.</p>';
-  r.despues = function(){ leerHojaPanel(); };
+  r.despues = function(){ leerHojaPanel(); leerRacha(); };
   return r;
 }
 function itemHoja(id){ var i = tareaHoja(), h = i ? leerHoja(i.body) : null, x = null; if (h) h.bloques.forEach(function(b){ b.items.forEach(function(it){ if (it.id === id) x = it; }); }); return { i:i, x:x }; }
@@ -2726,7 +2869,7 @@ function marcadorHTML(ms){
   return '<div class="marcador" role="group" aria-label="Marcador del foco del mes"><div class="marcador-cab"><span>' + esc(SECC.foco.nombre) + ' · ' + ms.length + ' metas</span><span>Se calcula de sus tareas</span></div>' +
     ms.map(function(x){
       var obj = x.pct == null ? '  0' : padIzq(x.pct, 3);
-      return '<div class="m-fila"><span class="idx">' + pad(x.i + 1) + '</span><div><div class="meta">' + esc(x.m.t) + '</div><div class="cuando">Se cumple cuando: ' + esc(x.m.cumplida) + '</div></div>' +
+      return '<div class="m-fila"><span class="idx">' + pad(x.i + 1) + '</span><div><div class="meta">' + esc(x.m.t) + '</div><div class="cuando">Se cumple cuando: ' + esc(x.m.cumplida) + '</div>' + siguienteHTML(x) + '</div>' +
         '<div class="avance">' + (x.pct == null ? '<span class="fraccion">' + (x.dudas ? 'No sé cómo están ' + x.dudas + ' de sus tareas' : 'No se puede calcular: no tiene tareas') + '</span>' : celdas('m' + x.i, obj) + '<span class="pct mono" style="color:var(--lima);font-weight:800">%</span>') + '<span class="fraccion">' + x.hechas + ' DE ' + x.total + '<br>TAREAS</span></div></div>';
     }).join('') +
     '<div class="marcador-pie"><div class="bloque">' + celdas('dias', padIzq(diasQuedanMes(), 2)).replace('class="flip"', 'class="flip chico"') + '<span class="et">días que quedan del mes</span></div>' +
@@ -2812,7 +2955,7 @@ function desbloqueaHTML(){
   var nota = 'se pone al día cada lunes · ' + (x.edad === 0 ? 'al día hoy' : 'al día el ' + esc(fmtCorta(deIso(x.alDia))));
   if (!gs.length) return cab(nota) + '<p class="th-nota">Nada parado que se desbloquee de una vez.</p></section>';
   var vis = gs.slice(0, DESB_VISTOS), resto = gs.slice(DESB_VISTOS);
-  return cab(nota) + '<ol class="desb-lista">' + vis.map(grupoDesb).join('') + '</ol>' +
+  return cab(nota) + fiestasDesb(gs, i.number) + '<ol class="desb-lista">' + vis.map(grupoDesb).join('') + '</ol>' +
     (resto.length ? plegable('desb-mas', 'Ver ' + (resto.length === 1 ? 'otra' : 'otras ' + resto.length), 'Liberan menos', resto.length, '<ol class="desb-lista" start="' + (DESB_VISTOS + 1) + '">' + resto.map(function(g, k){ return grupoDesb(g, k + DESB_VISTOS); }).join('') + '</ol>') : '') +
     '</section>';
 }
@@ -2939,6 +3082,9 @@ function fechasHTML(conF){
 /* ================= capas: pintar y quitar ================= */
 function pintarSeccion(id){
   FLIP_PREV.clear();
+  /* Una visita nueva a una sección (no otra pintada de la misma: el cambio de ruta llega dos veces) */
+  if (FIESTA_SEC !== id){ FIESTA_VISITA.clear(); FIESTA_SEC = id; }
+  FIESTA_ARRIBA = true;
   var info = infoSec(id), s = construirSeccion(id), capa = $('#capa-seccion');
   capa.innerHTML = '<div class="velo" data-atras></div><article class="hoja" id="hoja" role="dialog" aria-modal="true" aria-labelledby="hoja-titulo" data-sec="' + id + '" style="--c:' + info.c + ';--s:' + info.s + '">' +
     '<header class="hoja-cab" id="hoja-cab"><span class="agarradera" aria-hidden="true"></span><button class="btn btn-chico btn-atras" type="button" data-atras id="hoja-atras">' + ico('atras') + 'Atrás <kbd>Esc</kbd></button>' +
@@ -2958,7 +3104,7 @@ function pintarSeccion(id){
   document.documentElement.classList.add('con-capa');
   var mp = $('#momo-portada'); if (mp && mp.classList.contains('falta')) mp.dataset.falta = '1';
   odos(capa);
-  tacharHechas(capa);
+  tacharHechas(capa); vigilarFiestas();
   if (s.despues) s.despues();
   prepararArrastre($('#hoja-cab'), $('#hoja'));
 }
@@ -2968,6 +3114,8 @@ function refrescarSeccion(o){
   if (idAct){ try { selA = [act.selectionStart, act.selectionEnd]; } catch (_) {} } // callado: algunos campos no tienen selección
   /* Las notas de la hoja que Jota escribe se guardan al teclear (evento input), no aquí. */
   if ($('#agente-dicho')) AGN.dicho = $('#agente-dicho').value;
+  /* Una fiesta nueva solo entra si se ve el principio de la sección (si no, empujaría lo que se lee). */
+  var c0 = $('#hoja-cuerpo'); FIESTA_ARRIBA = !c0 || c0.getBoundingClientRect().top > -40;
   var id = h.dataset.sec, s = construirSeccion(id), cuerpo = $('#hoja-cuerpo');
   var valorAct = idAct ? $('#' + idAct).value : null;
   /* Si Jota estaba decidiendo en el mazo, la carta vuelve igual: abierta, con su letra y lo escrito. */
@@ -2978,7 +3126,7 @@ function refrescarSeccion(o){
   /* Lo que se estaba escribiendo sigue igual y con el cursor en su sitio (no se cierra el teclado). */
   if (idAct){ var nv = $('#' + idAct); if (nv){ if (valorAct != null && nv.value !== valorAct) nv.value = valorAct; nv.focus({ preventScroll:true }); if (selA) try { nv.setSelectionRange(selA[0], selA[1]); } catch (_) {} } } // callado: no todos los campos admiten cursor
   $('#hoja-cuentas').innerHTML = s.cuentas;
-  odos(h); tacharHechas(cuerpo);
+  odos(h); tacharHechas(cuerpo); vigilarFiestas();
   if (s.despues) s.despues();
   if (o && o.cartaNueva){ var c = $('#carta-top'); if (c && MOV()) c.classList.add('sube'); }
   /* En el siguiente fotograma, antes de pintarlo: la página se coloca una sola vez (la que iba a hacer el
@@ -3046,7 +3194,7 @@ function moverFilas(cuerpo, foto){
   });
   return movidas.length;
 }
-function quitarSeccion(){ var c = $('#capa-seccion'); c.hidden = true; c.innerHTML = ''; if ($('#capa-tarea').hidden) document.documentElement.classList.remove('con-capa'); }
+function quitarSeccion(){ FIESTA_VISITA.clear(); FIESTA_SEC = null; var c = $('#capa-seccion'); c.hidden = true; c.innerHTML = ''; if ($('#capa-tarea').hidden) document.documentElement.classList.remove('con-capa'); }
 function cerradaTxt(i){ return (i.state_reason === 'not_planned' ? 'Cerrada sin hacer' : i.state_reason === 'duplicate' ? 'Cerrada como repetida' : 'Hecha') + (i.closed_at ? ' el ' + fmtCorta(deIso(diaLocal(i.closed_at))) : ''); }
 function pintarTarea(nn){
   var t = T(nn); if (!t) return false;
@@ -3838,6 +3986,7 @@ document.addEventListener('click', function(e){
   if (e.target.closest('[data-avance-releer]')){ leerAvance(true); return; }
   if (e.target.closest('[data-claude-releer]')){ leerPedidosPanel(true); return; }
   if (e.target.closest('[data-hoja-releer]')){ leerHojaPanel(true); return; }
+  if (e.target.closest('[data-racha-releer]')){ leerRacha(true); return; }
   if ((el = e.target.closest('[data-desb-compartir]'))){ compartirDesb(el.dataset.desbCompartir, el); return; }
   if ((el = e.target.closest('[data-hoja-copiar]'))){ var rh = itemHoja(el.dataset.hojaCopiar); if (rh.x){ var bt = el; (navigator.clipboard ? navigator.clipboard.writeText(rh.x.msg) : Promise.reject()).then(function(){ bt.textContent = 'Copiado'; }, function(){ var pre = bt.previousElementSibling, rg = document.createRange(); rg.selectNodeContents(pre); var sl = getSelection(); sl.removeAllRanges(); sl.addRange(rg); bt.textContent = 'Seleccionado: cópialo'; }); setTimeout(function(){ bt.textContent = 'Copiar el texto'; }, 2500); } return; }
   if ((el = e.target.closest('#th-hazla-ok'))){ hazlaYa(ruta.tarea, el); return; }
@@ -4043,7 +4192,7 @@ async function cargar(){
     if (primeraVez) aparecer();
     marcarRefs(); /* lo que se dejó sin mirar mientras se enseñaba lo guardado */
     pintarFoto('ok');
-    leerVistosPanel(); leerSesionesPanel(true); leerHojaPanel(true); leerAvance(); leerSEO(); leerSaludPanel(); leerInformesPanel(); leerPedidosPanel(); leerOkPanel(); leerPublicadas();
+    leerVistosPanel(); leerSesionesPanel(true); leerHojaPanel(true); leerRacha(); leerAvance(); leerSEO(); leerSaludPanel(); leerInformesPanel(); leerPedidosPanel(); leerOkPanel(); leerPublicadas();
   } catch (e){
     if (gen !== GEN) return;
     clearTimeout(RESERVA); acabarLectura();
@@ -4217,6 +4366,7 @@ function desconectar(){
   E.conectada = null; E.aparato = null; E.vistaUltima = null; E.vistaDesde = null; NV.desde = null; guardar(); guardarVista(); GEN++;
   INF.gen++; INF.rastros = null; INF.error = null; INF.cuando = 0; INF.inf = new Map();
   SES.estado = null; SES.error = null; HJ.estado = null; HJ.notas = {}; HJ.recien = {}; HJ.n = null;
+  RCH.hojas = null; RCH.error = null; RCH.cuando = 0; RCH.leyendo = null; FIESTA_VISITA.clear(); try { localStorage.removeItem(CLAVE_FIESTAS); } catch (_) {} // callado: solo dice qué fiestas ya salieron
   clearTimeout(VIS.t); VIS.estado = null; VIS.error = null; VIS.pendientes = new Set(); VIS.fallos = 0;
   TAB = null; ISSUES = new Map(); CERRADAS = new Map(); HECHAS_AQUI = new Map(); QUITADAS = new Map(); VISTAS = new Map(); REFS = new Map(); REFS_COLA = []; DET = new Map(); LEIDO = null; LEIDO_EMP = null;
   try { history.replaceState(null, '', '#inicio'); } catch (_) {}

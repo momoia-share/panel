@@ -1173,3 +1173,47 @@ html.quieto .ticket.mantener::after,html.quieto .fila.mantener::after{animation:
   .momos-prod{gap:7px}
   .momo-prod .momo{width:40px!important;height:40px!important}
 }
+
+/* ---------- los detalles de juego (6-dic) ----------
+   La fiesta (arriba de «Lo que más desbloquea» y del foco), el «Siguiente» de cada meta y la racha de los lunes. */
+.fiestas{display:grid;gap:12px;margin:0 0 18px}
+.fiesta{position:relative;overflow:hidden;display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;align-items:center;padding:14px 16px;border:2.5px solid var(--borde);border-radius:16px;background:var(--lima);color:var(--sobre-lima);box-shadow:4px 4px 0 var(--sombra)}
+.fiesta b{display:block;font-family:var(--f-titulo);font-weight:800;font-size:20px;line-height:1.12;letter-spacing:-.03em;overflow-wrap:anywhere}
+.fiesta p{margin:5px 0 0;font-size:14px;line-height:1.4}
+.fiesta p b{display:inline;font:inherit;font-weight:800;letter-spacing:0}
+.fiesta>.momo{position:relative;z-index:1}
+.fiesta .conf{position:absolute;inset:0;pointer-events:none}
+.fiesta .conf i{position:absolute;width:9px;height:9px;border:2px solid var(--momo-tinta);border-radius:2px}
+.fiesta .conf i:nth-child(1){left:6px;top:6px;background:var(--p-momotpv);transform:rotate(20deg)}
+.fiesta .conf i:nth-child(2){left:72px;top:5px;background:var(--p-momocheck);transform:rotate(-15deg)}
+.fiesta .conf i:nth-child(3){left:9px;bottom:7px;background:var(--ok);transform:rotate(40deg)}
+.fiesta .conf i:nth-child(4){left:76px;bottom:6px;background:var(--papel)}
+.fiesta.de-momoia{background:var(--papel);color:var(--texto)}
+.fiesta.nueva{animation:fiesta-entra .22s cubic-bezier(.2,.8,.2,1) both}
+.fiesta.nueva .conf i{animation:conf-sale .2s cubic-bezier(.2,.8,.2,1) both;animation-delay:.04s}
+@keyframes fiesta-entra{from{transform:scale(.97)}to{transform:none}}
+@keyframes conf-sale{from{opacity:0;scale:.3}to{opacity:1;scale:1}}
+.m-sig{margin-top:6px;font:500 12.5px/1.35 var(--f-mono);color:var(--flip-tenue)}
+.m-sig span{opacity:.8}
+.m-sig .enlace{all:unset;cursor:pointer;color:var(--flip-letra);text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:3px;overflow-wrap:anywhere}
+.m-sig .enlace:focus-visible{outline:2px solid var(--lima);outline-offset:2px;border-radius:3px}
+@media (pointer:coarse){ .m-sig .enlace{padding:4px 0} }
+.tarjeta .t-mas b.mono{font-size:12.5px;white-space:nowrap}
+.racha-bloque{margin-bottom:26px}
+.racha-fila{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:12px;font-weight:600}
+.racha-num{font:800 38px/1 var(--f-mono);letter-spacing:-.04em}
+.racha-sem{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(8,minmax(0,52px));gap:7px}
+.racha-sem li{display:grid;gap:5px;justify-items:center;min-width:0}
+.rs-caja{width:100%;aspect-ratio:1;display:grid;place-items:center;border:2.5px solid var(--borde);border-radius:9px;background:var(--hueco,var(--papel));font:800 15px var(--f-mono)}
+.rs-caja .ico{width:18px;height:18px}
+.racha-sem .hecha .rs-caja{background:var(--lima);color:var(--sobre-lima)}
+.racha-sem .curso .rs-caja{border-style:dashed;background:var(--papel)}
+.racha-sem .comodin .rs-caja{background:var(--falta);color:var(--momo-tinta)}
+.racha-sem .fallo .rs-caja{opacity:.55}
+.rs-dia{font-size:10.5px;color:var(--suave)}
+.racha-nota{margin-top:12px}
+.cifra.racha{grid-column:1 / -1;flex-direction:row;align-items:center;gap:12px}
+.cifra.racha .que{font-size:14px}
+@media (max-width:360px){ .racha-sem{grid-template-columns:repeat(6,minmax(0,52px))} .racha-sem li:nth-last-child(n+7){display:none} }
+@media (prefers-reduced-motion: reduce){ .fiesta.nueva,.fiesta.nueva .conf i{animation:none} }
+html.quieto .fiesta.nueva,html.quieto .fiesta.nueva .conf i{animation:none}

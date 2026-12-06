@@ -3,7 +3,7 @@
      no deja hablar con nadie más).
    - Una lista que no se pudo traer entera es un error, nunca una lista a medias (regla 3: como
      `scripts/gh-paginas.sh` del centro). */
-import { REPO, DUENO, NOMBRE_REPO, TAREA_APARATOS, TAREA_VISTOS, TAREA_SESIONES, TAREA_SALUD, TAREA_INFORMES, etiquetasApunte, etiquetasAgente, etiquetasPropuesta, consultaSemanas, consultaPedidos, ETQ, publicadasDesde } from './modelo.js';
+import { REPO, DUENO, NOMBRE_REPO, TAREA_APARATOS, TAREA_VISTOS, TAREA_SESIONES, TAREA_SALUD, TAREA_INFORMES, etiquetasApunte, etiquetasAgente, etiquetasPropuesta, consultaSemanas, consultaPedidos, consultaHojas, ETQ, publicadasDesde } from './modelo.js';
 
 const API = 'https://api.github.com';
 
@@ -200,6 +200,19 @@ export function crearTablero(llave){
       const r = await pedir('/graphql', { method:'POST', body:{ query:consultaSemanas(REPO, semanas) } });
       if (!r || r.errors || !r.data) throw new ErrorTablero('otro', 'El buscador del tablero no ha contestado bien.');
       return r.data;
+    },
+    /* Las hojas de la semana, abiertas y cerradas, con sus comentarios (la racha de los lunes, 6-dic). Todas o
+       error: si faltara una página, faltaría alguna semana. El buscador no da más de 1.000. */
+    hojas:async () => {
+      let l = [], cursor = null;
+      for (let k = 0; k < 20; k++){
+        const r = await pedir('/graphql', { method:'POST', body:{ query:consultaHojas(REPO, cursor) } });
+        if (!r || r.errors || !r.data || !r.data.h) throw new ErrorTablero('otro', 'El buscador del tablero no ha contestado bien.');
+        l = l.concat(r.data.h.nodes);
+        if (!r.data.h.pageInfo.hasNextPage) return l;
+        cursor = r.data.h.pageInfo.endCursor;
+      }
+      throw new ErrorTablero('otro', 'El buscador encuentra más de 1.000 tareas con «La hoja» y no puedo mirarlas todas.');
     },
     /* Lo pedido a Claude estos días: las tareas con la nota «Hazla ya» del panel y los agentes (3-dic). */
     pedidos:async (desde) => {

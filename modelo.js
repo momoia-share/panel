@@ -192,8 +192,9 @@ export function metasDeLista(body, metas){
   if (aps.every(a => a.casa == null) && aps.length === metas.length) aps.forEach((a, k) => { a.casa = k; });
   for (const a of aps){
     if (a.casa == null) continue;
-    const m = metas[a.casa]; m.cerradas = m.cerradas || [];
-    a.tareas.forEach(n => { if (!m.tareas.includes(n)) m.tareas.push(n); });
+    const m = metas[a.casa]; m.cerradas = m.cerradas || []; m.lista = m.lista || [];
+    /* m.lista: el orden de la lista de la meta (el «Siguiente» del foco sale de aquí, 6-dic). */
+    a.tareas.forEach(n => { if (!m.tareas.includes(n)) m.tareas.push(n); if (!m.lista.includes(n)) m.lista.push(n); });
     a.cerradas.forEach(n => { if (!m.cerradas.includes(n)) m.cerradas.push(n); });
   }
   return metas;
@@ -1584,3 +1585,81 @@ export function motivoNoQuitar(t, internas){
 export function textoQuitar(nota){ nota = String(nota || '').trim(); return 'Quitada: no se hace' + (nota ? ': ' + nota + (/[.!?…]$/.test(nota) ? '' : '.') : '.') + ' La quitó Jota desde el panel.'; }
 /* La nota de «Quitar» que dejó el panel (para borrarla al volver a abrirla). */
 export function esNotaQuitar(c){ const b = String(c && c.body || ''); return /^Quitada: no se hace/.test(b) && /<!--\s*panel\s*-->\s*$/.test(b); }
+
+/* ---------- los detalles de juego (Jota, 6-dic: «sí, hazlo así») ----------
+   Premian avanzar, no hacer mucho: nada de puntos, niveles ni medallas por cantidad. Y nada inventado. */
+
+/* El Momo de una fiesta: el producto con más tareas entre las que se dan (el de MomoIA si no hay ninguno
+   de los cuatro, o si empatan dos). prodDe(n) dice el producto de una tarea, o null si no se sabe. */
+export const PRODUCTOS_MOMO = ['momocheck', 'momotpv', 'momofactu', 'momodoc'];
+export function productoMayor(nums, prodDe){
+  const c = {};
+  (nums || []).forEach(n => { const p = prodDe(n); if (PRODUCTOS_MOMO.includes(p)) c[p] = (c[p] || 0) + 1; });
+  const orden = Object.keys(c).sort((a, b) => c[b] - c[a]);
+  if (!orden.length || (orden[1] && c[orden[1]] === c[orden[0]])) return null;
+  return orden[0];
+}
+
+/* ---------- la racha de los lunes ----------
+   Semanas seguidas con la hoja de la semana hecha. La hoja de una semana es la última que se creó esa semana
+   (lunes a domingo, hora de Madrid): `hoja.mjs crear` cierra la anterior como «sustituida», así que estar
+   cerrada no dice nada; lo que cuenta es lo que marcó Jota. Hecha = todos sus recados marcados.
+   - La semana en curso, si aún no está hecha, no cuenta ni rompe.
+   - Una semana pasada sin hacer (o sin hoja) gasta el comodín de su mes (el del lunes de esa semana) y no
+     rompe la racha; si ya se gastó, la racha vuelve a 0.
+   - Se cuenta desde la semana de la primera hoja que hay en el tablero: antes no había hojas (no se inventan).
+   hojas: [{ n, creada:ms, total, hechos }]; total o hechos en null = no se pudo leer: entonces no se cuenta. */
+export function lunesMadrid(ms){
+  const p = enMadrid(ms), d = new Date(Date.UTC(p.y, p.mo, p.d));
+  d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7);
+  return d.toISOString().slice(0, 10);
+}
+/* La semana de una hoja: la de su lunes; una hecha en sábado o domingo es para la semana que empieza (la cita
+   es los lunes, pero una sesión puede dejarla preparada el fin de semana; revisor, 6-dic). */
+export function semanaHoja(ms){
+  const p = enMadrid(ms), l = lunesMadrid(ms);
+  if (p.sem !== 0 && p.sem !== 6) return l;
+  const d = new Date(l + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 7);
+  return d.toISOString().slice(0, 10);
+}
+export function rachaLunes(hojas, ahora){
+  /* Una tarea que se llama «La hoja» pero no trae la hoja (total en null) no es una hoja: no cuenta, y se dice. */
+  const todas = (hojas || []).filter(h => h && Number.isFinite(h.creada));
+  const noLeidas = todas.filter(h => h.total == null).map(h => h.n), l = todas.filter(h => h.total != null);
+  if (!l.length) return { ok:false, motivo:'todavía no hay ninguna hoja en el tablero' + (noLeidas.length ? ' que yo sepa leer' : '') };
+  /* Lo marcado de una hoja que sí es hoja, si no se pudo leer, no se adivina. */
+  const mala = l.find(h => h.hechos == null);
+  if (mala) return { ok:false, motivo:'no he podido leer lo que marcaste en la hoja ' + mala.n };
+  const porSem = new Map();
+  l.forEach(h => { const k = semanaHoja(h.creada), ya = porSem.get(k); if (!ya || h.n > ya.n) porSem.set(k, h); });
+  const inicio = Array.from(porSem.keys()).sort()[0], hoyL = lunesMadrid(ahora);
+  const semanas = [], comodin = new Set();
+  let racha = 0, mejor = 0;
+  for (let d = new Date(inicio + 'T00:00:00Z'), k = 0; k < 600; k++, d.setUTCDate(d.getUTCDate() + 7)){
+    const lunes = d.toISOString().slice(0, 10); if (lunes > hoyL) break;
+    const h = porSem.get(lunes) || null, hecha = !!(h && h.total > 0 && h.hechos >= h.total);
+    let estado;
+    if (hecha){ estado = 'hecha'; racha++; }
+    else if (lunes === hoyL) estado = 'curso';
+    else if (!comodin.has(lunes.slice(0, 7))){ estado = 'comodin'; comodin.add(lunes.slice(0, 7)); }
+    else { estado = 'fallo'; racha = 0; }
+    mejor = Math.max(mejor, racha);
+    semanas.push({ lunes, estado, hoja:h ? h.n : null, total:h ? h.total : null, hechos:h ? h.hechos : null });
+  }
+  return { ok:true, inicio, semanas, racha, mejor, mesComodin:+hoyL.slice(5, 7) - 1, comodinLibre:!comodin.has(hoyL.slice(0, 7)), noLeidas };
+}
+/* Las hojas del tablero (abiertas y cerradas), con sus comentarios, en una sola consulta al buscador. */
+/* Por páginas de 50 (el buscador también trae las que solo nombran «la hoja»): el cursor va escrito en la
+   consulta, sin variables, como las demás del buscador. */
+export function consultaHojas(repo, cursor){
+  return '{h:search(query:"repo:' + repo + ' is:issue in:title \\"La hoja\\"",type:ISSUE,first:50' + (cursor ? ',after:' + JSON.stringify(String(cursor)) : '') + '){issueCount pageInfo{hasNextPage endCursor} nodes{... on Issue{number title body createdAt comments(last:100){totalCount nodes{body createdAt author{login}}}}}}}';
+}
+/* De lo que contesta el buscador, solo las hojas, con lo que marcó Jota. Una con más de 100 comentarios no se
+   puede leer entera por aquí: va con hechos en null (y quien llama la lee aparte o dice que no lo sabe). */
+export function hojasDeBusqueda(nodes){
+  return (nodes || []).filter(i => i && String(i.title || '').startsWith(TITULO_HOJA)).map(i => {
+    const h = leerHoja(i.body), est = i.comments && i.comments.totalCount <= 100 ? estadoHoja(i.comments.nodes) : null;
+    const ids = h ? h.bloques.flatMap(b => b.items.map(x => x.id)) : null;
+    return { n:i.number, creada:Date.parse(i.createdAt), total:ids ? ids.length : null, hechos:ids && est ? ids.filter(id => est[id] && est[id].hecho).length : null, ids };
+  });
+}
