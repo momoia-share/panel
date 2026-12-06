@@ -2334,7 +2334,7 @@ function propuestasHTML(nn){
 async function responderPropuesta(nn, k, accion, titulo, btn){
   if (PROP_OCUPADO[nn] || ACCIONES_PROPUESTA.indexOf(accion) < 0) return; PROP_OCUPADO[nn] = 1;
   $$('[data-prop^="' + nn + ':"]').forEach(function(b){ b.disabled = true; }); ocupando(btn, true);
-  var hecho = [], com = null, cierre = null, nueva = null, volver = null;
+  var hecho = [], com = null, cierre = null, nueva = null, volver = null, aMediasProp = null;
   try {
     /* Todo fresco justo antes: otra pantalla puede haberla contestado o la sesión cambiado el informe. */
     var r = await Promise.all([TAB.tarea(nn), TAB.comentarios(nn)]), iss = r[0], coms = r[1];
@@ -2375,15 +2375,20 @@ async function responderPropuesta(nn, k, accion, titulo, btn){
     var resp = leerRespuestas(coms);
     if (todasContestadas(prop, resp)){
       var c = await cerrarInforme(nn, prop, resp);
-      if (c.error) tostada('<b>Contestada</b>, pero no he podido cerrar el informe: ' + esc(c.error) + '. Ábrelo y pulsa «Cerrarlo».', { gesto:'falta' });
+      if (c.error){ aMediasProp = '<b>Contestada</b>, pero no he podido cerrar el informe: ' + esc(c.error) + '. Pulsa «Cerrarlo».'; tostada(aMediasProp, { gesto:'falta' }); }
       else { cierre = c.com; iss = c.iss; }
     }
     DET.set(nn, { estado:'ok', issue:iss, coms:cierre ? coms.concat([cierre]) : coms, cuando:Date.now() });
     var x = INF.inf.get(nn); if (x && !x.error) INF.inf.set(nn, { issue:iss, prop:prop, resp:resp, coms:coms });
     tostada('<b>' + QUE_ACCION[accion] + ':</b> «' + esc(p.titulo.slice(0, 60)) + '»' + (nueva ? ' es ahora la tarea ' + nueva.number + '.' : accion === 'cajon' ? ', apuntada para su cajón.' : '.') + (cierre ? ' Contestadas todas: el informe queda cerrado.' : ''),
       { gesto:'hecho', deshacer:unaVez(function(){ deshacerRespuesta(nn, com, cierre, hecho, volver); }) });
-  } catch (e){ avisoError(e, 'No se ha contestado'); }
-  finally { delete PROP_OCUPADO[nn]; ocupando(btn, false); refrescar(); if (ruta.tarea === nn) pintarDetalle(nn); pintarPila(); }
+  } catch (e){ avisoError(e, 'No se ha contestado', btn); }
+  finally { var txInf = cierre && ruta.tarea === nn && $('#th-com') ? $('#th-com').value.trim() : ''; delete PROP_OCUPADO[nn]; ocupando(btn, false); refrescar(); if (ruta.tarea === nn) pintarDetalle(nn); pintarPila(); }
+  /* Con una por contestar, la ficha se queda (hay más botones); con el informe cerrado, se va. Si había texto sin
+     publicar, el repintado (cerrado, sin cuadro) lo quitaría: se queda escrito en el aviso. */
+  if (cierre && txInf) ponerErrorFicha(textoPerdido(txInf), null, nn);
+  else if (cierre) salirDeTarea(nn, 'va');
+  else if (aMediasProp) ponerErrorFicha(aMediasProp, btn, nn);
 }
 /* Cerrar un informe con todo contestado: el comentario de lo que salió y el cierre. Si el cierre falla, se
    quita el comentario (no queda un «contestadas todas» en un informe abierto). */
@@ -2404,8 +2409,11 @@ async function cerrarInformeAMano(nn, btn){
     var c = await cerrarInforme(nn, prop, resp); if (c.error) throw new Error(c.error);
     INF.ver++; DET.set(nn, { estado:'ok', issue:c.iss, coms:r[1].concat([c.com]), cuando:Date.now() });
     tostada('<b>Informe cerrado.</b>', { gesto:'hecho' });
-  } catch (e){ avisoError(e, 'No se ha cerrado'); }
-  finally { delete PROP_OCUPADO[nn]; ocupando(btn, false); refrescar(); if (ruta.tarea === nn) pintarDetalle(nn); pintarPila(); }
+    var cerrado = true;
+  } catch (e){ avisoError(e, 'No se ha cerrado', btn); }
+  finally { var txInf = cerrado && ruta.tarea === nn && $('#th-com') ? $('#th-com').value.trim() : ''; delete PROP_OCUPADO[nn]; ocupando(btn, false); refrescar(); if (ruta.tarea === nn) pintarDetalle(nn); pintarPila(); }
+  if (cerrado && txInf) ponerErrorFicha(textoPerdido(txInf), null, nn);
+  else if (cerrado) salirDeTarea(nn, 'va');
 }
 /* Lo que no se pudo deshacer se devuelve, para decirlo (nunca «no se ha cambiado nada» si algo se quedó). */
 async function deshacerTodo(l){ var quedan = []; for (var i = l.length - 1; i >= 0; i--){ try { await l[i].f(); } catch (_){ quedan.push(l[i].que); } } return quedan; }
@@ -2635,23 +2643,24 @@ async function hazlaYa(nn, btn){
     /* La nota antes que la etiqueta (revisor, 3-dic): la etiqueta lanza a Claude al momento, y sin la
        nota la rutina saldría por «no consta que lo pidieras». Sin nota, no se pide. */
     try { com = await TAB.comentar(nn, conMarca(textoHazla(ins))); volver = anotarMio(nn, com); }
-    catch (e){ avisoError(e, 'No se ha pedido: no se pudo dejar la nota'); return; }
+    catch (e){ avisoError(e, 'No se ha pedido: no se pudo dejar la nota', btn); return; }
     var antes = null;
     try { antes = await cambiarTarea(nn, function(i){ return { labels:etiquetasConHazla(nombresEtq(i)) }; }, null); }
-    catch (e){ avisoError(e, 'No se ha pedido'); }
+    catch (e){ avisoError(e, 'No se ha pedido', btn); }
     if (!antes){
       /* Sin la etiqueta, la nota sobra: una sesión la leería como una orden de Jota. */
       try { await TAB.borrarComentario(com.id); if (volver) volver(); } catch (_) { tostada('<b>Ojo:</b> quedó la nota «Hazla ya» en la tarea ' + nn + ' sin pedirse. Bórrala en el tablero.', { gesto:'duda' }); } // callado: se avisa con la tostada
       return;
     }
-    BORRADOR_HAZLA[nn] = '';
+    vaciarSiIgual('#th-hazla', nn, ins); BORRADOR_HAZLA[nn] = $('#th-hazla') && ruta.tarea === nn ? $('#th-hazla').value : ''; /* ya va en la nota: si no, la ficha creería que queda texto sin publicar */
     tostada(RUTINA_HAZLA ? '<b>Pedido: Claude la hará.</b> Lo sigues en «Pedido a Claude», en Hoy. Te pedirá el OK si es de riesgo y te aviso al móvil cuando acabe.'
       : '<b>Pedido y apuntado en la tarea.</b> Todavía no hay quien lo recoja (falta tu OK para poner la rutina): mientras tanto sigue en lo tuyo.', { gesto:'hecho', deshacer:function(){ quitarHazla(nn, com && com.id, volver); } });
     refrescar();
-  } catch (e){ avisoError(e, 'No se ha pedido'); }
+    salirDeTarea(nn, 'marca');
+  } catch (e){ avisoError(e, 'No se ha pedido', btn); }
   finally { delete PIDIENDO[nn]; ocupando(btn, false); }
 }
-var BORRADOR_HAZLA = {};
+var BORRADOR_HAZLA = {}, BORRADOR_COM = {}; /* COM: el de una ficha que se dejó por otra (un «#N» dentro de ella) */
 async function quitarHazla(nn, comId, volver){
   try {
     var a = await cambiarTarea(nn, function(i){ return { labels:etiquetasSinHazla(nombresEtq(i)) }; }, null);
@@ -2663,8 +2672,11 @@ async function quitarHazla(nn, comId, volver){
       if (comId){ await TAB.borrarComentario(comId); if (volver) volver(); }
     } catch (_) { quedo = true; }
     DET.delete(nn); if (ruta.tarea === nn) cargarDetalle(nn, true);
-    tostada(quedo ? '<b>Quitada la etiqueta, pero la nota «Hazla ya» sigue en la tarea.</b> Bórrala en el tablero, o una sesión podría hacerla.' : '<b>Ya no.</b> Quitado «Hazla ya» y su nota.', { gesto:quedo ? 'falta' : 'contenta' }); refrescar();
-  } catch (e){ avisoError(e, 'No se ha podido quitar'); }
+    var txQ = quedo ? '<b>Quitada la etiqueta, pero la nota «Hazla ya» sigue en la tarea.</b> Bórrala en el tablero, o una sesión podría hacerla.' : '<b>Ya no.</b> Quitado «Hazla ya» y su nota.';
+    tostada(txQ, { gesto:quedo ? 'falta' : 'contenta' }); refrescar();
+    /* A medias (la nota sigue y una sesión podría leerla como orden), la ficha se queda con el aviso escrito. */
+    if (quedo) ponerErrorFicha(txQ, $('[data-hazla-quitar="' + nn + '"]') || $('#th-hazla-ok'), nn); else salirDeTarea(nn, 'marca');
+  } catch (e){ avisoError(e, 'No se ha podido quitar', ruta.tarea === nn ? $('[data-hazla-quitar="' + nn + '"]') : null); }
 }
 var AGN = { abierto:null, res:new Map() };
 function agentePorId(id){ return AGENTES.filter(function(a){ return a.id === id; })[0] || null; }
@@ -3433,6 +3445,11 @@ async function accionMazo(tipo){
   } catch (e){ avisoError(e, 'No se ha apuntado nada'); ocupadoMazo = false; return; }
   ocupadoMazo = false;
   refrescar({ cartaNueva:true });
+  var df = DESDE_FICHA;
+  if (df && df.nn === nn && ruta.sec === 'decisiones' && ruta.tarea == null && history.state && history.state.agenda && history.state.d === df.d + 1){
+    DESDE_FICHA = null; SALIR = { nn:nn, marca:'marca', cuando:Date.now() };
+    history.go(-2);
+  }
 }
 
 /* ---------- fechas: calendario ---------- */
@@ -3591,16 +3608,24 @@ function pintarTarea(nn){
     ['Tocada', esc(fmtCorta(deIso(t.actualizada)))]
   ];
   var hoy7 = sumar(HOY, 1), lunes = sumar(HOY, (8 - HOY.getDay()) % 7 || 7), semana = sumar(HOY, 7), finMes = finDeMes();
-  var borrador = $('#th-com') && ruta.tarea === nn ? $('#th-com').value : '';
-  if ($('#th-hazla') && ruta.tarea === nn) BORRADOR_HAZLA[nn] = $('#th-hazla').value;
+  /* De la ficha pintada de ESTA tarea (al volver de la ficha de otra, su texto no pasa a esta; revisor, 6-dic). */
+  var pintada = $('#tarea-hoja') ? +$('#tarea-hoja').dataset.n : null, mismaFicha = pintada === nn;
+  if (pintada != null && !mismaFicha && !$('#capa-tarea').hidden){
+    if ($('#th-com')) BORRADOR_COM[pintada] = $('#th-com').value;
+    if ($('#th-hazla')) BORRADOR_HAZLA[pintada] = $('#th-hazla').value;
+  }
+  var borrador = $('#th-com') && mismaFicha ? $('#th-com').value : (BORRADOR_COM[nn] || '');
+  delete BORRADOR_COM[nn];
+  if ($('#th-hazla') && mismaFicha) BORRADOR_HAZLA[nn] = $('#th-hazla').value;
   var sec = ruta.sec;
-  capa.innerHTML = '<div class="velo" data-atras></div><article class="tarea-hoja" id="tarea-hoja" role="dialog" aria-modal="true" aria-labelledby="th-titulo" style="--c:' + colorP(p.id) + ';--s:var(--s-' + p.id + ')">' +
+  capa.innerHTML = '<div class="velo" data-atras></div><article class="tarea-hoja" id="tarea-hoja" data-n="' + nn + '" role="dialog" aria-modal="true" aria-labelledby="th-titulo" style="--c:' + colorP(p.id) + ';--s:var(--s-' + p.id + ')">' +
     '<header class="hoja-cab" id="th-cab"><span class="agarradera" aria-hidden="true"></span><button class="btn btn-chico btn-atras" type="button" data-atras id="tarea-atras">' + ico('atras') + 'Atrás</button>' +
     '<nav class="migas" aria-label="Dónde estás"><button type="button" data-ir="inicio">Agenda</button><span aria-hidden="true">›</span>' + (sec && sec !== 'producto-' + p.id ? '<button type="button" data-atras>' + esc(infoSec(sec).nombre) + '</button><span aria-hidden="true">›</span>' : '') +
     '<button type="button" data-ir="producto-' + p.id + '">' + esc(p.nombre) + '</button><span aria-hidden="true">›</span><span class="yo">' + t.n + '</span></nav><span class="espacio"></span>' +
     '<a class="btn btn-chico btn-atras" href="' + TABLERO(t.n) + '" target="_blank" rel="noopener">Abrir en el tablero ' + ico('flecha') + '</a></header>' +
     '<div class="th-cuerpo"><div class="th-arriba">' + momo(colorP(p.id), 66, { id:'momo-tarea', estado:t.hecha ? 'hecho' : ((t.urgencia === 'urgente' || esTarde(t)) ? 'falta' : '') }) +
     '<div style="min-width:0"><div class="chips">' + chipsDe(t) + '</div><h2 class="th-titulo" id="th-titulo">' + tituloT(t) + '</h2></div></div>' +
+    errorFichaHTML(nn, false) +
     '<div id="th-resumen">' + resumenHTML(nn) + '</div>' +
     '<div id="th-propuestas">' + propuestasHTML(nn) + '</div>' +
     '<div class="th-datos">' + datos.map(function(x){ return '<div class="th-dato"><span>' + x[0] + '</span><b>' + x[1] + '</b></div>'; }).join('') + '</div>' +
@@ -3619,6 +3644,7 @@ function pintarTarea(nn){
   capa.hidden = false;
   document.documentElement.classList.add('con-capa');
   tacharHechas(capa);
+  colocarErrorFicha(false);
   prepararArrastre($('#th-cab'), $('#tarea-hoja'));
   cargarDetalle(nn);
 }
@@ -3791,7 +3817,7 @@ function pintarDetalle(nn){
   var r = $('#th-resumen'); if (r){ var h = resumenHTML(nn); if (r.dataset.h !== h){ r.innerHTML = h; r.dataset.h = h; } }
   var pr = $('#th-propuestas'); if (pr){ var hp = propuestasHTML(nn); if (pr.dataset.h !== hp){ pr.innerHTML = hp; pr.dataset.h = hp; } }
 }
-function quitarTarea(){ var c = $('#capa-tarea'); c.hidden = true; c.innerHTML = ''; if ($('#capa-seccion').hidden){ document.documentElement.classList.remove('con-capa'); cifrasAlVolver(); } }
+function quitarTarea(){ ERR_FICHA = null; var c = $('#capa-tarea'); c.hidden = true; c.innerHTML = ''; if ($('#capa-seccion').hidden){ document.documentElement.classList.remove('con-capa'); cifrasAlVolver(); } }
 function prepararArrastre(asa, panel){
   if (!asa || !panel) return;
   var y0 = null, dy = 0, id = null;
@@ -3849,7 +3875,7 @@ function aplicarRuta(nr){
   saltarVT = false; VT_UA = false; /* de un solo uso, también si no hay nada que cambiar */
   if (v.sec === nr.sec && v.tarea === nr.tarea) return;
   /* «Decidir ahora» pone esa carta arriba solo mientras se está en el mazo (revisor, 3-dic). */
-  if (nr.sec !== 'decisiones') MAZO_PRIMERA = null;
+  if (nr.sec !== 'decisiones'){ MAZO_PRIMERA = null; DESDE_FICHA = null; }
   /* Una vez por visita (el cambio de ruta puede llegar dos veces: popstate y hashchange). */
   if (nr.sec === 'claude'){ if (!CLD.dentro){ CLD.dentro = true; entrarClaude(); } } else CLD.dentro = false;
   if (nr.sec === 'informes'){ if (!INF.dentro){ INF.dentro = true; entrarInformes(); } }
@@ -3881,6 +3907,7 @@ function aplicarRuta(nr){
     colorBarra(); pintarPie();
   }
   function enfocar(){
+    if (SALIR) marcarAlVolver();
     var f = nr.tarea != null ? $('#tarea-atras') : (nr.sec ? $('#hoja-atras') : null);
     if (f) f.focus({ preventScroll:true });
     else if (tipo === 'cierraSec'){ var t = tarjeta(v.sec); if (t) t.focus({ preventScroll:true }); }
@@ -3915,16 +3942,107 @@ function aplicarRuta(nr){
 window.addEventListener('popstate', function(e){ if (e && e.hasUAVisualTransition){ saltarVT = true; VT_UA = true; } aplicarRuta(leerHash()); });
 window.addEventListener('hashchange', function(){ aplicarRuta(leerHash()); });
 
+/* ================= salir sola de la tarea (Jota, 6-dic) =================
+   «Cuando se toma una decisión, se aplaza, se comenta o se hace alguna interacción, que el panel salga solo
+   de la tarea.» Cuando el tablero confirma lo que Jota hizo en la ficha, la ficha se cierra sola con la
+   transición de siempre al revés (encoge hacia su fila). Al volver, la fila dice qué pasó: se tacha y se va
+   (hecha), ya no está (quitada) o se marca con el aro lima (lo demás); la tostada dice qué se hizo. Si el
+   tablero dice que no, la ficha se queda, con el error escrito en ella y lo escrito intacto. Lo que solo
+   mira (desplegar, leer, abrir enlaces) no la cierra. Si Jota ya se fue a otro sitio, no se le mueve nada. */
+var SALIR = null, ERR_FICHA = null, DESDE_FICHA = null;
+/* Lo escrito y sin publicar en la ficha abierta (el cuadro de escribir o el de «Hazla ya»): con eso no se cierra. */
+function textoSinPublicar(soloEscribir){ var a = $('#th-com'), b = $('#th-hazla'); return !!((a && a.value.trim()) || (!soloEscribir && b && b.value.trim())); }
+/* Vacía un cuadro solo si sigue diciendo lo que se publicó: lo que Jota escribió mientras tanto se queda
+   (revisor, 6-dic). Se busca otra vez, por si la ficha se repintó mientras se esperaba al tablero. */
+function vaciarSiIgual(sel, nn, publicado){ var a = $(sel); if (a && ruta.tarea === nn && a.value.trim() === publicado) a.value = ''; }
+function salirDeTarea(nn, marca){
+  if (ruta.tarea !== nn || $('#capa-tarea').hidden) return false;
+  /* Con texto sin publicar, la ficha se queda: al cerrarla se perdería (revisor, 6-dic). */
+  /* Con la tarea ya cerrada (hecha o quitada), «Hazla ya» no sirve: solo cuenta el cuadro de escribir. */
+  if (textoSinPublicar(marca === 'tacha' || marca === 'va')){
+    var a = $('#th-com'), g = a && a.value.trim() ? $('#th-com-guardar') : $('#th-hazla-ok');
+    ponerErrorFicha('<b>Hecho, y te dejo en la tarea:</b> tienes algo escrito sin publicar. Publícalo o bórralo, y sales con «Atrás».', g, nn);
+    return false;
+  }
+  /* Una salida ya en marcha (dos respuestas casi a la vez): un segundo «atrás» sacaría también de la lista. */
+  if (SALIR && Date.now() - SALIR.cuando < 1500) return false;
+  SALIR = { nn:nn, marca:marca || 'marca', cuando:Date.now() };
+  atras();
+  return true;
+}
+/* Al acabar de volver (después de la transición: si no, la marca saldría en la foto y no se vería). */
+function marcarAlVolver(){
+  var s = SALIR; if (!s) return;
+  SALIR = null;
+  /* Se volvió a otra ficha (se abrió desde un «#N» de esta): allí no hay fila que marcar, pero lo cerrado se relee. */
+  if (ruta.tarea != null){ if (s.marca === 'tacha') refrescar(); return; }
+  if (Date.now() - s.cuando > 5000) return; /* el cambio de ruta no llegó a tiempo: mejor nada que una marca a destiempo */
+  if (s.marca === 'tacha'){
+    $$('.tachable[data-n="' + s.nn + '"]').forEach(function(x){ if (x.dataset.tachada !== '1') tachar(x, true); });
+    encoger(s.nn);
+    setTimeout(function(){ try { refrescar(); } finally { desencoger(s.nn); } }, MOV() ? 850 : 0);
+  } else if (s.marca === 'marca') marcarFila(s.nn);
+}
+/* El aro lima de «esto cambió» en la fila (con el movimiento quitado, el mismo aro quieto un rato). */
+function marcarFila(nn){
+  var ctx = ruta.sec && $('#hoja') ? $('#hoja') : $('#inicio');
+  var f = visibleDe($$('[data-vt="t-' + nn + '"]', ctx)); if (!f) return;
+  var cl = MOV() ? 'cambia' : 'marcada';
+  f.classList.remove('cambia', 'marcada'); void f.offsetWidth; f.classList.add(cl);
+  setTimeout(function(){ f.classList.remove(cl); }, MOV() ? 1300 : 2500);
+}
+/* El error, escrito también en la ficha (la tostada se va): arriba, debajo del título. */
+/* `nuevo`: solo la primera vez se anuncia (role=alert); al repintar la ficha, el mismo texto sin volver a leerlo. */
+function errorFichaHTML(nn, nuevo){ return ERR_FICHA && ERR_FICHA.nn === nn ? '<p class="th-error" id="th-error"' + (nuevo ? ' role="alert"' : '') + '>' + ERR_FICHA.html + '</p>' : ''; }
+/* La tarea de la ficha donde está un botón (aunque esa ficha ya se haya repintado o cerrado). */
+function fichaDeBoton(btn){ var h = btn && btn.closest ? btn.closest('#tarea-hoja') : null; return h && h.dataset.n ? +h.dataset.n : null; }
+/* `nn`: la tarea de la acción. El error solo se escribe en SU ficha, si es la que está abierta (revisor, 6-dic: si
+   Jota ya abrió otra, saldría en la equivocada). */
+function ponerErrorFicha(html, btn, nn){
+  if (nn == null) nn = fichaDeBoton(btn);
+  if (nn == null || ruta.tarea !== nn || $('#capa-tarea').hidden) return;
+  /* Se pone justo debajo del botón que falló, donde está Jota (no arriba del todo, fuera de la vista). */
+  var k = btn && btn.dataset ? Object.keys(btn.dataset)[0] : null;
+  ERR_FICHA = { nn:nn, html:html, ancla:btn && btn.id && btn.id !== 'tarea-hoja' ? '#' + btn.id : k && k !== 'n' ? '[data-' + k.replace(/[A-Z]/g, function(m){ return '-' + m.toLowerCase(); }) + ']' : null };
+  quitarErrorViejo();
+  var a = $('#tarea-hoja .th-arriba'); if (a) a.insertAdjacentHTML('afterend', errorFichaHTML(nn, true));
+  colocarErrorFicha(true);
+}
+function textoPerdido(tx){ return '<b>Informe cerrado.</b> Tenías algo escrito sin publicar; un informe cerrado ya no lo admite. Tu texto, para que no se pierda: «' + esc(tx) + '»'; }
+function quitarErrorViejo(){ var v = $('#th-error'); if (v && v.parentNode) v.parentNode.removeChild(v); }
+function colocarErrorFicha(mirar){
+  var v = $('#th-error'), an = ERR_FICHA && ERR_FICHA.ancla, b = null;
+  try { b = v && an ? $('#tarea-hoja ' + an) : null; } catch (_){ b = null; } // callado: un selector raro deja el error arriba, que también se ve
+  var caja = null;
+  if (b){
+    /* Lo que se repinta solo al releer (el resumen, las propuestas, lo leído) borraría el error: va justo antes. */
+    var viva = b.closest('#th-resumen, #th-propuestas, #th-detalle');
+    if (viva) caja = { el:viva, donde:'beforebegin' };
+    else {
+      /* Fuera de las filas de botones (una fila flexible lo pondría de lado). */
+      var c = b;
+      while (c.parentElement && c.parentElement.id !== 'tarea-hoja' && !c.parentElement.classList.contains('th-cuerpo') && /flex|grid|inline/.test(getComputedStyle(c.parentElement).display)) c = c.parentElement;
+      caja = { el:c, donde:'afterend' };
+    }
+  }
+  if (caja) caja.el.insertAdjacentElement(caja.donde, v);
+  if (mirar && v && v.scrollIntoView) v.scrollIntoView({ block:'center', behavior:MOV() ? 'smooth' : 'auto' }); // al centro: abajo lo tapan los avisos
+}
+function quitarErrorFicha(){ ERR_FICHA = null; var v = $('#th-error'); if (v) v.remove(); }
+
 /* ================= acciones sobre tareas =================
    Cada una escribe en el tablero de verdad. Mientras va, el botón dice que está en ello; si
    falla, se dice por qué y no se cambia nada en pantalla. «Deshacer» lo deshace también en el
    tablero (vuelve a abrir, devuelve la fecha o la urgencia, borra el comentario). */
 var OCUPADO = {}, COM_CIERRE = {};
-function ocupando(btn, si){ if (!btn) return; btn.disabled = !!si; btn.classList.toggle('en-ello', !!si); if (si) btn.setAttribute('aria-busy', 'true'); else btn.removeAttribute('aria-busy'); }
-function avisoError(e, que){
+function ocupando(btn, si){ if (!btn) return; if (si && ruta.tarea != null && fichaDeBoton(btn) === ruta.tarea) quitarErrorFicha(); btn.disabled = !!si; btn.classList.toggle('en-ello', !!si); if (si) btn.setAttribute('aria-busy', 'true'); else btn.removeAttribute('aria-busy'); }
+function avisoError(e, que, btn){
   var m = e && e.message ? e.message : 'Algo ha fallado.';
   if (e && e.tipo === 'red') m = 'Sin conexión: no se ha cambiado nada en el tablero.';
   tostada('<b>' + esc(que) + '.</b> ' + esc(m), { gesto:'falta' });
+  /* Hecho desde la ficha: el error se queda escrito en ella (y lo que escribió Jota, donde estaba). */
+  var nf = fichaDeBoton(btn);
+  if (nf != null && nf === ruta.tarea) ponerErrorFicha('<b>' + esc(que) + '.</b> ' + esc(m) + (textoSinPublicar() ? ' Lo que escribiste sigue aquí.' : ''), btn, nf);
   if (e && e.tipo === 'llave') pantallaLlave(m);
 }
 function fresca(nn){ return TAB.tarea(nn).then(function(i){ if (i.state !== 'open') { var er = new Error('Esa tarea ya no está abierta en el tablero.'); er.tipo = 'datos'; throw er; } return i; }); }
@@ -3945,16 +4063,18 @@ async function marcarHecha(nn, btn){
   if (OCUPADO[nn]){ tostada('<b>Un momento:</b> esa tarea aún se está cambiando.', { gesto:'falta' }); return; }
   OCUPADO[nn] = 1; ocupando(btn, true);
   vibrar(); /* aquí y no antes: solo si de verdad se marca (y aún dentro del toque) */
-  var nota = ruta.tarea === nn && $('#th-com') ? $('#th-com').value.trim() : '';
-  $$('.tachable[data-n="' + nn + '"]').forEach(function(s){ tachar(s, true); });
+  var enFicha = ruta.tarea === nn && !$('#capa-tarea').hidden;
+  var nota = enFicha && $('#th-com') ? $('#th-com').value.trim() : '';
+  /* Desde la ficha solo se tacha la ficha: la fila se tacha al volver, donde se ve. */
+  $$((enFicha ? '#tarea-hoja ' : '') + '.tachable[data-n="' + nn + '"]').forEach(function(s){ tachar(s, true); });
   encoger(nn);
   var cerrada;
   try { cerrada = await TAB.cerrar(nn); }
-  catch (e){ desencoger(nn); delete OCUPADO[nn]; ocupando(btn, false); $$('.tachable[data-n="' + nn + '"]').forEach(function(s){ var c = s.closest('.t-titulo,.th-titulo,.carta h3,.f-t,.fr-t') || s.parentElement; $$('.tachon', c).forEach(function(x){ x.remove(); }); }); avisoError(e, 'No se ha cerrado'); return; }
+  catch (e){ if (enFicha) btn = btn || $('#th-hecha'); desencoger(nn); delete OCUPADO[nn]; ocupando(btn, false); $$('.tachable[data-n="' + nn + '"]').forEach(function(s){ var c = s.closest('.t-titulo,.th-titulo,.carta h3,.f-t,.fr-t') || s.parentElement; $$('.tachon', c).forEach(function(x){ x.remove(); }); }); avisoError(e, 'No se ha cerrado', btn); return; }
   var com = null, faltaNota = false;
   try { com = await TAB.comentar(nn, conMarca('✅ Hecho' + (nota ? ': ' + nota : '.') + ' Lo cerró Jota desde el panel.')); }
   catch (_){ faltaNota = true; }
-  if (nota && com && $('#th-com')) $('#th-com').value = '';
+  if (nota && com) vaciarSiIgual('#th-com', nn, nota); /* solo en su ficha y si sigue diciendo lo mismo */
   if (com) COM_CIERRE[nn] = com.id;
   var hh = recortar(cerrada), vv = ISSUES.get(nn);
   if (vv){ hh.ultimo = vv.ultimo; hh.esperaDesde = vv.esperaDesde; hh.decidirDesde = vv.decidirDesde; }
@@ -3966,8 +4086,12 @@ async function marcarHecha(nn, btn){
   gesto($('#momo-tarea'), 'hecho'); gesto(narrador, 'hecho');
   var mp = $('#momo-portada'); if (mp) gesto(mp, 'hecho');
   var enFoco = metas().some(function(x){ return x.ns.indexOf(nn) >= 0; });
-  tostada('<b>Hecho.</b> Cerrada en el tablero.' + (faltaNota ? ' No se pudo dejar la nota de cierre.' : '') + (enFoco ? ' El marcador del foco se mueve.' : ''),
+  tostada('<b>Hecho.</b> Cerrada en el tablero.' + (faltaNota ? ' No se pudo dejar la nota de cierre' + (nota && ruta.tarea !== nn ? ': «' + esc(nota) + '»' : '') + '.' : '') + (enFoco ? ' El marcador del foco se mueve.' : ''),
     { gesto:'hecho', deshacer:function(){ deshacerHecha(nn, com && com.id); } });
+  /* Desde la ficha se vuelve sola a la lista y allí se tacha y se va (`marcarAlVolver`). Si no se pudo dejar
+     la nota que escribió Jota, la ficha se queda: su texto sigue en el cuadro. */
+  if (enFicha && faltaNota && nota) ponerErrorFicha('<b>Hecha</b>, pero no se pudo dejar tu nota en el tablero. Tu texto, para que no se pierda: «' + esc(nota) + '»', null, nn);
+  else if (enFicha && salirDeTarea(nn, 'tacha')) return;
   /* Releer quita la fila (ya no está abierta); si alguna se queda (en «hechas»), vuelve a verse. */
   setTimeout(function(){ try { refrescar(); } finally { desencoger(nn); } }, MOV() ? 850 : 0);
 }
@@ -3981,9 +4105,12 @@ async function deshacerHecha(nn, comId){
     var i = await TAB.reabrir(nn), notaQueda = false;
     if (comId){ try { await TAB.borrarComentario(comId); } catch (_){ notaQueda = true; } }
     guardarIssue(i); HECHAS_AQUI.delete(nn); CERRADAS.delete(nn); delete COM_CIERRE[nn]; DET.delete(nn);
-    tostada('<b>Deshecho.</b> Vuelve a estar abierta en el tablero.' + (notaQueda ? ' Pero no se pudo borrar la nota «✅ Hecho»: bórrala en el tablero o escribe que sigue abierta.' : ''), { gesto:notaQueda ? 'falta' : 'contenta' });
+    var txD = '<b>Deshecho.</b> Vuelve a estar abierta en el tablero.' + (notaQueda ? ' Pero no se pudo borrar la nota «✅ Hecho»: bórrala en el tablero o escribe que sigue abierta.' : '');
+    tostada(txD, { gesto:notaQueda ? 'falta' : 'contenta' });
     refrescar();
-  } catch (e){ avisoError(e, 'No se ha podido deshacer'); }
+    /* A medias, la ficha se queda con el aviso escrito: la tostada se va en unos segundos. */
+    if (notaQueda) ponerErrorFicha(txD, $('#th-deshacer'), nn); else salirDeTarea(nn, 'marca');
+  } catch (e){ avisoError(e, 'No se ha podido deshacer', ruta.tarea === nn ? $('#th-deshacer') : null); }
   delete OCUPADO[nn];
 }
 /* ================= quitar una tarea (Jota, 4-dic) =================
@@ -4030,14 +4157,17 @@ async function quitarDelTablero(nn, btn){
     }
     delete OCUPADO[nn]; ocupando(btn, false); refrescar();
     if (paso === 'cerrar' && dudoso(e)) tostada('<b>No sé si se ha quitado.</b> Se cortó la conexión justo al cerrarla en el tablero. Cuando vuelva, lee el tablero otra vez para verlo.', { gesto:'falta' });
-    else avisoError(e, 'No se ha quitado');
+    else avisoError(e, 'No se ha quitado', btn);
     return;
   }
   q.enCurso = false; q.cuando = Date.now(); CERRADAS.set(nn, q.cerrada);
   if (enFicha && ruta.tarea === nn && $('#th-com')) nota = $('#th-com').value.trim();
   try { com = await TAB.comentar(nn, conMarca(textoQuitar(nota))); } catch (_){ faltaNota = true; }
+  /* Ya va en la nota: se vacía el cuadro (si no, la ficha creería que queda texto sin publicar y no se iría). */
+  if (nota && com) vaciarSiIgual('#th-com', nn, nota);
   delete OCUPADO[nn];
-  if (enFicha && ruta.tarea === nn) atras();
+  if (enFicha && faltaNota && nota) ponerErrorFicha('<b>Quitada</b>, pero no se pudo dejar tu nota en el tablero. Tu texto, para que no se pierda: «' + esc(nota) + '»', null, nn);
+  else if (enFicha) salirDeTarea(nn, 'va');
   tostada('<b>Quitada.</b> Cerrada como «no se hace».' + (faltaNota ? ' No se pudo dejar la nota en la tarea' + (nota ? ' (tu texto no se guardó)' : '') + '.' : '') + ' Si te equivocas, en Avisos → «Cerradas sin hacer».',
     { gesto:'contenta', deshacer:unaVez(function(){ deshacerQuitar(nn, com && com.id); }) });
   refrescar();
@@ -4075,9 +4205,13 @@ async function reabrirSinHacer(nn, btn){
     try { i = await TAB.reabrir(nn); } catch (e){ throw sinSaber(e); }
     try { await TAB.borrarComentario(nota.id); } catch (e){ if (!e || e.estado !== 404) notaQueda = true; }
     volverAbierta(nn, i, null);
-    tostada('<b>Vuelve a estar abierta</b> en el tablero.' + (notaQueda ? ' Pero no se pudo borrar la nota «Quitada»: bórrala en el tablero o escribe que sigue en pie.' : ''), { gesto:notaQueda ? 'falta' : 'contenta' });
-  } catch (e){ avisoError(e, 'No se ha vuelto a abrir'); }
+    var txR = '<b>Vuelve a estar abierta</b> en el tablero.' + (notaQueda ? ' Pero no se pudo borrar la nota «Quitada»: bórrala en el tablero o escribe que sigue en pie.' : '');
+    tostada(txR, { gesto:notaQueda ? 'falta' : 'contenta' });
+    var sale = !notaQueda, aMedias = notaQueda ? txR : null;
+  } catch (e){ avisoError(e, 'No se ha vuelto a abrir', btn); }
   delete OCUPADO[nn]; ocupando(btn, false); refrescar();
+  if (sale) salirDeTarea(nn, 'marca');
+  else if (aMedias) ponerErrorFicha(aMedias, btn, nn);
 }
 /* Un error que no deja saber si el cambio llegó (la red se cortó o GitHub falló después de recibirlo). */
 function dudoso(e){ return !!e && (e.tipo === 'red' || e.estado >= 500); }
@@ -4151,7 +4285,7 @@ async function aplazar(nn, isoF, btn){
   if (!fechaValida(d)){ tostada('<b>Esa fecha no vale.</b> Elige un día de hoy en adelante.', { gesto:'falta' }); return; }
   var antes;
   try { antes = await cambiarTarea(nn, function(i){ return { title:tituloConFecha(i.title, d, HOY, i.created_at), labels:etiquetasConFecha(nombresEtq(i)) }; }, btn); }
-  catch (e){ avisoError(e, 'No se ha aplazado'); return; }
+  catch (e){ avisoError(e, 'No se ha aplazado', btn); return; }
   if (!antes) return;
   var fechaAntes = partirTitulo(antes.title).fecha, teniaFecha = fechaAntes && parseFecha(fechaAntes), teniaEtq = antes.labels.indexOf(ETQ.fecha) >= 0;
   gesto($('#momo-tarea'), 'contenta');
@@ -4164,11 +4298,12 @@ async function aplazar(nn, isoF, btn){
     }, 'Vuelve a su fecha de antes.');
   } });
   refrescar();
+  salirDeTarea(nn, 'marca');
 }
 async function cambiarUrgencia(nn, u, btn){
   var antes;
   try { antes = await cambiarTarea(nn, function(i){ return { labels:etiquetasConUrgencia(nombresEtq(i), u) }; }, btn); }
-  catch (e){ avisoError(e, 'No se ha cambiado la urgencia'); return; }
+  catch (e){ avisoError(e, 'No se ha cambiado la urgencia', btn); return; }
   if (!antes) return;
   var uAntes = tareaDeIssue({ labels:antes.labels, title:'' }).urgencia;
   tostada('<b>Urgencia: ' + { urgente:'urgente', pronto:'pronto', 'algun-dia':'algún día' }[u] + '.</b> Cambiada en el tablero.', { gesto:u === 'urgente' ? 'falta' : 'contenta', deshacer:function(){
@@ -4178,6 +4313,7 @@ async function cambiarUrgencia(nn, u, btn){
     }, 'Vuelve a su urgencia de antes.');
   } });
   refrescar();
+  salirDeTarea(nn, 'marca');
 }
 async function deshacerComentario(nn, id, despues){
   try { await TAB.borrarComentario(id); if (despues) despues(); DET.delete(nn); tostada('<b>Borrado del tablero.</b>', { gesto:'contenta' }); refrescar({ cartaNueva:true }); if (ruta.tarea === nn) cargarDetalle(nn, true); }
@@ -4189,17 +4325,18 @@ async function comentar(nn, btn){
   if (OCUPADO[nn]) return; OCUPADO[nn] = 1; ocupando(btn, true);
   var com;
   try { com = await TAB.comentar(nn, conMarca(txt)); }
-  catch (e){ avisoError(e, 'No se ha publicado'); return; }
+  catch (e){ avisoError(e, 'No se ha publicado', btn); return; }
   finally { delete OCUPADO[nn]; ocupando(btn, false); }
-  a.value = '';
+  vaciarSiIgual('#th-com', nn, txt);
   var eraMia = T(nn) && esMia(T(nn)), volver = anotarMio(nn, com);
   calcular();
   var sale = eraMia && T(nn) && !esMia(T(nn));
-  tostada('<b>Publicado en la tarea.</b> ' + (sale ? 'Sale de «te toca» hasta que una sesión lo lea.' : 'Las sesiones lo leen como una instrucción tuya.'), { gesto:'contenta', deshacer:function(){
+  tostada('<b>Comentario enviado.</b> ' + (sale ? 'Sale de «te toca» hasta que una sesión lo lea.' : 'Las sesiones lo leen como una instrucción tuya.'), { gesto:'contenta', deshacer:function(){
     deshacerComentario(nn, com.id, volver);
   } });
   cargarDetalle(nn, true);
   refrescar();
+  salirDeTarea(nn, 'marca');
 }
 /* Lo que se cambió aquí del último comentario de una tarea: una lectura que empezó antes no lo pisa. */
 var RECIENTES = new Map();
@@ -4389,7 +4526,12 @@ document.addEventListener('click', function(e){
   if ((el = e.target.closest('[data-salud-tarea]'))){ abrirTareaSalud(el.dataset.saludTarea, el); return; }
   if ((el = e.target.closest('[data-tu-hazla]'))){ hazlaYa(+el.dataset.tuHazla, el); return; }
   if ((el = e.target.closest('[data-tu-hecha]'))){ marcarHecha(+el.dataset.tuHecha, el); return; }
-  if ((el = e.target.closest('[data-tu-decidir]'))){ MAZO_PRIMERA = +el.dataset.tuDecidir; ir('decisiones', el); return; }
+  if ((el = e.target.closest('[data-tu-decidir]'))){
+    MAZO_PRIMERA = +el.dataset.tuDecidir;
+    /* Desde la ficha: al decidir, se vuelve a donde estaba antes de abrirla (salir sola de la tarea). */
+    DESDE_FICHA = ruta.tarea === MAZO_PRIMERA && history.state && history.state.agenda ? { nn:MAZO_PRIMERA, d:history.state.d } : null;
+    ir('decisiones', el); return;
+  }
   if ((el = e.target.closest('[data-tu-ir]'))){ irA(el.dataset.tuIr, 'button'); return; }
   /* «Dar el OK» y «Escribir lo que decides» no publican nada: dejan el texto en el cuadro y Jota lo publica. */
   if ((el = e.target.closest('[data-tu-escribir]'))){ var ca = $('#th-com'); if (ca && el.dataset.tuEscribir && ca.value.indexOf(el.dataset.tuEscribir) < 0) ca.value = ca.value.trim() ? ca.value.trim() + '\n\n' + el.dataset.tuEscribir : el.dataset.tuEscribir; irA('th-escribir', '#th-com'); return; }

@@ -801,6 +801,11 @@ input,textarea,select{font-size:16px!important}
    era un `outline` animado, que repintaba cada fotograma; 3-dic, suavidad). */
 .cambia{position:relative;z-index:0} /* su propio apilado: el aro no pisa a las tarjetas que la tapan */
 .cambia::before{content:"";position:absolute;inset:-1px;z-index:3;border:4px solid var(--lima);border-radius:inherit;pointer-events:none;opacity:0;animation:cambia 1.2s ease-out}
+/* La fila de la tarea que se acaba de cambiar desde su ficha, con el movimiento quitado: el mismo aro, quieto un rato. */
+.marcada{position:relative;z-index:0}
+.marcada::before{content:"";position:absolute;inset:-1px;z-index:3;border:4px solid var(--lima);border-radius:inherit;pointer-events:none}
+/* El error de una acción hecha desde la ficha: se queda escrito en ella (la tostada se va). */
+.th-error{margin:4px 0 14px;padding:10px 12px;border:2px solid var(--borde);border-radius:12px;background:var(--falta);color:var(--momo-tinta);font-weight:600;font-size:14px;max-width:78ch;overflow-wrap:anywhere}
 @keyframes cambia{0%{opacity:1}100%{opacity:0}}
 .insignia[hidden]{display:none}
 /* apuntar en un segundo */
