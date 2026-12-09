@@ -1992,8 +1992,8 @@ export function aniosSinFestivos(desde, hasta){
    y, fuera de las etiquetas, las propuestas de un informe por contestar y lo que Claude te contestó (lo pone app.js:
    salen de otras lecturas). Así las rutinas no tienen que abrir tareas con «espera: jota» para sus informes.
    Puro: recibe la tarea ya leída (tareaDeIssue con su `resumen`) y no inventa nada. */
-export const TIPOS_TOCA = ['ok', 'decidir', 'recado', 'aparato', 'informe', 'claude'];
-export const NOMBRE_TOCA = { ok:'Dar el OK', decidir:'Decidir', recado:'Recados', aparato:'Con un aparato', informe:'Contestar un informe', claude:'Lo que te contestó Claude' };
+export const TIPOS_TOCA = ['decidir', 'ok', 'visita', 'recado', 'aparato', 'informe', 'claude'];
+export const NOMBRE_TOCA = { decidir:'Contestar', ok:'Dar tu OK para publicar', visita:'En la visita a la asesoría', recado:'Recados', aparato:'Con el móvil o un aparato', informe:'Contestar un informe', claude:'Lo que te contestó Claude' };
 const SIN_LISTA = ['foco', 'ideas', 'desbloquea'];
 /* ¿El resumen pide algo a Jota? «👉 Tú: nada…» no pide nada; sin «Tú», tampoco se sabe que pida algo. */
 export function pideAlgo(r){ return !!(r && typeof r.tu === 'string' && r.tu.trim() && r.tuTipo !== 'nada'); }
@@ -2006,6 +2006,39 @@ export function queTeToca(t){
   if (t.espera === 'cacharro') return 'aparato';
   return null;
 }
+/* Lo que va arriba de cada tarea, esté donde esté (Jota, 9-dic: «cuando entro, lo mismo una no tiene resumen; otra me
+   dice que conteste y no hay preguntas, eso no puede ser»). Tres casos, y nada adivinado:
+   - `tuyo`: te toca, y `texto` es lo que dice su «Tú» (de una sesión, tal cual).
+   - `otro`: no te toca nada; `motivo` es 'claude' (la está haciendo), 'espera' (con `quien`) o 'nadie'.
+   - `mal`: no se explica bien (`texto`, en llano). Lo arregla una sesión; a Jota no le cuenta como suya.
+   Si trae preguntas marcadas o ficha: `t.conPreguntas` (de su texto, al leerla; lo mismo en la lista, la ficha y el
+   vigía, revisor 9-dic) o `cuerpo.pregunta`. Sin saberlo (undefined), no se mira. `ya`: { contestada, lunes, claude },
+   lo que el panel sabe de los comentarios: ya contestaste, la apartaste para el lunes o la está haciendo Claude. */
+export function estadoTuyo(t, cuerpo, ya){
+  if (!t || t.hecha || t.cerrada || SIN_LISTA.includes(t.tipo)) return null;
+  const r = t.resumen, k = queTeToca(t), tu = pideAlgo(r) ? String(r.tu).trim() : null, y = ya || {};
+  const preg = cuerpo && typeof cuerpo.pregunta === 'boolean' ? cuerpo.pregunta : t.conPreguntas;
+  if (r === undefined) return null; /* no se ha leído su texto: no se dice nada */
+  if (y.claude || t.enMarcha) return { estado:'otro', motivo:'claude' };
+  if (k && y.contestada) return { estado:'otro', motivo:'contestada' };
+  if (k === 'ok') return { estado:'tuyo', texto:tu || 'dar el OK para publicar, en la sesión principal.' };
+  if (k){
+    if (!tu) return { estado:'mal', texto:r ? 'Dice que te toca, pero no dice qué tienes que hacer.' : 'Dice que te toca, pero no tiene resumen: no dice qué tienes que hacer.' };
+    if (preg === false && (k === 'decidir' || r.tuTipo === 'decidir')) return { estado:'mal', texto:'Te pide que contestes, pero no trae las preguntas.' };
+    return { estado:'tuyo', texto:tu };
+  }
+  if (tu) return { estado:'mal', texto:'Su resumen te pide algo, pero sus etiquetas dicen que no te toca.' };
+  if (t.hazla) return { estado:'otro', motivo:'pedida' };
+  if (t.espera && t.espera !== 'jota') return { estado:'otro', motivo:'espera', quien:t.espera };
+  if (!r) return { estado:'mal', texto:'No tiene resumen: no se sabe qué pasa con ella.' };
+  return { estado:'otro', motivo:'nadie' };
+}
+/* El grupo de «Te toca» de cada cosa. Lo que se hace en la visita a la asesoría va junto, para llevárselo en una
+   lista (Jota, 9-dic): sale de lo que dice su «Tú», no se adivina de otra cosa. */
+export function grupoToca(tipo, tu){
+  if ((tipo === 'decidir' || tipo === 'recado') && /(?:^|[^\p{L}])(?:en|de)\s+(?:la|las|tu|tus|una)\s+(?:pr[oó]xima\s+)?visitas?(?![\p{L}])/iu.test(String(tu || ''))) return 'visita';
+  return tipo;
+}
 /* Ordena lo de la lista: por tipo (en el orden de TIPOS_TOCA) y, dentro, lo que lleva fecha antes (la más cercana
    primero) y luego por número. `fecha` es un Date o null; lo que no tiene, al final de su tipo. */
 /* Lo que falta saber para dar la lista por completa (revisor, 9-dic). Por el camino lento se sabe qué decisiones
@@ -2017,7 +2050,7 @@ export function faltaLoContestado(decSabido, ultSabido, tipos){
   return null;
 }
 export function ordenarToca(l){
-  const pos = x => { const k = TIPOS_TOCA.indexOf(x.tipo); return k < 0 ? TIPOS_TOCA.length : k; };
+  const pos = x => { const k = TIPOS_TOCA.indexOf(x.grupo || x.tipo); return k < 0 ? TIPOS_TOCA.length : k; };
   const ord = x => typeof x.orden === 'number' ? x.orden : Infinity, dif = (x, y) => x === y ? 0 : x - y; /* Infinity - Infinity no es 0 */
   return l.slice().sort((a, b) => pos(a) - pos(b) || dif(ord(a), ord(b)) || dif(a.fecha ? +a.fecha : Infinity, b.fecha ? +b.fecha : Infinity) || (a.n || 0) - (b.n || 0));
 }
@@ -2210,3 +2243,5 @@ export function primeraFrase(body){
   if (((f.match(/\*\*/g) || []).length) % 2) f += '**';
   return f.length > 220 ? f.slice(0, 218).trimEnd() + '…' : f;
 }
+/* ¿Trae la tarea algo que contestar (preguntas marcadas o ficha)? undefined si no se tiene su texto. */
+export function conPreguntas(body){ return typeof body === 'string' ? !!(leerPreguntas(body) || fichaDe(body)) : undefined; }

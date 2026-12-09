@@ -1434,3 +1434,10 @@ details.comentario>.texto-md{padding:0 12px 12px;border-top:1.5px dashed var(--h
 .contestar .fq-dicho{ display:flex; gap:6px; align-items:flex-start; margin:0 12px 10px; }
 .contestar .fq-caja{ padding:0 12px 12px; }
 .contestar .dc-label{ display:block; margin:16px 0 6px; font-weight:700; font-size:15px; }
+/* Arriba de cada tarea: qué te toca (Jota, 9-dic). */
+.te-toca{margin:16px 0 0;padding:12px 14px;border:var(--g) solid var(--borde);border-radius:14px;box-shadow:3px 3px 0 var(--sombra);max-width:78ch;color:var(--momo-tinta)}
+.te-toca b{font:800 17px/1.25 var(--f-titulo)}.te-toca p{margin:4px 0 0;font:500 15px/1.45 var(--f-texto)}
+.te-toca.tuyo{background:var(--lima)}.te-toca.mal{background:var(--falta)}
+.te-toca.otro{background:var(--papel);color:var(--texto);box-shadow:none}
+/* En el móvil, la fecha de «Te toca» va debajo y no aprieta el título (9-dic). */
+@media (max-width:760px){.toca-fila{flex-wrap:wrap}.toca-fila .f-t{flex:1 1 calc(100% - 80px)}.toca-fila .f-der{flex-basis:100%;padding-left:62px}.toca-fila .f-der:empty{display:none}}

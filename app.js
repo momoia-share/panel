@@ -10,7 +10,7 @@ import { AGENTES, PUEDE } from './agentes.js';
 import { listaPedidos, activoPedido, cuandoPedido, siguientePasada, pasadasDesde, leerPedido, leerEsperaOk, visitaDesde } from './modelo.js';
 import { productoMayor, rachaLunes, hojasDeBusqueda } from './modelo.js';
 import { opcionesFicha, recomiendaFicha, textoDecision, modoContestar, fichaVarias, huellaOpciones, preguntaFicha, preguntasNumeradas, textoNumerada, leerNumeradas, listoNumerada, ultimaDecision, desdeRespuesta, numeradaLista } from './modelo.js';
-import { publicadosConFallo, queTeToca, noCuadra, ordenarToca, faltaLoContestado, TIPOS_TOCA, NOMBRE_TOCA } from './modelo.js';
+import { publicadosConFallo, queTeToca, noCuadra, ordenarToca, faltaLoContestado, TIPOS_TOCA, NOMBRE_TOCA, estadoTuyo, grupoToca, conPreguntas } from './modelo.js';
 import { leerPreguntas, respuestasPreguntas, textoRespuestaComentario, primeraFrase, marcaEstadoPreguntas, preguntasQueFaltan } from './modelo.js';
 import { diaLibre, sigLaborable, laborables, primerLaborableSemana, festivosSabidos, FESTIVOS } from './modelo.js';
 /* Motion (motion.dev), la versión pequeña: solo para que las filas que cambian de sitio se vean ir a su
@@ -116,7 +116,7 @@ function tareaViva(i, hecha){
   }
   b.actualizada = diaLocal(i.updated_at) || b.actualizada;
   b.hoja = String(i.title || '').indexOf(TITULO_HOJA) === 0;
-  return Object.assign(b, { f:leerFecha(b.fecha, HOY, i.created_at), hecha:!!hecha, dec:dec, resumen:i.resumen, casillas:i.casillas, salud:i.salud });
+  return Object.assign(b, { f:leerFecha(b.fecha, HOY, i.created_at), hecha:!!hecha, dec:dec, resumen:i.resumen, conPreguntas:i.conPreguntas, casillas:i.casillas, salud:i.salud });
 }
 function resumenComentario(body){ var s = String(body || '').replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, ' ').trim(); return s.length > 90 ? s.slice(0, 88) + '…' : s; }
 function calcular(){
@@ -166,7 +166,11 @@ function movida(t){
 /* Si no se saben las fiestas del año de esa fecha (su BOE sale en octubre): se dice, nunca se dan por supuestas. */
 function sinFestivos(d){ return d && !festivosSabidos(d.getFullYear()) ? 'No tengo los festivos de ' + d.getFullYear() + ': solo cuento los fines de semana.' : ''; }
 /* Le toca a Jota: espera a él o es una decisión, y no la ha contestado ya ni se la ha pedido a Claude. */
-function esMia(t){ return (t.espera === 'jota' || t.decidir) && !(t.dec && t.dec.tipo !== 'lunes') && !((t.hazla || t.enMarcha) && RUTINA_HAZLA); }
+function esMia(t){ return (t.espera === 'jota' || t.decidir) && !(t.dec && t.dec.tipo !== 'lunes') && !((t.hazla || t.enMarcha) && RUTINA_HAZLA) && !esMal(t); }
+/* Lo que el panel sabe de los comentarios, para `estadoTuyo` (una sola cuenta en la lista, la ficha y el mazo). */
+function yaDe(t){ return { contestada:!!(t.dec && t.dec.tipo !== 'lunes'), lunes:!!(t.dec && t.dec.tipo === 'lunes'), claude:!!((t.hazla || t.enMarcha) && RUTINA_HAZLA) }; }
+/* Dice que te toca y no dice qué: no es tuya hasta que una sesión la arregle (Jota, 9-dic). */
+function esMal(t){ var e = estadoTuyo(t); return !!(e && e.estado === 'mal'); }
 /* Los encargos a agentes no son tareas de Jota: salen solo en «Claude». La hoja, solo en la hoja. */
 function abiertas(){ return TT.filter(function(t){ return !t.hecha && t.tipo !== 'foco' && t.tipo !== 'desbloquea' && !(t.agente && t.espera !== 'jota') && !t.hoja; }); }
 function estadoFecha(t){
@@ -204,7 +208,7 @@ function quienSabe(t){
   return 'Molina o el asesor';
 }
 var MAZO_PRIMERA = null; /* «Decidir ahora» desde el resumen de una tarea: esa va arriba del mazo */
-function decisionesPendientes(){ return TT.filter(function(t){ return t.decidir && !t.hecha && !t.dec; }).sort(function(a, b){ return (b.n === MAZO_PRIMERA) - (a.n === MAZO_PRIMERA) || puntos(b) - puntos(a) || a.n - b.n; }); }
+function decisionesPendientes(){ return TT.filter(function(t){ return t.decidir && !t.hecha && !t.dec && !esMal(t) && !((t.hazla || t.enMarcha) && RUTINA_HAZLA); }).sort(function(a, b){ return (b.n === MAZO_PRIMERA) - (a.n === MAZO_PRIMERA) || puntos(b) - puntos(a) || a.n - b.n; }); }
 /* Ideas de un producto: lo que está en su cajón (casillas de `💡 Ideas`) y sus tareas de «algún día». */
 function ideasDe(pid){
   return abiertas().filter(function(t){ return t.producto === pid && t.urgencia === 'algun-dia' && t.tipo !== 'ideas' && !esMia(t); });
@@ -611,7 +615,7 @@ function movidasHoy(){
   l.forEach(function(t){ vistas[t.n] = 1; });
   CERRADAS.forEach(function(i, nn){
     if (vistas[nn] || i.state_reason === 'not_planned' || i.state_reason === 'duplicate' || diaLocal(i.closed_at) !== hoyIso || !i.resumen || fechaRes(i.resumen.fecha) !== hoyTxt) return;
-    var t = tareaDeIssue(i); t.resumen = i.resumen; t.f = null;
+    var t = tareaDeIssue(i); t.resumen = i.resumen; t.conPreguntas = i.conPreguntas; t.f = null;
     if (entreSesiones(t)) return; /* se mira como abierta: «hecha» la sacaría siempre */
     l.push(Object.assign(t, { hecha:true, cerradaFuera:true }));
   });
@@ -1307,8 +1311,10 @@ function listaToca(){
     if (!k || k === 'ok' || ya[t.n]) return;
     if (esContestada(t) || ((t.hazla || t.enMarcha) && RUTINA_HAZLA) || (k === 'decidir' && t.dec && t.dec.tipo !== 'lunes')){ if (!cont[t.n]){ cont[t.n] = 1; esperando++; esperan.push(t.n); } return; } /* ya contestaste, o Claude está con ella */
     if (t.dec && t.dec.tipo === 'lunes'){ lunes++; return; } /* apartada para el lunes: no se le vuelve a poner delante */
+    /* Lo que no dice qué tienes que hacer no es tuyo todavía: va a «no se explican bien» (Jota, 9-dic). */
+    var et = estadoTuyo(t); if (et && et.estado === 'mal') return;
     ya[t.n] = 1;
-    items.push({ tipo:k, n:t.n, t:t, fecha:fEf(t) });
+    items.push({ tipo:k, grupo:grupoToca(k, et && et.texto), n:t.n, t:t, fecha:fEf(t) });
   });
   if (!CLD.lista || CLD.error) faltan.push(CLD.error ? 'lo pedido a Claude (no he podido leerlo)' : 'lo pedido a Claude (aún lo leo)');
   else claudeNuevas().forEach(function(x){ /* sin lo ya abierto desde aquí (claudeNuevas) */
@@ -1323,7 +1329,7 @@ function listaToca(){
 function queHacer(it){
   var r = it.t && it.t.resumen, tu = r && r.tu && r.tuTipo !== 'nada' ? sinMarcas(r.tu) : '';
   if (it.tipo === 'ok') return 'Dar el OK en la sesión principal' + (it.x && it.x.ok && it.x.ok.riesgo ? ' · riesgo ' + it.x.ok.riesgo : '');
-  if (it.tipo === 'decidir') return 'Decidir con su ficha' + (tu && r.tuTipo !== 'decidir' ? ' · ' + tu : '');
+  if (it.tipo === 'decidir') return tu;
   if (it.tipo === 'informe') return it.cuantas + (it.cuantas === 1 ? ' propuesta por contestar' : ' propuestas por contestar');
   if (it.tipo === 'claude') return it.x && it.x.fin && it.x.fin.linea ? 'Leer lo que te contestó: ' + it.x.fin.linea : 'Leer lo que te contestó';
   if (it.tipo === 'aparato') return tu || 'Necesita un aparato (su resumen no dice cuál)';
@@ -1338,21 +1344,21 @@ function filaToca(it){
   var abrir = abrirItem(it);
   return '<div class="fila toca-fila"' + (it.t ? ' data-vt="t-' + it.n + '"' : '') + '><span class="punto-color" style="--c:' + (p ? colorP(p.id) : 'var(--suave)') + '"></span><span class="f-n">' + it.n + '</span>' +
     '<span class="f-t"><button type="button" ' + abrir + '>' + (it.t ? tituloT(it.t) : esc(tituloItem(it))) + '</button>' +
-    '<span class="ped-linea">' + esc(queHacer(it)) + '</span></span>' +
+    '<span class="ped-linea"><b>Te toca:</b> ' + esc(queHacer(it)) + '</span></span>' +
     '<span class="f-der">' + (f ? '<span class="chip' + (f.tarde ? ' tarde' : '') + '">' + esc(f.txt) + '</span>' : '') + '</span></div>';
 }
 function noCuadranTodas(){
-  var l = []; TT.forEach(function(t){ if (INTERNAS().indexOf(t.n) >= 0 || t.hoja) return; var m = noCuadra(t); if (m.length) l.push({ t:t, m:m }); });
+  var l = []; TT.forEach(function(t){ if (INTERNAS().indexOf(t.n) >= 0 || t.hoja) return; var m = noCuadra(t), et = estadoTuyo(t); if (et && et.estado === 'mal' && queTeToca(t) && !m.length) m = [et.texto]; if (m.length) l.push({ t:t, m:m }); });
   return l.sort(function(a, b){ return b.t.n - a.t.n; });
 }
 function seccionTodo(r){
   var lt = listaToca(), l = lt.items;
-  r.sub = 'Todo lo que espera algo de ti, en una sola lista. Sale de las etiquetas del tablero: si una tarea no lo dice, aquí no está.';
-  r.cuentas = cuenta(lt.completa ? l.length : null, 'te tocan', 'td1') + cuenta(lt.completa ? l.filter(function(x){ return x.tipo === 'decidir'; }).length : null, 'para decidir', 'td2') + cuenta(lt.completa ? l.filter(function(x){ return x.tipo === 'ok'; }).length : null, 'esperan tu OK', 'td3');
+  r.sub = 'Todo lo que espera algo de ti, en una sola lista, por lo que tienes que hacer. Toca una para ver su contexto.';
+  r.cuentas = cuenta(lt.completa ? l.length : null, 'te tocan', 'td1'); /* una cifra: los grupos ya dicen cuántas de cada (Jota, 9-dic) */
   var cuerpo = '<p class="toca-hoja"><button class="btn btn-chico" type="button" data-ir="hoja">' + ico('lista') + 'Verla como hoja, para imprimir</button></p>';
   if (!lt.completa) cuerpo += '<p class="hoja-aviso">Puede faltar algo: no sé aún ' + lt.faltan.map(esc).join(', ') + '.</p>';
   TIPOS_TOCA.forEach(function(k){
-    var g = l.filter(function(x){ return x.tipo === k; }); if (!g.length) return;
+    var g = l.filter(function(x){ return (x.grupo || x.tipo) === k; }); if (!g.length) return;
     cuerpo += cabGrupo(NOMBRE_TOCA[k], g.length, '', 'td-' + k) + '<div class="filas">' + g.map(filaToca).join('') + '</div></section>';
   });
   if (!l.length) cuerpo += vacioNv(lt.completa ? 'Nada te toca ahora mismo.' : 'De lo que he podido leer, nada te toca.');
@@ -1362,8 +1368,8 @@ function seccionTodo(r){
     grupo('Contestadas, esperando a Claude', espT, { filas:true, der:function(t){ return '<span class="chip">' + (esContestada(t) || t.dec ? (t.decidir ? 'Decidida' : 'Contestada') : 'Claude está en ello') + '</span>'; } }));
   if (lt.lunes) cuerpo += '<p class="th-nota">' + (lt.lunes === 1 ? 'Una decisión apartada' : lt.lunes + ' decisiones apartadas') + ' para el lunes: vuelven solas ese día.</p>';
   var nc = noCuadranTodas();
-  if (nc.length) cuerpo += '<details class="plegado no-cuadra"><summary><b>Para las sesiones: tareas que no cuadran</b><span class="cnt mono">' + nc.length + '</span></summary>' +
-    '<p class="th-nota" style="border:0;margin:0 0 8px;padding:0">Sus etiquetas y su resumen dicen cosas distintas, así que esta lista puede equivocarse con ellas. Lo arregla una sesión; tú no tienes que hacer nada.</p>' +
+  if (nc.length) cuerpo += '<details class="plegado no-cuadra"><summary><b>No se explican bien: las arregla una sesión</b><span class="cnt mono">' + nc.length + '</span></summary>' +
+    '<p class="th-nota" style="border:0;margin:0 0 8px;padding:0">No dicen bien qué te toca, así que no cuentan como tuyas. Lo arregla una sesión; tú no tienes que hacer nada.</p>' +
     '<div class="filas">' + nc.map(function(x){ return '<div class="fila"><span class="punto-color" style="--c:' + colorP(x.t.producto) + '"></span><span class="f-n">' + x.t.n + '</span><span class="f-t"><button type="button" data-tarea="' + x.t.n + '">' + esc(x.t.t) + '</button>' + x.m.map(function(m){ return '<span class="ped-linea">' + esc(m) + '</span>'; }).join('') + '</span></div>'; }).join('') + '</div></details>';
   r.cuerpo = cuerpo;
   r.despues = function(){ leerOkPanel(); leerInformesPanel(); };
@@ -1394,7 +1400,7 @@ function seccionHoja(r){
     '<button class="btn btn-chico hp-imprimir" type="button" data-imprimir>' + ico('hoja') + 'Imprimir</button></header>';
   if (!lt.completa) c += '<p class="hp-aviso">Puede faltar algo: no sé aún ' + lt.faltan.map(esc).join(', ') + '.</p>';
   TIPOS_TOCA.forEach(function(k){
-    var g = l.filter(function(x){ return x.tipo === k; }); if (!g.length) return;
+    var g = l.filter(function(x){ return (x.grupo || x.tipo) === k; }); if (!g.length) return;
     c += '<section class="hp-grupo"><h3>' + esc(NOMBRE_TOCA[k]) + ' <span class="mono">' + g.length + '</span></h3><ul>' + g.map(function(it){
       var p = productoItem(it), f = it.t && it.fecha ? estadoFecha(it.t) : null;
       return '<li><span class="hp-casilla" aria-hidden="true"></span><button type="button" class="hp-item" ' + abrirItem(it) + '>' +
@@ -3755,6 +3761,8 @@ function quitarSeccion(){ FIESTA_VISITA.clear(); FIESTA_SEC = null; var c = $('#
 /* Lo que cambió mientras había una sección encima, se ve girar al volver (cuando acaba la transición). */
 function cifrasAlVolver(){ if (PINTADO) setTimeout(function(){ if (!document.documentElement.classList.contains('con-capa')) pintarCifras(); }, 280); }
 function cerradaTxt(i){ return (i.state_reason === 'not_planned' ? 'Cerrada sin hacer' : i.state_reason === 'duplicate' ? 'Cerrada como repetida' : 'Hecha') + (i.closed_at ? ' el ' + fmtCorta(deIso(diaLocal(i.closed_at))) : ''); }
+var MAS_ABIERTO = false; /* «Más» de la ficha: se queda como lo dejó Jota mientras está en la app */
+document.addEventListener('toggle', function(e){ if (e.target && e.target.id === 'th-mas' && !(e.target.open && e.target.dataset.porError === '1')){ MAS_ABIERTO = e.target.open; if (e.target.dataset.porError) e.target.dataset.porError = '2'; } }, true);
 function pintarTarea(nn){
   var t = T(nn); if (!t) return false;
   var p = PROD[t.producto], capa = $('#capa-tarea'), f = estadoFecha(t), d = dias(t);
@@ -3790,8 +3798,10 @@ function pintarTarea(nn){
     '<div id="th-resumen">' + resumenHTML(nn) + '</div>' +
     '<div id="th-preguntas">' + preguntasHTML(nn) + '</div>' +
     '<div id="th-propuestas">' + propuestasHTML(nn) + '</div>' +
-    '<div class="th-datos">' + datos.map(function(x){ return '<div class="th-dato"><span>' + x[0] + '</span><b>' + x[1] + '</b></div>'; }).join('') + '</div>' +
     '<div class="th-bloque"><h3>¿Está hecha?</h3><div class="th-acciones">' + (t.hecha ? '<span class="chip" style="background:var(--ok);color:var(--momo-tinta)">' + (t.vista ? cerradaTxt(VISTAS.get(t.n) || {}) : 'Hecha') + '</span>' + (t.vista ? ((VISTAS.get(t.n) || {}).state_reason === 'not_planned' ? '<button class="btn" type="button" data-reabrir="' + t.n + '">Volver a abrirla</button>' : '') : '<button class="btn" type="button" id="th-deshacer">Deshacer</button>') : (t.tipo === 'foco' || t.tipo === 'ideas' || t.tipo === 'desbloquea') ? '<span class="th-nota" style="border:0;margin:0;padding:0">' + (t.tipo === 'foco' ? 'La tarea del foco la cierran las sesiones a final de mes.' : t.tipo === 'desbloquea' ? 'Es la lista de «Lo que más desbloquea»: no se cierra, la pone al día una sesión cada lunes.' : 'El cajón de ideas no se cierra: se vacía.') + '</span>' : t.conFallo ? '<span class="th-nota" style="border:0;margin:0;padding:0">' + esc(TXT_CON_FALLO) + '</span>' : '<button class="btn btn-lima" type="button" id="th-hecha">' + ico('check') + 'Marcar hecha</button>' + botonQuitar(t)) + '</div>' + (t.conFallo ? '' : notaNoQuitar(t)) + '</div>' +
+    /* Lo que se usa poco, plegado (Jota, 9-dic: «que sea todo lo más claro posible»). Los ids siguen dentro. */
+    '<details class="plegado th-mas" id="th-mas"' + (MAS_ABIERTO ? ' open' : '') + '><summary><b>Más: los datos, aplazar, urgencia' + (t.hecha ? '' : ', que la haga Claude') + '</b></summary>' +
+    '<div class="th-datos">' + datos.map(function(x){ return '<div class="th-dato"><span>' + x[0] + '</span><b>' + x[1] + '</b></div>'; }).join('') + '</div>' +
     (t.hecha || t.tipo === 'desbloquea' ? '' : '<div class="th-bloque" id="th-aplazar"><h3>Aplazar</h3><div class="fila-fechas">' +
       [[hoy7, +hoy7 === +sumar(HOY, 1) ? 'Mañana' : 'El ' + SEM_L[hoy7.getDay()]], [lunes, 'El ' + SEM_L[lunes.getDay()]], [semana, 'En una semana'], [finMes, 'Fin de mes']].filter(function(x, i, l){ /* un viernes, «mañana» y «el lunes» son el mismo día: un botón */ return x[0] && l.findIndex(function(y){ return y[0] && +y[0] === +x[0]; }) === i; }).map(function(x){ return '<button class="btn btn-chico" type="button" data-aplazar="' + iso(x[0]) + '">' + x[1] + ' <span class="mono" style="opacity:.7">' + fmtCorta(x[0]) + '</span></button>'; }).join('') +
       '<span class="otra-fecha"><label class="oculto" for="th-fecha">Otra fecha</label><input type="date" id="th-fecha" min="' + iso(HOY) + '" max="' + (HOY.getFullYear() + 3) + '-12-31" value="' + (t.f && !t.f.sinDia ? iso(t.f.d) : '') + '"><button class="btn btn-chico" type="button" id="th-fecha-ok">Aplazar a ese día</button></span></div></div>' +
@@ -3801,6 +3811,7 @@ function pintarTarea(nn){
       : t.hazla
       ? '<div class="th-acciones"><span class="chip ia">Pedido: Claude la hará</span><button class="btn btn-chico" type="button" data-hazla-quitar="' + t.n + '">Ya no</button></div><p class="th-nota">' + (RUTINA_HAZLA ? 'La recoge la rutina «Hazla ya» de Claude en la nube, con las reglas de siempre. Cómo va, en «Claude».' : 'Queda apuntado en la tarea. Todavía no hay quien lo recoja (falta poner la rutina): sigue en lo tuyo.') + '</p>'
       : '<label class="oculto" for="th-hazla">Instrucciones para Claude</label><textarea class="caja-texto" id="th-hazla" maxlength="4000" placeholder="Si quieres, cómo la quieres («hazla así…»). Si no, vacío.">' + esc(BORRADOR_HAZLA[t.n] || '') + '</textarea><div style="margin-top:10px"><button class="btn btn-lima" type="button" id="th-hazla-ok">🚀 Hazla ya</button></div><p class="th-nota">' + (RUTINA_HAZLA ? 'Claude la hace con las reglas de siempre: lo de riesgo (dinero, base de datos, fichajes, claves) no se publica sin tu OK. Te aviso al móvil cuando esté hecha y cuando se publique.' : 'Todavía no hay quien lo recoja: falta poner la rutina «Hazla ya». Si lo pides ahora, queda apuntado en la tarea.') + '</p>') + '</div>') +
+    '</details>' +
     (t.hecha ? '' : '<div class="th-bloque" id="th-escribir"><h3>Escribir en la tarea</h3><label class="oculto" for="th-com">Escribe un comentario</label><textarea class="caja-texto" id="th-com" maxlength="20000" placeholder="Lo que quieras dejar dicho en esta tarea. Las sesiones lo leen como una instrucción tuya.">' + esc(borrador) + '</textarea><div style="margin-top:10px"><button class="btn btn-chico" type="button" id="th-com-guardar">Publicar en la tarea</button></div></div>') +
     '<div id="th-detalle">' + detalleHTML(nn) + '</div></div></article>';
   capa.hidden = false;
@@ -4160,7 +4171,7 @@ function resumenHTML(nn){
   var r = listo ? leerResumen(x.issue.body) : t.resumen;
   var cas = listo ? casillas(r ? r.resto : x.issue.body) : null;
   var cuenta = cas ? (cas.length ? { hechas:cas.filter(function(c){ return c.hecha; }).length, total:cas.length } : null) : t.casillas;
-  var h = '';
+  var h = estadoHTML(t, listo ? x.issue.body : null, r);
   if (r){
     h += '<section class="resumen' + (r.llano ? ' en-llano' : '') + '" aria-labelledby="res-tit"><div class="res-cab"><h3 id="res-tit">En pocas palabras</h3>' + (r.fecha ? '<span class="res-fecha">al día el ' + esc(r.fecha) + '</span>' : '') + '</div>' +
       llanoHTML(r) +
@@ -4174,6 +4185,16 @@ function resumenHTML(nn){
   }
   if (cuenta && cuenta.total && t.tipo !== 'ideas') h += avanceHTML(cuenta, cas);
   return h;
+}
+/* Arriba de cada tarea, esté donde esté: qué te toca, que no te toca nada o que no se explica bien (Jota, 9-dic). */
+function estadoHTML(t, body, r){
+  var tt = r ? Object.assign({}, t, { resumen:r }) : t;
+  var et = estadoTuyo(tt, body == null ? null : { pregunta:conPreguntas(body) }, yaDe(t));
+  if (!et) return '';
+  if (et.estado === 'tuyo') return '<div class="te-toca tuyo"><b>Te toca</b><p>' + enLinea(et.texto) + '</p></div>';
+  if (et.estado === 'mal') return '<div class="te-toca mal"><b>Esta tarea no se explica bien</b><p>' + esc(et.texto) + ' Lo tiene que arreglar una sesión: hasta entonces no te toca nada.</p></div>';
+  var q = et.motivo === 'claude' ? 'La está haciendo Claude.' : et.motivo === 'pedida' ? 'Se la pediste a Claude.' : et.motivo === 'contestada' ? 'Ya contestaste: espera a que una sesión lo lea.' : et.motivo === 'lunes' ? 'La apartaste para el lunes.' : et.motivo === 'espera' ? 'Espera a ' + esc(NOMBRES[et.quien] || et.quien) + '.' : 'Ahora mismo no espera nada de ti.';
+  return '<div class="te-toca otro"><b>No te toca nada</b><p>' + q + '</p></div>';
 }
 /* Las cuatro líneas en llano (4-dic): por qué, qué cambia, qué supone para los clientes (con su etiqueta de
    color: rojo «Afecta hoy», amarillo «Podría afectar», gris «No les afecta») y para nosotros. Van encima de
@@ -4531,6 +4552,7 @@ function colocarErrorFicha(mirar){
   var caja = null;
   if (b){
     /* Lo que se repinta solo al releer (el resumen, las propuestas, lo leído) borraría el error: va justo antes. */
+    var mas = b.closest('#th-mas'); if (mas && !mas.open && !mas.dataset.porError){ mas.dataset.porError = '1'; mas.open = true; } /* una vez por ficha, y sin cambiar lo que Jota prefiere */ /* un error dentro de «Más» cerrado no se vería (revisor, 9-dic) */
     var viva = b.closest('#th-resumen, #th-propuestas, #th-detalle');
     if (viva) caja = { el:viva, donde:'beforebegin' };
     else {
@@ -5073,7 +5095,7 @@ document.addEventListener('click', function(e){
     DESDE_FICHA = ruta.tarea === MAZO_PRIMERA && history.state && history.state.agenda ? { nn:MAZO_PRIMERA, d:history.state.d } : null;
     ir('decisiones', el); return;
   }
-  if ((el = e.target.closest('[data-tu-ir]'))){ irA(el.dataset.tuIr, 'button'); return; }
+  if ((el = e.target.closest('[data-tu-ir]'))){ if ($('#th-mas')) $('#th-mas').open = true; irA(el.dataset.tuIr, 'button'); return; }
   /* «Dar el OK» y «Escribir lo que decides» no publican nada: dejan el texto en el cuadro y Jota lo publica. */
   if ((el = e.target.closest('[data-tu-escribir]'))){ var ca = $('#th-com'); if (ca && el.dataset.tuEscribir && ca.value.indexOf(el.dataset.tuEscribir) < 0) ca.value = ca.value.trim() ? ca.value.trim() + '\n\n' + el.dataset.tuEscribir : el.dataset.tuEscribir; irA('th-escribir', '#th-com'); return; }
   if ((el = e.target.closest('[data-hazla-quitar]'))){ quitarHazla(+el.dataset.hazlaQuitar, null); return; }
@@ -5182,6 +5204,7 @@ function recortar(i){
     /* El resumen para Jota y cuántas casillas lleva: de todas, para verlo sin abrir la tarea (3-dic).
        undefined = no se sabe (lo guardado antes de esto); null = la tarea no lo tiene. */
     resumen:typeof i.body === 'string' && i.body ? resumenCorto(i.body) : (i.resumen !== undefined ? i.resumen : (typeof i.body === 'string' ? null : undefined)),
+    conPreguntas:typeof i.body === 'string' && i.body ? conPreguntas(i.body) : (i.conPreguntas !== undefined ? i.conPreguntas : (typeof i.body === 'string' ? false : undefined)),
     casillas:typeof i.body === 'string' && i.body ? casillasDe(i.body) : (i.casillas !== undefined ? i.casillas : (typeof i.body === 'string' ? null : undefined)),
     /* Los avisos de Salud que mira esta tarea («<!-- salud: clave -->», 3-dic). */
     salud:typeof i.body === 'string' && i.body ? clavesSalud(i.body) : (i.salud !== undefined ? i.salud : (typeof i.body === 'string' ? [] : undefined)) };
