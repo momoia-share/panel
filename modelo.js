@@ -275,6 +275,110 @@ export function opcionesFicha(ficha){
 }
 /* La huella de las opciones (letra y nombre): si una sesión reescribe la ficha y la B pasa a decir otra cosa, lo
    tocado en la pantalla de antes no se apunta (revisor, 9-dic; como la huella de las preguntas, #835). */
+/* Qué se decide, en llano, para ponerlo encima de las letras (Jota, 9-dic, con la #342: «¿dónde están las
+   preguntas?»). Por orden: una línea «Qué hay que decidir: …» de la ficha; si no, su título «## …» sin el emoticón
+   (ni «Para decidir:», que ya lo dice la caja); si no, el título de la tarea sin la fecha. Nunca vacío: si no queda
+   nada, null, y la caja lo dice. */
+export function preguntaFicha(ficha, tituloTarea){
+  const limpio = t => String(t || '').replace(/<!--[\s\S]*?-->/g, '').replace(/\*+|`|_{2,}/g, '').replace(/\s+/g, ' ').trim();
+  const sinEmoji = t => t.replace(/^[^\p{L}\p{N}¿¡«"(]+/u, '').trim();
+  const f = String(ficha || '');
+  const l = f.match(/(?:^|\n)\s*(?:[-*]\s+)?\*\*\s*(?:Qué hay que decidir|Lo que hay que decidir|Qué decides|Qué se decide)\s*[:?]?\s*\*\*\s*:?\s*([^\n]+)/i);
+  if (l && limpio(l[1])) return limpio(l[1]);
+  const h = f.match(/(?:^|\n)\s*#{1,3}\s+([^\n]+)/);
+  if (h){ const t = sinEmoji(limpio(h[1])).replace(/^Para decidir\s*[:·—–-]\s*/i, '').trim(); if (t.length > 3 && !/[:·—–-]$/.test(t)) return t; } /* «Recado:» solo no dice nada */
+  const t = sinEmoji(limpio(tituloTarea).replace(/^\[[^\]]*\]\s*/, ''));
+  return t || null;
+}
+
+/* Las preguntas numeradas de una ficha (en la #342, las 13 para los bares), para contestarlas una a una tocándolas
+   (Jota, 9-dic: «poder leer las preguntas y contestarlas haciendo clic a la pregunta y después poner una letra o un
+   comentario»). La primera lista numerada antes de «Opciones», seguida (se corta si la numeración vuelve atrás), con
+   al menos dos y la mitad con «?»: unos pasos numerados no son preguntas. Cada una, con su número tal cual, su texto,
+   su texto plano (para el comentario) y sus letras si debajo trae opciones «- **A · …**» sangradas. Con dónde
+   empieza y acaba la lista en la ficha (`antes`, `despues`), para pintar la ficha entera con la lista tocable. */
+export function preguntasNumeradas(ficha){
+  const lineas = String(ficha || '').split('\n'), l = [];
+  let ini = -1, fin = -1, cur = null;
+  for (let i = 0; i < lineas.length; i++){
+    const ln = lineas[i];
+    if (/^\s*(?:[-*]\s+)?\*\*\s*Opciones/i.test(ln)) break;
+    const m = ln.match(/^\s{0,3}(\d{1,2})[.)]\s+(\S.*)$/);
+    if (m){
+      if (l.length && +m[1] <= l[l.length - 1].n) break; /* otra lista */
+      cur = { n:+m[1], texto:m[2].trim(), sub:[] }; l.push(cur); if (ini < 0) ini = i; fin = i; continue;
+    }
+    if (cur && /^\s{2,}\S/.test(ln)){ cur.sub.push(ln.trim()); fin = i; continue; }
+    if (cur && !ln.trim()) continue;
+    if (l.length) break;
+  }
+  if (l.length < 2 || l.filter(x => /\?/.test(x.texto + ' ' + x.sub.join(' '))).length * 2 < l.length) return { lista:[], antes:String(ficha || ''), despues:'' };
+  const plano = t => t.replace(/<!--[\s\S]*?-->/g, '').replace(/\*+|`|_{2,}/g, '').replace(/\s+/g, ' ').trim();
+  return {
+    lista:l.map(x => { const ops = opcionesFicha(x.sub.join('\n')); return { n:x.n, texto:x.texto + (x.sub.length && ops.length < 2 ? ' ' + x.sub.join(' ') : ''), plano:plano(x.texto), ops:ops.length >= 2 ? ops : [] }; }),
+    antes:lineas.slice(0, ini).join('\n'), despues:lineas.slice(fin + 1).join('\n')
+  };
+}
+/* El comentario al contestar una: «**Pregunta 3** · ¿La terraza tiene otro precio?: sí, 0,50 € más», con la
+   respuesta como la del mazo (`textoDecision`) y una marca para leerla y para que no saque la tarea de «te toca»
+   (falta la decisión de la ficha). El texto de la pregunta, plano y como mucho 160 letras. */
+/* `listo`: con esta respuesta, ¿está todo lo que la tarea esperaba de Jota? Lo decide quien escribe, con la tarea y
+   sus comentarios leídos en ese momento (`listoNumerada`): si la decisión ya estaba tomada (contestar una pregunta
+   después de decidir no la devuelve a «te toca»; revisor, 9-dic, la misma causa que #835 R1-H1), o si en una tarea sin
+   letras era la última pregunta que faltaba. Sin `listo`, no cuenta como contestada. */
+const RE_NUMERADA = /<!--\s*respuesta-numerada:\s*(\d{1,2})(\s+listo=1)?\s*-->/;
+const preguntaCorta = p => p.plano.length > 160 ? p.plano.slice(0, 160).replace(/\s+\S*$/, '') + '…' : p.plano;
+export function textoNumerada(p, letra, extra, nolose, listo){
+  const r = nolose && String(extra || '').trim() ? 'No lo sé. ' + String(extra).trim() : textoDecision(letra, extra, nolose); /* lo escrito no se pierde */
+  return '**Pregunta ' + p.n + '** · ' + preguntaCorta(p) + ': ' + r + '\n<!-- respuesta-numerada: ' + p.n + (listo ? ' listo=1' : '') + ' -->';
+}
+export function esNumerada(body){ return RE_NUMERADA.test(String(body || '')); }
+export function numeradaLista(body){ const m = String(body || '').match(RE_NUMERADA); return !!(m && m[2]); }
+/* Si con la respuesta a la pregunta `k` queda todo lo que la tarea esperaba de Jota. `iss` y `coms`, leídos ahora;
+   `modo`, el de `modoContestar`. */
+/* `desde`, el de `desdeRespuesta`: lo mismo que usan el panel y el vigía para «contestada» (segunda mirada del
+   revisor, 9-dic: con otra fecha, un «listo» viejo o un comentario de antes de la ficha la sacaban de «te toca»). */
+/* Desde cuándo vale una respuesta de Jota (#725), en una sola pieza para el panel y para escribir una respuesta: en
+   una decisión, lo más tarde entre el día de la ficha y la hora en que pasó a «para decidir»; en un recado, la hora en
+   que pasó a «espera: jota». */
+export function desdeRespuesta(decidir, body, decidirDesde, esperaDesde, hoy){
+  if (decidir){ const ff = fechaFicha(body, hoy), pd = decidirDesde ? new Date(decidirDesde) : null; return ff && pd ? (pd > ff ? pd : ff) : (pd || ff); }
+  return esperaDesde ? new Date(esperaDesde) : null;
+}
+export function listoNumerada(iss, coms, modo, k, desde){
+  const ult = (coms || []).length ? coms[coms.length - 1] : null;
+  if (ult && contestada(ult, desde || null, iss && iss.body)) return true;
+  if (modo !== 'libre') return false;
+  const lista = preguntasNumeradas(fichaDe(iss && iss.body)).lista, r = leerNumeradas(coms, lista, desde);
+  return lista.length > 0 && lista.every(p => p.n === k || r[p.n]);
+}
+/* Lo contestado de cada pregunta numerada de `lista`: lo último de Jota (a mano o desde el panel) para cada número,
+   solo si el comentario nombra la pregunta como es ahora (revisor, 9-dic: si una sesión reescribe la ficha y la 2 pasa
+   a ser otra, lo contestado a la de antes no vale). La respuesta es lo que sigue a «la pregunta: ». */
+export function leerNumeradas(coms, lista, desde){
+  const r = {}, por = {};
+  for (const p of lista || []) por[p.n] = p;
+  for (const c of coms || []){
+    const b = String(c && c.body || ''), m = b.match(RE_NUMERADA); if (!m || !por[+m[1]]) continue;
+    const cu = c.createdAt || c.created_at; if (desde && cu && new Date(cu) < desde) continue;
+    const o = origen(c), autor = c.author ? c.author.login : c.user ? c.user.login : null;
+    if (o !== 'panel' && !(o === 'persona' && (!autor || autor === JOTA))) continue;
+    const t = b.replace(/<!--[\s\S]*?-->/g, '').trim().replace(/^\*\*Pregunta\s+\d+\*\*\s*·\s*/, ''), q = preguntaCorta(por[+m[1]]) + ': ';
+    if (!t.startsWith(q)) continue;
+    r[+m[1]] = { texto:t.slice(q.length).trim(), cuando:c.createdAt || c.created_at || null };
+  }
+  return r;
+}
+/* La última respuesta de Jota que no es una pregunta numerada suelta: la que decide (para «Ya contestaste: …»). */
+export function ultimaDecision(coms, desde){
+  for (let i = (coms || []).length - 1; i >= 0; i--){
+    const c = coms[i], o = origen(c), autor = c.author ? c.author.login : c.user ? c.user.login : null, cu = c.createdAt || c.created_at;
+    if (desde && cu && new Date(cu) < desde) return null; /* de antes de la ficha: no es la respuesta a esta */
+    if (esNumerada(c.body) || (o !== 'panel' && !(o === 'persona' && (!autor || autor === JOTA)))) continue;
+    return c;
+  }
+  return null;
+}
 export function huellaOpciones(ops){ return (ops || []).map(o => o.letra + '·' + (o.linea || o.nombre)).join('|'); }
 /* La que recomienda la ficha («**Recomiendo A**…»), si es una de sus letras y solo una; si no, null. La letra, en
    mayúscula: «Recomiendo a Molina» no es la A (revisor, 9-dic). Si el resto de la frase nombra otra letra
@@ -493,7 +597,7 @@ export function letraDecidida(coms, letras, desde){
   const forma = /(?<!\p{L})[Dd]ecid(?:id[oa]s?|ió|o)(?!\p{L})(?:\s+por\s+[^:\n.]{1,60}?\s*:)?\s*:?\s*(?:[Ll]a\s+)?(?:[Oo]pción\s+)?([A-E])(?=$|\s*[.,;:)!·(—–-]|\s*\n|\s+(?:el|y|en|del|por|que|con|para|porque)(?!\p{L}))/gu;
   for (let i = (coms || []).length - 1; i >= 0; i--){
     const c = coms[i], o = origen(c);
-    if (o === 'codex') continue;
+    if (o === 'codex' || esNumerada(c.body)) continue; /* una respuesta a una pregunta suelta no es la decisión */
     if (o !== 'sesion'){
       const autor = c.author ? c.author.login : c.user ? c.user.login : null;
       if (autor !== JOTA) continue;
@@ -550,7 +654,7 @@ export function resumenUltimo(c){
   if (!c) return null;
   const body = String(c.body || '');
   const rpq = leerRespuestaPregunta(body), pf = c.body != null ? faltanDe(body) : (c.pf !== undefined ? c.pf : null);
-  return { o:origen(c), hz:/<!--\s*hazla-ya\s*-->/.test(body) || !!c.hz, rp:/<!--\s*respuesta:/.test(body) || !!c.rp, pp:!!(rpq && rpq.faltan.length) || !!c.pp, pf, autor:c.author ? c.author.login : c.user ? c.user.login : (c.autor || null), cuando:c.createdAt || c.created_at || c.cuando || null,
+  return { o:origen(c), hz:/<!--\s*hazla-ya\s*-->/.test(body) || !!c.hz, rp:/<!--\s*respuesta:/.test(body) || !!c.rp, rn:c.body != null ? (esNumerada(body) ? (numeradaLista(body) ? 2 : 1) : 0) : (c.rn || 0), pp:!!(rpq && rpq.faltan.length) || !!c.pp, pf, autor:c.author ? c.author.login : c.user ? c.user.login : (c.autor || null), cuando:c.createdAt || c.created_at || c.cuando || null,
     texto:body.replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, ' ').trim().slice(0, 160) };
 }
 /* «cuerpo», el texto de la tarea (#835, revisor R1-H1): si trae preguntas marcadas, solo cuenta como contestada
@@ -566,6 +670,9 @@ export function contestada(ultimo, desde, cuerpo){
   if (ultimo.hz || /<!--\s*hazla-ya\s*-->/.test(String(ultimo.body || ''))) return false;
   /* Contestar una propuesta de un informe (Informes, 4-dic) tampoco: el informe sigue esperando las demás. */
   if (ultimo.rp || /<!--\s*respuesta:/.test(String(ultimo.body || ''))) return false;
+  /* Contestar una pregunta numerada de la ficha (9-dic) tampoco, salvo que con ella esté todo (`listo`: la decisión
+     ya estaba tomada, o era la última pregunta de una tarea sin letras). */
+  if (ultimo.body != null ? esNumerada(ultimo.body) && !numeradaLista(ultimo.body) : (ultimo.rn === 1 || ultimo.rn === true)) return false;
   /* Contestar una de varias preguntas (#835) tampoco, mientras queden otras: «faltan» lo dice. */
   if (ultimo.pp){ return false; }
   { const r = ultimo.body != null ? leerRespuestaPregunta(ultimo.body) : null; if (r && r.faltan.length) return false; }

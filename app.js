@@ -9,7 +9,7 @@ import { crearTablero, llaveValida } from './tablero.js';
 import { AGENTES, PUEDE } from './agentes.js';
 import { listaPedidos, activoPedido, cuandoPedido, siguientePasada, pasadasDesde, leerPedido, leerEsperaOk, visitaDesde } from './modelo.js';
 import { productoMayor, rachaLunes, hojasDeBusqueda } from './modelo.js';
-import { opcionesFicha, recomiendaFicha, textoDecision, modoContestar, fichaVarias, huellaOpciones, fichaConNombres } from './modelo.js';
+import { opcionesFicha, recomiendaFicha, textoDecision, modoContestar, fichaVarias, huellaOpciones, preguntaFicha, preguntasNumeradas, textoNumerada, leerNumeradas, listoNumerada, ultimaDecision, desdeRespuesta, numeradaLista } from './modelo.js';
 import { publicadosConFallo, queTeToca, noCuadra, ordenarToca, faltaLoContestado, TIPOS_TOCA, NOMBRE_TOCA } from './modelo.js';
 import { leerPreguntas, respuestasPreguntas, textoRespuestaComentario, primeraFrase, marcaEstadoPreguntas, preguntasQueFaltan } from './modelo.js';
 import { diaLibre, sigLaborable, laborables, primerLaborableSemana, festivosSabidos, FESTIVOS } from './modelo.js';
@@ -105,10 +105,10 @@ function tareaViva(i, hecha){
     if (E.lunes[b.n] && E.lunes[b.n] > iso(HOY)) dec = { tipo:'lunes', cuando:E.lunes[b.n] };
     else {
       /* Desde cuándo vale una respuesta: lo más tarde entre el día de la ficha y la hora en que pasó a «para decidir» (#725). */
-      var ff = fechaFicha(i.body, HOY), pd = i.decidirDesde ? new Date(i.decidirDesde) : null, desde = ff && pd ? (pd > ff ? pd : ff) : (pd || ff);
+      var desde = desdeRespuesta(true, i.body, i.decidirDesde, null, HOY);
       if (contestada(ud, desde, i.body)) dec = { tipo:'decidida', texto:resumenComentario(ud.body || ud.texto) };
     }
-  } else if (b.espera === 'jota' && !hecha && contestada(i.ultimo !== undefined ? i.ultimo : ULTIMO[b.n], i.esperaDesde ? new Date(i.esperaDesde) : null, i.body)){
+  } else if (b.espera === 'jota' && !hecha && contestada(i.ultimo !== undefined ? i.ultimo : ULTIMO[b.n], desdeRespuesta(false, i.body, null, i.esperaDesde, HOY), i.body)){
     /* Jota ya escribió lo suyo: espera a que una sesión lo lea. Vuelve a «te toca» cuando escriba
        Claude (entonces el último comentario ya no es suyo). Sale de leer el tablero: igual en todos
        los aparatos. */
@@ -3914,7 +3914,8 @@ function pintarPreguntas(nn){
   /* Solo si sigue siendo la misma ficha: si cambió o ya no toca contestar, se pinta lo de ahora aunque esté escribiendo
      (revisor, segunda pasada). */
   var pc = el.querySelector('.contestar'), dc = pc && datosContestar(nn);
-  if (document.activeElement && document.activeElement.id === 'dc-extra' && el.contains(document.activeElement) && dc && dc.h === pc.dataset.decH && dc.modo === pc.dataset.decModo) return;
+  var ae = document.activeElement;
+  if (ae && (ae.id === 'dc-extra' || ae.id === 'fq-extra') && el.contains(ae) && dc && dc.h === pc.dataset.decH && dc.hq === pc.dataset.decHq && dc.modo === pc.dataset.decModo) return;
   var foco = document.activeElement && el.contains(document.activeElement) ? (document.activeElement.id || null) : null;
   el.innerHTML = h; el.dataset.h = h;
   if (foco && $('#' + foco)) $('#' + foco).focus({ preventScroll:true });
@@ -3985,7 +3986,7 @@ document.addEventListener('input', function(e){ var t = e.target; if (t && t.dat
    lee igual; si toca la letra mala, «Deshacer» o tocar otra (vale la última). Una tarea que espera a Jota sin ficha
    con letras lleva «No lo sé» y el campo. Cuál toca lo decide `modoContestar` (modelo.js), con la tarea ya leída
    entera (antes, sin su texto, no se sabe: revisor, 9-dic). Las preguntas marcadas van por `preguntasHTML`. */
-var DEC_ULT = {}, BORRADOR_DEC = {};
+var DEC_ULT = {}, BORRADOR_DEC = {}, BORRADOR_FQ = {}, FQ_ABIERTA = {};
 function datosContestar(nn){
   var t = T(nn), x = DET.get(nn);
   if (!t || t.hecha || !x || x.estado !== 'ok') return null;
@@ -3995,15 +3996,46 @@ function datosContestar(nn){
      o antes de recargar), la que lee `letraDecidida`, como una sesión. */
   var u = DEC_ULT[nn]; if (u && u.h !== h){ delete DEC_ULT[nn]; u = null; }
   var letra = u ? (u.v === 'nolose' ? '' : u.v) : (esContestada(t) && ops.length ? letraDecidida(x.coms, ops.map(function(o){ return o.letra; }), fechaFicha(x.issue.body, HOY)) || '' : '');
-  return { t:t, x:x, modo:modo, ops:ops, h:h, rec:f ? recomiendaFicha(f) : null, nolose:!!(u && u.v === 'nolose'), letra:letra };
+  /* La ficha entera, a la vista en la caja, con sus preguntas numeradas para tocarlas (Jota, 9-dic: «que pueda leer
+     las preguntas y contestarlas haciendo clic a la pregunta»). En «varias», la ficha va en el texto, como antes. */
+  var pvf = modo === 'varias' ? null : partirFicha(x.issue.body), fq = pvf ? pvf.ficha : null, num = fq ? preguntasNumeradas(fq) : { lista:[], antes:'', despues:'' };
+  return { t:t, x:x, modo:modo, ops:ops, h:h, rec:f ? recomiendaFicha(f) : null, nolose:!!(u && u.v === 'nolose'), letra:letra,
+    ficha:fq, num:num, hq:huellaNumeradas(num.lista), resp:leerNumeradas(x.coms, num.lista, desdeDe(nn, x.issue.body)), decidida:ultimaDecision(x.coms, desdeDe(nn, x.issue.body)), pregunta:preguntaFicha(fq, x.issue.title || t.t) };
+}
+/* El «desde» de la tarea, como lo usa la lista (`tareaViva`), con el texto leído ahora. */
+function desdeDe(nn, body){ var i = ISSUES.get(nn) || {}, t = T(nn); return desdeRespuesta(!!(t && t.decidir), body, i.decidirDesde, i.esperaDesde, HOY); }
+function huellaNumeradas(l){ return l.map(function(p){ return p.n + '·' + p.plano + '·' + huellaOpciones(p.ops); }).join('|'); }
+/* Las preguntas numeradas de la ficha: tocar una abre debajo lo justo para contestarla (sus letras si las tiene,
+   «No lo sé» y el campo con «Enviar»). Una abierta a la vez. Las contestadas, marcadas con lo que dijiste. */
+function numeradasHTML(nn, d){
+  return '<ol class="fq-lista">' + d.num.lista.map(function(p){
+    var r = d.resp[p.n], ab = FQ_ABIERTA[nn] === p.n, k = nn + '-' + p.n;
+    return '<li class="fq' + (r ? ' fq-hecha' : '') + (ab ? ' fq-abierta' : '') + '" data-fq="' + p.n + '">' +
+      '<button type="button" class="fq-t" data-fq-abrir="' + p.n + '" aria-expanded="' + ab + '"><span class="fq-n">' + p.n + '</span><span class="fq-q">' + enLinea(p.texto) + '</span><span class="fq-ir">' + (ab ? 'Cerrar' : r ? 'Cambiar' : 'Contestar') + '</span></button>' +
+      (r ? '<p class="fq-dicho">' + ico('check') + '<span>Contestaste: <b>' + esc(r.texto) + '</b></span></p>' : '') +
+      (ab ? '<div class="fq-caja">' +
+        (p.ops.length ? '<div class="pq-ops" role="group" aria-label="Las opciones de la pregunta ' + p.n + '">' + p.ops.map(function(o){ return '<button type="button" class="pq-op" data-fq-op="' + o.letra + '"><span class="pq-letra">' + o.letra + '</span><span class="pq-op-t"><b>' + (o.nombre ? enLinea(o.nombre) : 'Opción ' + o.letra) + '</b></span></button>'; }).join('') + '</div>' : '') +
+        '<div class="th-acciones pq-botones"><button class="btn" type="button" data-fq-nolose>No lo sé</button></div>' +
+        '<label class="dc-label" for="fq-extra">' + (p.ops.length ? 'O contesta escribiendo' : 'Tu respuesta') + '</label>' +
+        '<textarea class="caja-texto pq-extra" id="fq-extra" data-fq-borrador="' + k + '" maxlength="4000" placeholder="Escribe aquí tu respuesta">' + esc(BORRADOR_FQ[k] || '') + '</textarea>' +
+        '<div class="th-acciones pq-botones"><button class="btn btn-lima" type="button" data-fq-enviar>Enviar</button></div></div>' : '') +
+      '</li>';
+  }).join('') + '</ol>';
 }
 function contestarHTML(nn){
   var d = datosContestar(nn); if (!d) return '';
-  var ops = d.ops, ya = esContestada(d.t) && d.t.dec.texto, plegada = d.modo === 'ficha' && fichaConNombres(fichaDe(d.x.issue.body));
-  return '<section class="preguntas contestar" aria-labelledby="dc-tit" data-dec-n="' + nn + '" data-dec-h="' + esc(d.h) + '" data-dec-modo="' + d.modo + '"><div class="pq-cab"><h3 id="dc-tit">' + (d.modo === 'libre' ? 'Te toca contestar' : '¿Qué decides?') + '</h3></div>' +
+  var ops = d.ops, ya = esContestada(d.t) && (d.decidida ? resumenComentario(d.decidida.body) : d.num.lista.length ? 'las preguntas de la ficha' : d.t.dec.texto);
+  return '<section class="preguntas contestar" aria-labelledby="dc-tit" data-dec-n="' + nn + '" data-dec-h="' + esc(d.h) + '" data-dec-hq="' + esc(d.hq) + '" data-dec-modo="' + d.modo + '">' +
+    /* La ficha, entera y a la vista, como antes (Jota, 9-dic), con sus preguntas numeradas tocables. */
+    (d.ficha ? '<div class="pq-carta dc-ficha"><h3>Lo que hay que decidir</h3>' +
+      (d.num.lista.length ? '<div class="texto-md">' + md(d.num.antes) + '</div><p class="th-nota">Toca una pregunta para contestarla. Puedes contestar las que quieras, en cualquier orden.</p>' + numeradasHTML(nn, d) + '<div class="texto-md">' + md(d.num.despues) + '</div>' : '<div class="texto-md">' + md(d.ficha) + '</div>') +
+      '</div>' : '') +
+    '<div class="pq-cab"><h3 id="dc-tit">' + (d.modo === 'libre' ? 'Te toca contestar' : '¿Qué decides?') + '</h3></div>' +
     '<div class="pq-carta">' +
+    /* Encima de las letras, qué se decide, en llano: nunca un hueco (Jota, con la #342: «¿dónde están las preguntas?»). */
+    '<p class="dc-pregunta">' + (d.pregunta ? enLinea(d.pregunta) : 'No encuentro en la tarea qué se decide: míralo en «Leerlo todo».') + '</p>' +
     (d.modo === 'varias' ? '<p class="th-nota">La ficha pregunta varias cosas, cada una con sus letras: contesta con tus palabras («1: A, 2: B…»). Está entera más abajo.</p>' :
-      d.modo === 'ficha' ? '<p class="th-nota">Toca una y queda apuntada. Lo que explica cada una, ' + (plegada ? 'en «Leerlo todo».' : 'más abajo.') + '</p>' : '<p class="th-nota">Esta tarea espera algo de ti: la sesión lo lee como una instrucción tuya.</p>') +
+      d.modo === 'ficha' ? '<p class="th-nota">Toca una y queda apuntada. Lo que explica cada una está en la ficha, arriba.</p>' : '<p class="th-nota">Esta tarea espera algo de ti: la sesión lo lee como una instrucción tuya.</p>') +
     (ya ? '<p class="pq-ya">' + ico('check') + '<span>Ya contestaste: <b>' + esc(ya) + '</b><br><span class="pq-nota">' + (ops.length ? 'Si cambias de idea, toca otra letra: vale la última.' : 'Si cambias de idea, escribe otra vez: vale lo último.') + '</span></span></p>' : '') +
     (ops.length ? '<div class="pq-ops" role="group" aria-label="Las opciones: un toque y queda apuntada">' + ops.map(function(o){
       return '<button type="button" class="pq-op' + (d.letra === o.letra ? ' elegida' : '') + '" data-dec-op="' + o.letra + '" aria-pressed="' + (d.letra === o.letra) + '"><span class="pq-letra">' + o.letra + '</span><span class="pq-op-t"><b>' + (o.nombre ? enLinea(o.nombre) : 'Opción ' + o.letra) +
@@ -4066,7 +4098,57 @@ async function contestarTarea(nn, tipo, valor, btn){
      escrito, se cierra como al comentar. */
   if (tipo === 'texto') salirDeTarea(nn, 'marca');
 }
-document.addEventListener('input', function(e){ var t = e.target; if (t && t.dataset && t.dataset.decBorrador) BORRADOR_DEC[t.dataset.decBorrador] = t.value; });
+document.addEventListener('input', function(e){ var t = e.target; if (t && t.dataset && t.dataset.decBorrador) BORRADOR_DEC[t.dataset.decBorrador] = t.value; if (t && t.dataset && t.dataset.fqBorrador) BORRADOR_FQ[t.dataset.fqBorrador] = t.value; });
+/* Abrir o cerrar una pregunta numerada. El campo suelta el foco antes (en Safari el toque no se lo lleva y el
+   repintado se saltaría). Sin letras, el campo se enfoca: es lo único que hay que hacer. */
+function abrirNumerada(nn, k){
+  var ae = document.activeElement; if (ae && (ae.id === 'fq-extra' || ae.id === 'dc-extra')) ae.blur();
+  if (FQ_ABIERTA[nn] === k) delete FQ_ABIERTA[nn]; else FQ_ABIERTA[nn] = k;
+  pintarPreguntas(nn);
+  var li = $('#th-preguntas .fq[data-fq="' + k + '"]'); if (!li || FQ_ABIERTA[nn] !== k) return;
+  try { li.scrollIntoView({ block:'nearest', behavior:MOV() ? 'smooth' : 'auto' }); } catch (_){} // callado: sin scrollIntoView con opciones, se queda donde está
+  if (!li.querySelector('[data-fq-op]')){ var c = $('#fq-extra', li); if (c) c.focus({ preventScroll:true }); }
+}
+/* tipo: 'letra' (valor, la letra), 'nolose' o 'texto'. Escribe «**Pregunta N** · la pregunta: la respuesta», con la
+   marca que la lee y que no saca la tarea de «te toca» (falta la decisión de la ficha). */
+async function contestarNumerada(nn, k, tipo, valor, btn){
+  var d = datosContestar(nn), p = d && d.num.lista.filter(function(x){ return x.n === k; })[0];
+  if (!p){ tostada('<b>No se ha apuntado nada:</b> ' + (d ? 'esa pregunta ya no está en la ficha.' : 'esta tarea ya no espera una respuesta tuya.'), { gesto:'falta' }); pintarDetalle(nn); return; }
+  var ta = $('#fq-extra'), extra = ta ? ta.value.trim() : '', letra = tipo === 'letra' ? valor : '';
+  if (tipo === 'texto' && !extra){ if (ta){ ta.focus(); ta.placeholder = 'Escribe aquí lo que quieras contestar'; } return; }
+  var clave = nn + '-' + k, texto = textoDecision(letra, extra, tipo === 'nolose');
+  /* La misma llave que la decisión: dos respuestas a la vez llegarían en cualquier orden (revisor, 9-dic). */
+  if (OCUPADO[nn]){ tostada('<b>Un momento:</b> estoy apuntando lo anterior en esta tarea. Vuelve a tocar en un segundo.', { gesto:'falta' }); return; }
+  OCUPADO[nn] = 1; ocupando(btn, true);
+  var com, cambio = false;
+  try {
+    /* La tarea leída ahora: si la pregunta cambió (otro texto u otras letras) o ya no está, no se apunta nada. */
+    var rr = await Promise.all([TAB.tarea(nn), TAB.comentarios(nn)]), iss = rr[0], modo = modoContestar(iss, iss && iss.body), pvq = modo && modo !== 'varias' ? partirFicha(iss.body) : null, fq = pvq ? pvq.ficha : null;
+    var p2 = fq ? preguntasNumeradas(fq).lista.filter(function(x){ return x.n === k; })[0] : null;
+    if (!p2 || p2.plano !== p.plano || huellaOpciones(p2.ops) !== huellaOpciones(p.ops)){
+      var d0 = DET.get(nn); if (d0 && d0.estado === 'ok') d0.issue = iss;
+      delete FQ_ABIERTA[nn]; cambio = true;
+      throw new Error(!modo ? 'Esta tarea ha cambiado mientras la tenías abierta y ya no espera una respuesta tuya.' : 'La pregunta ' + k + ' ha cambiado mientras la tenías abierta. Te enseño la ficha de ahora: léela y contesta otra vez.');
+    }
+    var listo = listoNumerada(iss, rr[1], modo, k, desdeDe(nn, iss.body));
+    com = await TAB.comentar(nn, conMarca(textoNumerada(p2, letra, extra, tipo === 'nolose', listo)));
+  }
+  catch (e){
+    if (cambio && ruta.tarea === nn){ var fe = $('#fq-extra'); if (fe && document.activeElement === fe) fe.blur(); pintarDetalle(nn); btn = $('#th-preguntas .fq[data-fq="' + k + '"] [data-fq-enviar]') || $('#th-preguntas [data-dec-enviar]') || btn; }
+    avisoError(e, 'No se ha apuntado nada', btn); return;
+  }
+  finally { delete OCUPADO[nn]; ocupando(btn, false); }
+  if (extra){ vaciarSiIgual('#fq-extra', nn, extra); if (String(BORRADOR_FQ[clave] || '').trim() === extra) delete BORRADOR_FQ[clave]; }
+  if (tipo === 'nolose' && extra) texto = 'No lo sé. ' + extra;
+  var volver = anotarMio(nn, com);
+  var dd = DET.get(nn); if (dd && dd.estado === 'ok') dd.coms = dd.coms.concat([com]);
+  if (FQ_ABIERTA[nn] === k) delete FQ_ABIERTA[nn];
+  calcular();
+  tostada('<b>Pregunta ' + k + ', apuntado: «' + esc(texto) + '».</b> ' + (listo ? 'Con esto ya está todo lo que te tocaba en esta tarea.' : d.modo === 'libre' ? 'Quedan otras preguntas: la tarea sigue en «te toca».' : 'La tarea sigue en «te toca» hasta que decidas abajo.'), { gesto:tipo === 'nolose' ? 'falta' : 'hecho', deshacer:function(){ deshacerComentario(nn, com.id, volver); } });
+  var ae = document.activeElement; if (ae && ae.id === 'fq-extra') ae.blur();
+  refrescar();
+  pintarDetalle(nn);
+}
 /* ---------- el resumen para Jota, lo primero al abrir una tarea (3-dic) ----------
    Jota, con la #708: «no sé exactamente qué es lo que ha hecho o no. No puedo marcarla como hecha, ni
    aplazarla, ni decidir». Las sesiones escriben arriba de la tarea «✅ Hecho», «⏳ Falta» y «👉 Tú»
@@ -4137,15 +4219,19 @@ var TODO_ABIERTO = new Set();
 function textoTareaHTML(x, cuerpo){
   if (!cuerpo) return '<div class="th-bloque"><h3>Lo que pone la tarea</h3><p class="th-nota">La tarea no tiene texto, solo el título.</p></div>';
   var r = leerResumen(cuerpo), nn = x.issue.number, pq = leerPreguntas(cuerpo);
-  if (!r) return '<div class="th-bloque"><h3>Lo que pone la tarea</h3>' + cuerpoHTML(x, cuerpo) + '</div>';
+  /* Sin resumen, la ficha que ya va en la caja de contestar tampoco se repite (revisor, 9-dic). */
+  if (!r){ var dq = datosContestar(nn); return '<div class="th-bloque"><h3>Lo que pone la tarea</h3>' + cuerpoHTML(x, dq && dq.ficha ? cuerpo.replace(/<!--\s*ficha:inicio[^>]*-->[\s\S]*?<!--\s*ficha:fin[^>]*-->/, '') : cuerpo) + '</div>'; }
   if (pq && !pq.ok) return todoHTML(x, cuerpo, { plano:true });
   /* Con letras arriba para contestar (`modoContestar` 'ficha') y todas con su nombre, la ficha va dentro de «Leerlo
      todo» (Jota, 9-dic). Con alguna sin nombre, a la vista: si no, se tocaría a ciegas (revisor). */
-  var pv = partirFicha(r.resto), fuera = pv && !fichaPasada(x, r.resto) && !pq && !(modoContestar(x.issue, cuerpo) === 'ficha' && fichaConNombres(pv.ficha));
+  /* Con la caja de contestar (`modoContestar` 'ficha' o 'libre'), la ficha va entera dentro de ella, con sus preguntas
+     tocables (Jota, 9-dic): aquí no se repite. */
+  var dc = datosContestar(nn), enCaja = !!(dc && dc.ficha);
+  var pv = partirFicha(r.resto), fuera = pv && !fichaPasada(x, r.resto) && !pq && !enCaja;
   var ab = TODO_ABIERTO.has(nn);
   return (fuera ? '<div class="th-bloque"><h3>Lo que hay que decidir</h3><div class="texto-md">' + md(pv.ficha) + '</div></div>' : '') +
-    '<div class="th-bloque leer-todo-b"><details class="leer-todo" data-todo="' + nn + '" data-fuera="' + (fuera ? 1 : 0) + '"' + (ab ? ' open' : '') + '><summary><span class="lt-abrir">Leerlo todo</span><span class="lt-cerrar">Plegar el texto entero</span> <span class="lt-nota">con lo técnico, como lo escriben las sesiones</span></summary>' +
-    '<div class="lt-cuerpo">' + (ab ? todoHTML(x, cuerpo, { plano:true, sinFicha:fuera }) : '') + '</div></details></div>';
+    '<div class="th-bloque leer-todo-b"><details class="leer-todo" data-todo="' + nn + '" data-fuera="' + (fuera || enCaja ? 1 : 0) + '"' + (ab ? ' open' : '') + '><summary><span class="lt-abrir">Leerlo todo</span><span class="lt-cerrar">Plegar el texto entero</span> <span class="lt-nota">con lo técnico, como lo escriben las sesiones</span></summary>' +
+    '<div class="lt-cuerpo">' + (ab ? todoHTML(x, cuerpo, { plano:true, sinFicha:fuera || enCaja }) : '') + '</div></details></div>';
 }
 document.addEventListener('toggle', function(e){
   var d = e.target; if (!d || !d.matches || !d.matches('details[data-todo]')) return;
@@ -4374,7 +4460,13 @@ window.addEventListener('hashchange', function(){ aplicarRuta(leerHash()); });
    mira (desplegar, leer, abrir enlaces) no la cierra. Si Jota ya se fue a otro sitio, no se le mueve nada. */
 var SALIR = null, ERR_FICHA = null, DESDE_FICHA = null;
 /* Lo escrito y sin publicar en la ficha abierta (el cuadro de escribir o el de «Hazla ya»): con eso no se cierra. */
-function textoSinPublicar(soloEscribir){ var a = $('#th-com'), b = $('#th-hazla'), c = $('#dc-extra'); return !!((a && a.value.trim()) || (c && c.value.trim()) || (!soloEscribir && b && b.value.trim())); }
+function textoSinPublicar(soloEscribir){ var a = $('#th-com'), b = $('#th-hazla'), c = $('#dc-extra'), q = $('#fq-extra'); return !!((a && a.value.trim()) || (c && c.value.trim()) || (q && q.value.trim()) || borradorFQ(ruta.tarea) || (!soloEscribir && b && b.value.trim())); }
+/* Lo escrito en una pregunta numerada que se cerró sin enviar (revisor, 9-dic): también cuenta. */
+function borradorFQ(nn){
+  if (nn == null) return false;
+  var d = datosContestar(nn), ns = d ? d.num.lista.map(function(p){ return nn + '-' + p.n; }) : [];
+  return ns.some(function(k){ return String(BORRADOR_FQ[k] || '').trim(); }); /* el de una pregunta que ya no está no cuenta: no hay dónde verlo */
+}
 /* Vacía un cuadro solo si sigue diciendo lo que se publicó: lo que Jota escribió mientras tanto se queda
    (revisor, 6-dic). Se busca otra vez, por si la ficha se repintó mientras se esperaba al tablero. */
 function vaciarSiIgual(sel, nn, publicado){ var a = $(sel); if (a && ruta.tarea === nn && a.value.trim() === publicado) a.value = ''; }
@@ -4751,7 +4843,12 @@ async function cambiarUrgencia(nn, u, btn){
   salirDeTarea(nn, 'marca');
 }
 async function deshacerComentario(nn, id, despues){
-  try { await TAB.borrarComentario(id); if (despues) despues(); DET.delete(nn); tostada('<b>Borrado del tablero.</b>', { gesto:'contenta' }); refrescar({ cartaNueva:true }); if (ruta.tarea === nn) cargarDetalle(nn, true); }
+  try {
+    /* Si después hay una respuesta a una pregunta de la ficha que cuenta con esta («listo»), borrarla dejaría la tarea
+       como contestada sin decisión (segunda mirada del revisor, 9-dic): no se borra, y se dice. */
+    var cs = await TAB.comentarios(nn), i = cs.findIndex(function(c){ return c.id === id; });
+    if (i >= 0 && !numeradaLista(cs[i].body) && cs.slice(i + 1).some(function(c){ return numeradaLista(c.body); })) throw new Error('No lo deshago: después contestaste una pregunta de la ficha que cuenta con esto. Si cambias de idea, toca otra letra: vale la última.');
+    await TAB.borrarComentario(id); if (despues) despues(); DET.delete(nn); tostada('<b>Borrado del tablero.</b>', { gesto:'contenta' }); refrescar({ cartaNueva:true }); if (ruta.tarea === nn) cargarDetalle(nn, true); }
   catch (e){ avisoError(e, 'No se ha podido borrar'); }
 }
 async function comentar(nn, btn){
@@ -5014,6 +5111,10 @@ document.addEventListener('click', function(e){
   if ((el = e.target.closest('[data-dec-op]'))){ contestarTarea(ruta.tarea, 'letra', el.dataset.decOp, el); return; }
   if ((el = e.target.closest('[data-dec-nolose]'))){ contestarTarea(ruta.tarea, 'nolose', '', el); return; }
   if ((el = e.target.closest('[data-dec-enviar]'))){ contestarTarea(ruta.tarea, 'texto', '', el); return; }
+  if ((el = e.target.closest('[data-fq-abrir]'))){ abrirNumerada(ruta.tarea, +el.dataset.fqAbrir); return; }
+  if ((el = e.target.closest('[data-fq-op]'))){ contestarNumerada(ruta.tarea, +el.closest('[data-fq]').dataset.fq, 'letra', el.dataset.fqOp, el); return; }
+  if ((el = e.target.closest('[data-fq-nolose]'))){ contestarNumerada(ruta.tarea, +el.closest('[data-fq]').dataset.fq, 'nolose', '', el); return; }
+  if ((el = e.target.closest('[data-fq-enviar]'))){ contestarNumerada(ruta.tarea, +el.closest('[data-fq]').dataset.fq, 'texto', '', el); return; }
   if ((el = e.target.closest('[data-preg-luego]'))){ preguntaLuego(ruta.tarea); return; }
   if ((el = e.target.closest('[data-p]'))){ elegirBusqueda(+el.dataset.p); return; }
   if (e.target.closest('[data-cerrar-buscador]') || e.target.closest('#cerrar-buscador')){ cerrarBuscador(); return; }

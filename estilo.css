@@ -1421,4 +1421,16 @@ details.comentario>.texto-md{padding:0 12px 12px;border-top:1.5px dashed var(--h
 .nv-lista-pie{display:flex;justify-content:flex-end;margin-top:8px}
 
 /* Contestar desde la tarea (#845): el campo para añadir algo o contestar escribiendo. */
+.contestar .dc-ficha{ margin-bottom:18px; }
+.contestar .dc-ficha > h3{ margin:0 0 8px; }
+.contestar .dc-pregunta{ margin:0 0 10px; font-size:18px; font-weight:700; line-height:1.3; }
+.contestar .fq-lista{ list-style:none; margin:8px 0 14px; padding:0; display:grid; gap:8px; }
+.contestar .fq{ border:2.5px solid var(--borde); border-radius:14px; background:var(--fondo); color:var(--texto); }
+.contestar .fq-t{ display:flex; gap:10px; align-items:flex-start; width:100%; min-height:52px; text-align:left; background:none; border:0; padding:12px 14px; font:500 15.5px/1.4 var(--f-texto); color:inherit; cursor:pointer; }
+.contestar .fq-n{ flex:none; min-width:26px; height:26px; border-radius:50%; display:inline-grid; place-items:center; font-weight:800; border:1.5px solid currentColor; }
+.contestar .fq-q{ flex:1; }
+.contestar .fq-ir{ flex:none; font-weight:700; text-decoration:underline; text-underline-offset:3px; }
+.contestar .fq-hecha .fq-n{ background:var(--lima); color:var(--sobre-lima); border-color:var(--lima); }
+.contestar .fq-dicho{ display:flex; gap:6px; align-items:flex-start; margin:0 12px 10px; }
+.contestar .fq-caja{ padding:0 12px 12px; }
 .contestar .dc-label{ display:block; margin:16px 0 6px; font-weight:700; font-size:15px; }
