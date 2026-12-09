@@ -9,7 +9,7 @@ import { crearTablero, llaveValida } from './tablero.js';
 import { AGENTES, PUEDE } from './agentes.js';
 import { listaPedidos, activoPedido, cuandoPedido, siguientePasada, pasadasDesde, leerPedido, leerEsperaOk, visitaDesde } from './modelo.js';
 import { productoMayor, rachaLunes, hojasDeBusqueda } from './modelo.js';
-import { loSiguiente } from './modelo.js';
+import { loSiguiente, publicadosConFallo } from './modelo.js';
 import { diaLibre, sigLaborable, laborables, primerLaborableSemana, festivosSabidos, diaSiguienteTexto, FESTIVOS } from './modelo.js';
 /* Motion (motion.dev), la versión pequeña: solo para que las filas que cambian de sitio se vean ir a su
    sitio nuevo (moverFilas) y el cambio de pantalla en los navegadores sin transiciones de vista. Lo hace
@@ -492,7 +492,7 @@ function ticket(t, o){
     '<div class="t-franja"><span>' + esc(p.nombre) + '</span><span class="num">' + t.n + '</span></div>' +
     '<div class="t-cuerpo"><p class="t-titulo"><button class="t-abrir" type="button" data-tarea="' + t.n + '">' + tituloT(t) + '</button></p>' +
     lineaTu(t) + '<div class="chips">' + chipsDe(t) + '</div>' + (o.porque ? '<div class="t-por">' + esc(o.porque) + '</div>' : '') + '</div>' +
-    (o.grande || t.tipo === 'foco' || t.tipo === 'ideas' ? '' : (t.hecha ? '' : '<button class="t-check" type="button" data-hecha="' + t.n + '" aria-label="Marcar hecha: ' + esc(t.t.slice(0, 60)) + '" title="Marcar hecha">' + ico('check') + '</button>')) +
+    (o.grande || t.tipo === 'foco' || t.tipo === 'ideas' || t.conFallo ? '' : (t.hecha ? '' : '<button class="t-check" type="button" data-hecha="' + t.n + '" aria-label="Marcar hecha: ' + esc(t.t.slice(0, 60)) + '" title="Marcar hecha">' + ico('check') + '</button>')) +
     '</article>';
 }
 function fila(t, der){
@@ -1027,7 +1027,7 @@ function actualizarParte(){
    y entonces dice a qué hora se leyó. Las lecturas siguientes solo cambian lo que cambió. */
 var LECTURA = null, RESERVA = null, FUENTE = new WeakMap();
 function pintarEsqueleto(){
-  if (!PINTADO){ pintarSiguiente({ esq:true }); pintarPie(); }
+  if (!PINTADO){ pintarFallos({ esconder:true }); pintarSiguiente({ esq:true }); pintarPie(); }
   var pn = $('#pie-tabs .pie-num'); if (pn) pn.hidden = true; /* el número de antes no vale mientras se lee */
   $('#cifras').innerHTML = '<div class="esq esq-cifra"></div><div class="esq esq-cifra"></div><div class="esq esq-cifra"></div><div class="esq esq-cifra"></div>';
   $('#pila').innerHTML = ORDEN_PILA.slice(0, 7).map(function(){ return '<div class="esq esq-tarjeta"></div>'; }).join('');
@@ -1205,7 +1205,7 @@ function datosTarjeta(id){
   return r;
 }
 function pintarPila(){
-  insigniaApp(); pintarSiguiente(); pintarPie();
+  insigniaApp(); pintarFallos(); pintarSiguiente(); pintarPie();
   var pila = $('#pila');
   if (!$('#pila-g-hoy', pila)) pila.innerHTML = GRUPOS_PILA.map(function(g){ return '<div class="pila-grupo"><p class="pila-tit">' + esc(g.nombre) + '</p><div class="pila-mazo" id="pila-g-' + g.id + '"></div></div>'; }).join('');
   GRUPOS_PILA.forEach(function(g){
@@ -1242,7 +1242,7 @@ function htmlSiguiente(o){
     '<div class="sig-txt"><h2>No he podido leer el tablero</h2><p>' + esc(String(o.error).replace(/[.\s]+$/, '')) + '. Hasta que lo lea no te digo qué toca.</p></div>' +
     '<div class="sig-bots"><button class="btn btn-tinta" type="button" data-recargar>Probar otra vez</button></div></div>';
   var s = siguienteDatos(), t = s.n != null ? T(s.n) : null;
-  var nota = DESDE_CACHE ? '<span class="sig-nota">Es lo leído ' + esc(textoLeido()) + ': puede haber cambiado.</span>' : '';
+  var nota = DESDE_CACHE && !$('#inicio').classList.contains('con-fallo') /* ya lo dice la alerta de arriba */ ? '<span class="sig-nota">Es lo leído ' + esc(textoLeido()) + ': puede haber cambiado.</span>' : '';
   if (s.tipo === 'nada' && CLD.lista && !CLD.error){
     var cn = claudeNuevas()[0], tc = cn && T(cn.n);
     if (cn) return '<div class="sig" data-sig="claude"><span class="sig-et">' + ET + '</span><span class="sig-momo">' + momo('var(--papel)', 52, { clave:'sig' }) + '</span>' +
@@ -1279,6 +1279,34 @@ function htmlSiguiente(o){
   return '<div class="sig' + (s.tipo === 'ok' ? ' sig-ok' : '') + (LIBRE ? ' sig-libre' : '') + '" data-sig="' + s.tipo + '"><span class="sig-et">' + ET + prod + '</span><span class="sig-momo">' + momo('var(--papel)', 52, { clave:'sig' }) + '</span>' +
     '<div class="sig-txt"><h2>' + tit + '</h2><p>' + linea + nota + '</p></div>' +
     '<div class="sig-bots">' + bot + (s.tipo === 'ok' || s.tipo === 'decidir' ? '<button class="btn btn-sig2" type="button" data-ir="tetoca">Todo lo que te toca</button>' : '<button class="btn btn-sig2" type="button" data-ir="hoy">Todo lo de hoy</button>') + '</div></div>';
+}
+/* ================= publicado con fallo (Jota, 9-dic) =================
+   Si alguna tarea abierta lleva «🚨 publicado con fallo» (un 🟠 o 🔴 del revisor que ya está en producción), sale
+   arriba del todo de la portada, en rojo y grande, antes que «Lo siguiente que te toca». Primero MomoCheck, MomoTPV y
+   MomoFactu, que son los que usan clientes (`publicadosConFallo`). Sin ninguna, no sale nada. El panel solo la lee:
+   la etiqueta la ponen y la quitan las sesiones. Mientras se lee, o si no se pudo leer, no se enseña nada inventado
+   (eso ya lo dice «Lo siguiente»); con lo guardado, dice de qué hora es. */
+var TXT_CON_FALLO = 'Está publicada con un fallo: se cierra cuando el arreglo esté publicado, y eso lo hace la sesión de ese producto.';
+function htmlFallos(){
+  var l = publicadosConFallo(Array.from(ISSUES.values()));
+  if (!l.length) return '';
+  var nota = DESDE_CACHE ? '<p class="fallo-nota">Es lo leído ' + esc(textoLeido()) + ': esto y lo de abajo puede haber cambiado.</p>' : '';
+  return '<div class="fallo" role="alert"><p class="fallo-et">' + ico('aviso') + '<span>Publicado con fallo</span></p>' +
+    '<h2>' + (l.length === 1 ? 'Hay algo publicado con un fallo' : 'Hay ' + l.length + ' cosas publicadas con un fallo') + ': va antes que todo lo demás</h2>' +
+    '<ul class="fallo-lista">' + l.map(function(t){
+      var tv = T(t.n) || t, p = PROD[t.producto], r = tv.resumen;
+      return '<li><button type="button" class="fallo-t" data-tarea="' + t.n + '"><span class="fallo-prod" style="--c:' + colorP(t.producto) + ';--s:var(--s-' + t.producto + ')">' + esc(t.sinProducto || !p ? 'Sin producto' : p.nombre) + '</span>' +
+        '<span class="fallo-tit">' + esc(t.t) + '</span>' + (r && r.afecta && AFECTA[r.afecta] ? '<span class="fallo-cli">Para los clientes: ' + AFECTA[r.afecta] + '</span>' : '') +
+        '<span class="fallo-ir">Abrirla ' + ico('flecha') + '</span></button></li>';
+    }).join('') + '</ul>' +
+    '<p class="fallo-pie">Lo arregla la sesión de ese producto antes que cualquier otro encargo. Esto se quita solo cuando el arreglo está publicado.</p>' + nota + '</div>';
+}
+function pintarFallos(o){
+  var el = $('#fallos'); if (!el) return;
+  var h = o && o.esconder ? '' : htmlFallos(); /* mientras se lee, nada: lo guardado solo sale pasados 3 s o sin conexión */
+  el.hidden = !h; $('#inicio').classList.toggle('con-fallo', !!h);
+  if (el._h === h) return;
+  el.innerHTML = h; el._h = h;
 }
 function pintarSiguiente(o){
   var el = $('#siguiente'); if (!el) return;
@@ -3679,7 +3707,7 @@ function pintarTarea(nn){
     '<div id="th-resumen">' + resumenHTML(nn) + '</div>' +
     '<div id="th-propuestas">' + propuestasHTML(nn) + '</div>' +
     '<div class="th-datos">' + datos.map(function(x){ return '<div class="th-dato"><span>' + x[0] + '</span><b>' + x[1] + '</b></div>'; }).join('') + '</div>' +
-    '<div class="th-bloque"><h3>¿Está hecha?</h3><div class="th-acciones">' + (t.hecha ? '<span class="chip" style="background:var(--ok);color:var(--momo-tinta)">' + (t.vista ? cerradaTxt(VISTAS.get(t.n) || {}) : 'Hecha') + '</span>' + (t.vista ? ((VISTAS.get(t.n) || {}).state_reason === 'not_planned' ? '<button class="btn" type="button" data-reabrir="' + t.n + '">Volver a abrirla</button>' : '') : '<button class="btn" type="button" id="th-deshacer">Deshacer</button>') : (t.tipo === 'foco' || t.tipo === 'ideas' || t.tipo === 'desbloquea') ? '<span class="th-nota" style="border:0;margin:0;padding:0">' + (t.tipo === 'foco' ? 'La tarea del foco la cierran las sesiones a final de mes.' : t.tipo === 'desbloquea' ? 'Es la lista de «Lo que más desbloquea»: no se cierra, la pone al día una sesión cada lunes.' : 'El cajón de ideas no se cierra: se vacía.') + '</span>' : '<button class="btn btn-lima" type="button" id="th-hecha">' + ico('check') + 'Marcar hecha</button>' + botonQuitar(t)) + '</div>' + notaNoQuitar(t) + '</div>' +
+    '<div class="th-bloque"><h3>¿Está hecha?</h3><div class="th-acciones">' + (t.hecha ? '<span class="chip" style="background:var(--ok);color:var(--momo-tinta)">' + (t.vista ? cerradaTxt(VISTAS.get(t.n) || {}) : 'Hecha') + '</span>' + (t.vista ? ((VISTAS.get(t.n) || {}).state_reason === 'not_planned' ? '<button class="btn" type="button" data-reabrir="' + t.n + '">Volver a abrirla</button>' : '') : '<button class="btn" type="button" id="th-deshacer">Deshacer</button>') : (t.tipo === 'foco' || t.tipo === 'ideas' || t.tipo === 'desbloquea') ? '<span class="th-nota" style="border:0;margin:0;padding:0">' + (t.tipo === 'foco' ? 'La tarea del foco la cierran las sesiones a final de mes.' : t.tipo === 'desbloquea' ? 'Es la lista de «Lo que más desbloquea»: no se cierra, la pone al día una sesión cada lunes.' : 'El cajón de ideas no se cierra: se vacía.') + '</span>' : t.conFallo ? '<span class="th-nota" style="border:0;margin:0;padding:0">' + esc(TXT_CON_FALLO) + '</span>' : '<button class="btn btn-lima" type="button" id="th-hecha">' + ico('check') + 'Marcar hecha</button>' + botonQuitar(t)) + '</div>' + (t.conFallo ? '' : notaNoQuitar(t)) + '</div>' +
     (t.hecha || t.tipo === 'desbloquea' ? '' : '<div class="th-bloque" id="th-aplazar"><h3>Aplazar</h3><div class="fila-fechas">' +
       [[hoy7, +hoy7 === +sumar(HOY, 1) ? 'Mañana' : 'El ' + SEM_L[hoy7.getDay()]], [lunes, 'El ' + SEM_L[lunes.getDay()]], [semana, 'En una semana'], [finMes, 'Fin de mes']].filter(function(x, i, l){ /* un viernes, «mañana» y «el lunes» son el mismo día: un botón */ return x[0] && l.findIndex(function(y){ return y[0] && +y[0] === +x[0]; }) === i; }).map(function(x){ return '<button class="btn btn-chico" type="button" data-aplazar="' + iso(x[0]) + '">' + x[1] + ' <span class="mono" style="opacity:.7">' + fmtCorta(x[0]) + '</span></button>'; }).join('') +
       '<span class="otra-fecha"><label class="oculto" for="th-fecha">Otra fecha</label><input type="date" id="th-fecha" min="' + iso(HOY) + '" max="' + (HOY.getFullYear() + 3) + '-12-31" value="' + (t.f && !t.f.sinDia ? iso(t.f.d) : '') + '"><button class="btn btn-chico" type="button" id="th-fecha-ok">Aplazar a ese día</button></span></div></div>' +
@@ -3784,7 +3812,7 @@ function accionTu(t, tipo){
   else if (tipo === 'ok') b = '<button class="btn btn-lima btn-chico" type="button" data-tu-escribir="OK, adelante.">Dar el OK</button>';
   else if (tipo === 'hazla') b = t.tipo === 'foco' || t.tipo === 'ideas' || t.tipo === 'desbloquea' || t.agente ? '' : t.enMarcha ? '<span class="chip ia">Claude está en ello</span>' : t.hazla ? '<span class="chip ia">Ya se lo pediste</span>' : '<button class="btn btn-lima btn-chico" type="button" data-tu-hazla="' + t.n + '">🚀 Hazla ya</button>';
   else if (tipo === 'aplazar') b = '<button class="btn btn-chico" type="button" data-tu-ir="th-aplazar">Aplazar</button>';
-  else if (tipo === 'hecha') b = t.tipo === 'foco' || t.tipo === 'ideas' || t.tipo === 'desbloquea' ? '' : '<button class="btn btn-lima btn-chico" type="button" data-tu-hecha="' + t.n + '">' + ico('check') + 'Marcar hecha</button>';
+  else if (tipo === 'hecha') b = t.tipo === 'foco' || t.tipo === 'ideas' || t.tipo === 'desbloquea' || t.conFallo ? '' : '<button class="btn btn-lima btn-chico" type="button" data-tu-hecha="' + t.n + '">' + ico('check') + 'Marcar hecha</button>';
   else if (tipo === 'recado') b = '<button class="btn btn-chico" type="button" data-ir="hoja">Ver la hoja</button>';
   return b ? '<div class="res-accion">' + b + '</div>' : '';
 }
@@ -4095,7 +4123,7 @@ function avisoError(e, que, btn){
   if (nf != null && nf === ruta.tarea) ponerErrorFicha('<b>' + esc(que) + '.</b> ' + esc(m) + (textoSinPublicar() ? ' Lo que escribiste sigue aquí.' : ''), btn, nf);
   if (e && e.tipo === 'llave') pantallaLlave(m);
 }
-function fresca(nn){ return TAB.tarea(nn).then(function(i){ if (i.state !== 'open') { var er = new Error('Esa tarea ya no está abierta en el tablero.'); er.tipo = 'datos'; throw er; } return i; }); }
+function fresca(nn){ return TAB.tarea(nn).then(function(i){ if (i.state !== 'open') { var er = new Error('Esa tarea ya no está abierta en el tablero.'); er.tipo = 'datos'; er.cerrada = i; throw er; } return i; }); }
 /* Lo que vuelve de cambiar una tarea (REST) no trae su último comentario ni desde cuándo espera a
    Jota: se conserva lo que ya se sabía, o una tarea contestada volvería a «te toca» al aplazarla
    (revisor, 3-dic). Y una lectura que empezó antes del cambio no lo pisa (CAMBIADAS). */
@@ -4110,6 +4138,7 @@ function guardarIssue(i){
 async function marcarHecha(nn, btn){
   if (HECHAS_AQUI.has(nn)) return;
   if (!ISSUES.has(nn)){ tostada('<b>Esa tarea ya no está abierta</b> en el tablero.', { gesto:'falta' }); return; }
+  var tf = T(nn); if (tf && tf.conFallo){ tostada('<b>No se marca hecha desde aquí.</b> ' + esc(TXT_CON_FALLO), { gesto:'falta' }); return; } /* publicado con fallo: si se cerrara, la alerta se iría con el fallo aún fuera (revisor, 9-dic) */
   if (OCUPADO[nn]){ tostada('<b>Un momento:</b> esa tarea aún se está cambiando.', { gesto:'falta' }); return; }
   OCUPADO[nn] = 1; ocupando(btn, true);
   vibrar(); /* aquí y no antes: solo si de verdad se marca (y aún dentro del toque) */
@@ -4119,8 +4148,19 @@ async function marcarHecha(nn, btn){
   $$((enFicha ? '#tarea-hoja ' : '') + '.tachable[data-n="' + nn + '"]').forEach(function(s){ tachar(s, true); });
   encoger(nn);
   var cerrada;
-  try { cerrada = await TAB.cerrar(nn); }
-  catch (e){ if (enFicha) btn = btn || $('#th-hecha'); desencoger(nn); delete OCUPADO[nn]; ocupando(btn, false); $$('.tachable[data-n="' + nn + '"]').forEach(function(s){ var c = s.closest('.t-titulo,.th-titulo,.carta h3,.f-t,.fr-t') || s.parentElement; $$('.tachon', c).forEach(function(x){ x.remove(); }); }); avisoError(e, 'No se ha cerrado', btn); return; }
+  try {
+    /* Fresca justo antes, como «Quitar»: si una sesión le acaba de poner «publicado con fallo», no se cierra (revisor, 9-dic). */
+    /* Y si ya no está abierta (una sesión la cerró), no se vuelve a cerrar con un «Hecho» que no es verdad (fresca). */
+    var fr = await fresca(nn);
+    if (nombresEtq(fr).indexOf(ETQ.conFallo) >= 0) throw Object.assign(new Error(TXT_CON_FALLO), { tipo:'datos', fallo:fr });
+    cerrada = await TAB.cerrar(nn);
+  }
+  catch (e){ if (enFicha) btn = btn || $('#th-hecha'); desencoger(nn); delete OCUPADO[nn]; ocupando(btn, false); $$('.tachable[data-n="' + nn + '"]').forEach(function(s){ var c = s.closest('.t-titulo,.th-titulo,.carta h3,.f-t,.fr-t') || s.parentElement; $$('.tachon', c).forEach(function(x){ x.remove(); }); });
+    /* Lo leído dice que ya lleva «publicado con fallo»: se guarda, para que salga en la alerta y la ficha pierda «Marcar hecha» (revisor, 9-dic). */
+    if (e.fallo){ guardarIssue(e.fallo); refrescar(); tostada('<b>No se ha cerrado.</b> ' + esc(TXT_CON_FALLO), { gesto:'falta' }); return; }
+    /* Ya la cerró otra sesión: se dice así, y deja de salir como abierta (como «Quitar»). Con la ficha abierta, refrescar() ya lo dice y vuelve atrás. */
+    if (e.cerrada){ ISSUES.delete(nn); CERRADAS.set(nn, recortar(e.cerrada)); var enLaFicha = ruta.tarea === nn && !$('#capa-tarea').hidden; refrescar(); if (!enLaFicha) tostada('<b>Ya estaba cerrada</b> en el tablero.', { gesto:'contenta' }); return; }
+    avisoError(e, 'No se ha cerrado', btn); return; }
   var com = null, faltaNota = false;
   try { com = await TAB.comentar(nn, conMarca('✅ Hecho' + (nota ? ': ' + nota : '.') + ' Lo cerró Jota desde el panel.')); }
   catch (_){ faltaNota = true; }
@@ -4795,7 +4835,7 @@ function pintarError(e){
   $('#chat').innerHTML = '';
   burbuja('No he podido leer el tablero. ' + esc(e && e.message || '') + ' <button class="btn btn-chico" type="button" data-recargar>Probar otra vez</button>');
   $('#parte').classList.add('con-error'); /* se ve aunque el parte esté escondido */
-  if (!PINTADO) pintarSiguiente({ error:e && e.message || 'error' });
+  if (!PINTADO){ pintarFallos(); pintarSiguiente({ error:e && e.message || 'error' }); }
   gesto(narrador, 'falta');
 }
 var NARRADO = false, PENDIENTE = null;
@@ -4961,7 +5001,7 @@ function desconectar(){
   TAB = null; ISSUES = new Map(); CERRADAS = new Map(); HECHAS_AQUI = new Map(); QUITADAS = new Map(); VISTAS = new Map(); REFS = new Map(); REFS_COLA = []; DET = new Map(); LEIDO = null; LEIDO_EMP = null;
   try { history.replaceState(null, '', '#inicio'); } catch (_) {}
   aplicarRuta({ sec:null, tarea:null });
-  PINTADO = false; NARRADO = false;
+  PINTADO = false; NARRADO = false; pintarFallos(); /* sin datos, la alerta de antes no se queda (revisor, 9-dic) */
   pantallaLlave('');
 }
 

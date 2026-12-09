@@ -26,7 +26,10 @@ export const ETQ = {
   /* Lo que espera el OK de Jota y lo ya publicado (5-dic, #794): las ponen las sesiones, nunca el panel. */
   esperaOk:'✋ espera tu OK', publicado:'✅ publicado',
   /* La tarea fija de «Lo que más desbloquea» (6-dic): la escribe la IA, el panel solo la lee. */
-  desbloquea:'🔓 desbloquea'
+  desbloquea:'🔓 desbloquea',
+  /* Algo que salió a producción con un fallo que el revisor marcó 🟠 o 🔴 (9-dic, #817): la ponen las sesiones y
+     la quitan cuando el arreglo está publicado. El panel solo la lee y la enseña arriba del todo. */
+  conFallo:'🚨 publicado con fallo'
 };
 const URGENCIAS = ['urgente', 'pronto', 'algun-dia'];
 
@@ -64,6 +67,7 @@ export function tareaDeIssue(issue){
     enMarcha:l.includes(ETQ.enMarcha),
     agente:l.includes(ETQ.agente),
     compartido:l.includes(ETQ.compartido),
+    conFallo:l.includes(ETQ.conFallo),
     talla:talla ? talla.replace(/^talla:\s*/, '') : null,
     tipo:l.includes(ETQ.ideas) ? 'ideas' : l.includes(ETQ.foco) ? 'foco' : l.includes(ETQ.desbloquea) ? 'desbloquea' : /^Comprobar/i.test(resto) ? 'comprobar' : 'tarea',
     actualizada:String(issue.updated_at || '').slice(0, 10),
@@ -787,6 +791,23 @@ export function leerPedido(i){
     fin:fin ? { tipo:fin.tipo, cuando:fin.cuando, linea:primeraLinea(fin.body), riesgo:/<!--\s*hazla-riesgo:\s*si\s*-->/.test(b), medias:/<!--\s*hazla-a-medias\s*-->/.test(b) } : null
   };
 }
+/* ---------- Publicado con fallo (Jota, 9-dic: «sobre todo en productos que estén en uso por clientes como
+   MomoCheck y MomoTPV tiene que salir en algún sitio una alerta grande para solucionar este tipo de errores») ----------
+   Ningún 🟠 ni 🔴 del revisor sale a producción sin arreglar. Si uno ya está fuera, su tarea lleva la etiqueta
+   «🚨 publicado con fallo» hasta que el arreglo esté publicado (#817 fue la primera). El panel la enseña arriba del
+   todo, en rojo, y nada más: ni la pone ni la quita. Primero lo de los productos con clientes, en este orden. */
+export const PRODUCTOS_CON_CLIENTES = ['momocheck', 'momotpv', 'momofactu'];
+export function publicadosConFallo(issues){
+  const l = [];
+  for (const i of issues || []){
+    if (!i || i.pull_request || (i.state && i.state !== 'open')) continue;
+    if (!nombres(i).includes(ETQ.conFallo)) continue;
+    l.push(tareaDeIssue(i));
+  }
+  const pos = t => { const k = PRODUCTOS_CON_CLIENTES.indexOf(t.producto); return t.sinProducto || k < 0 ? PRODUCTOS_CON_CLIENTES.length : k; };
+  return l.sort((a, b) => pos(a) - pos(b) || a.n - b.n);
+}
+
 /* ---------- Lo que espera tu OK y lo publicado (5-dic, #794) ----------
    Al pedir el OK a la sesión principal (cierre-comun.md §G del centro), la sesión que hizo el trabajo pone en
    su tarea la etiqueta «✋ espera tu OK» y deja un comentario suyo con esta forma (una línea cada cosa):
@@ -1582,6 +1603,7 @@ export function motivoNoQuitar(t, internas){
   if ((internas || []).indexOf(+t.n) >= 0 || +t.n === TAREA_INFORMES) return 'La usa el panel por dentro.';
   if (String(t.t || '').indexOf(TITULO_HOJA) === 0) return 'La hoja la cambia la sesión de los lunes.';
   if (t.enMarcha) return 'Claude está con ella ahora: espera a que acabe.';
+  if (t.conFallo) return 'Es un fallo que ya está publicado: se quita sola cuando el arreglo esté publicado.';
   return null;
 }
 export function textoQuitar(nota){ nota = String(nota || '').trim(); return 'Quitada: no se hace' + (nota ? ': ' + nota + (/[.!?…]$/.test(nota) ? '' : '.') : '.') + ' La quitó Jota desde el panel.'; }
