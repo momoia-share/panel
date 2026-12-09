@@ -226,6 +226,8 @@ export function fichaDe(body){
 /* Las letras que trae la ficha. Si no se ven al menos dos, ninguna: no se inventan opciones. */
 export function letrasDe(ficha){
   if (!ficha) return [];
+  /* Con preguntas marcadas, cada una tiene sus letras: juntarlas daría una «B» que no dice a cuál (#835, R1-H1). */
+  if (/<!--\s*pregunta\b/i.test(String(ficha))) return [];
   const s = new Set();
   const re = /(?:^|\n)\s*(?:[-*]\s+|#+\s+)?\*\*(?:Opción\s+)?([A-E])\b/g; let r;
   while ((r = re.exec(String(ficha || '')))) s.add(r[1]);
@@ -461,10 +463,16 @@ export function fechaFicha(body, hoy){
 export function resumenUltimo(c){
   if (!c) return null;
   const body = String(c.body || '');
-  return { o:origen(c), hz:/<!--\s*hazla-ya\s*-->/.test(body) || !!c.hz, rp:/<!--\s*respuesta:/.test(body) || !!c.rp, autor:c.author ? c.author.login : c.user ? c.user.login : (c.autor || null), cuando:c.createdAt || c.created_at || c.cuando || null,
+  const rpq = leerRespuestaPregunta(body), pf = c.body != null ? faltanDe(body) : (c.pf !== undefined ? c.pf : null);
+  return { o:origen(c), hz:/<!--\s*hazla-ya\s*-->/.test(body) || !!c.hz, rp:/<!--\s*respuesta:/.test(body) || !!c.rp, pp:!!(rpq && rpq.faltan.length) || !!c.pp, pf, autor:c.author ? c.author.login : c.user ? c.user.login : (c.autor || null), cuando:c.createdAt || c.created_at || c.cuando || null,
     texto:body.replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, ' ').trim().slice(0, 160) };
 }
-export function contestada(ultimo, desde){
+/* «cuerpo», el texto de la tarea (#835, revisor R1-H1): si trae preguntas marcadas, solo cuenta como contestada
+   cuando el último comentario de Jota dice que ya no falta ninguna (la marca de una respuesta o la que pone el
+   panel a cualquier comentario suyo). Uno sin marca escrito a mano en GitHub vale si la tarea trae UNA pregunta; con
+   varias no se sabe si las contestó todas («lo miro luego»), y se queda en «te toca» (R2-H2, R3-H2). Las sesiones lo
+   aplican igual (/decidir §6 1 bis): esto solo decide si sigue a la vista de Jota. */
+export function contestada(ultimo, desde, cuerpo){
   if (!ultimo) return false;
   const o = ultimo.o || origen(ultimo);
   if (o !== 'persona' && o !== 'panel') return false;
@@ -472,6 +480,16 @@ export function contestada(ultimo, desde){
   if (ultimo.hz || /<!--\s*hazla-ya\s*-->/.test(String(ultimo.body || ''))) return false;
   /* Contestar una propuesta de un informe (Informes, 4-dic) tampoco: el informe sigue esperando las demás. */
   if (ultimo.rp || /<!--\s*respuesta:/.test(String(ultimo.body || ''))) return false;
+  /* Contestar una de varias preguntas (#835) tampoco, mientras queden otras: «faltan» lo dice. */
+  if (ultimo.pp){ return false; }
+  { const r = ultimo.body != null ? leerRespuestaPregunta(ultimo.body) : null; if (r && r.faltan.length) return false; }
+  if (cuerpo != null){
+    const pq = leerPreguntas(cuerpo);
+    /* Preguntas que no se saben leer: nunca la sacan de «te toca» sin la marca de que no falta ninguna (R4-H1). Así
+       un «mal escritas» de más solo estorba, no esconde nada. */
+    if (pq && !pq.ok){ const f = ultimo.body != null ? faltanDe(ultimo.body) : ultimo.pf; if (!f || f.length) return false; }
+    if (pq && pq.ok && pq.lista.length){ const f = ultimo.body != null ? faltanDe(ultimo.body) : ultimo.pf; if (f ? f.length : (o === 'panel' || pq.lista.length > 1)) return false; }
+  }
   const autor = ultimo.author ? ultimo.author.login : ultimo.user ? ultimo.user.login : (ultimo.autor || null);
   if (autor && autor !== JOTA) return false;
   const cuando = ultimo.createdAt || ultimo.created_at || ultimo.cuando;
@@ -1688,34 +1706,6 @@ export function hojasDeBusqueda(nodes){
   });
 }
 
-/* ================= lo siguiente que te toca (Jota, 6-dic) =================
-   Arriba de la portada, una sola cosa: la más importante del momento. El orden lo dio Jota:
-   1. un OK de producción que espera (el que más lleva esperando);
-   2. una decisión con fecha (la que vence antes) o, si no, lo que más desbloquea: el grupo de «Lo que más
-      desbloquea» con más tareas abiertas que libera alguna decisión tuya. Esa decisión espera al grupo (una charla,
-      unas preguntas), así que lo que toca es el grupo, no la decisión (revisor, 6-dic: en la #799 los pasos y lo
-      que se libera son las mismas tareas);
-   3. lo tuyo que vence hoy o va tarde (lo más atrasado primero);
-   4. lo demás tuyo, en el orden de siempre (`mias` ya viene ordenado), y las decisiones que quedan, en el del mazo.
-   Si no hay nada, «nada». Puro: recibe lo ya filtrado (sin contestadas, sin lo apartado ni cosas de las sesiones).
-   - ok: [{ n }] en su orden · decisiones: [{ n, f }] en el orden del mazo · mias: [{ n, f, decidir }] ordenadas
-   - grupos: «Lo que más desbloquea» ya contado (`cuentaDesbloquea`) · hoy: Date a las 0:00 */
-export function loSiguiente(o){
-  const ok = o.ok || [], dec = o.decisiones || [], mias = o.mias || [], grupos = o.grupos || [], hoy = +o.hoy;
-  const conDia = t => !!(t && t.f && !t.f.sinDia && t.f.d);
-  if (ok.length) return { tipo:'ok', n:ok[0].n };
-  const fechadas = dec.filter(conDia).sort((a, b) => a.f.d - b.f.d);
-  if (fechadas.length) return { tipo:'decidir', n:fechadas[0].n, por:'fecha' };
-  const ndec = new Set(dec.map(t => t.n));
-  const g = grupos.filter(x => !x.hecho && x.abiertas > 0 && x.libera.some(n => ndec.has(n))).sort((a, b) => b.abiertas - a.abiertas)[0];
-  if (g) return { tipo:'desbloquea', id:g.id, titulo:g.titulo, libera:g.abiertas, decisiones:g.libera.filter(n => ndec.has(n)).length };
-  const tarde = mias.filter(t => conDia(t) && +t.f.d <= hoy).sort((a, b) => a.f.d - b.f.d);
-  if (tarde.length) return { tipo:tarde[0].decidir ? 'decidir' : 'fecha', n:tarde[0].n, por:'fecha' };
-  if (mias.length) return { tipo:mias[0].decidir ? 'decidir' : 'tuya', n:mias[0].n, por:'orden' };
-  if (dec.length) return { tipo:'decidir', n:dec[0].n, por:'orden' };
-  return { tipo:'nada' };
-}
-
 /* ================= días de trabajo (Jota, 6-dic) =================
    «Solo se trabaja de lunes a viernes. Lo que hago fuera de esos días es porque quiero… Y los festivos nacionales
    también». Y el mismo día: «añade los días de Murcia». Un día de trabajo es de lunes a viernes y no es fiesta en
@@ -1796,4 +1786,233 @@ export function diaSiguienteTexto(d){
 export function aniosSinFestivos(desde, hasta){
   const out = []; for (let y = desde; y <= hasta && out.length < 50; y++) if (!festivosSabidos(y)) out.push(y);
   return out;
+}
+
+/* ================= Una sola lista de lo que te toca (Jota, 9-dic, #828 D4) =================
+   Jota: lo suyo le llegaba por siete sitios (la hoja del lunes, el panel, el resumen del viernes, tareas abiertas
+   para que las viera, el chat…). Ahora «Te toca» es LA lista, y se calcula de las etiquetas, no de que una sesión
+   se acuerde de escribirlo en otro sitio:
+   - «✋ espera tu OK» (sin «✅ publicado»): dar el OK, en la sesión principal;
+   - «🗳️ para decidir»: decidir;
+   - «espera: jota»: un recado (lo que dice su «👉 Tú»);
+   - «espera: cacharro»: algo que necesita un aparato;
+   y, fuera de las etiquetas, las propuestas de un informe por contestar y lo que Claude te contestó (lo pone app.js:
+   salen de otras lecturas). Así las rutinas no tienen que abrir tareas con «espera: jota» para sus informes.
+   Puro: recibe la tarea ya leída (tareaDeIssue con su `resumen`) y no inventa nada. */
+export const TIPOS_TOCA = ['ok', 'decidir', 'recado', 'aparato', 'informe', 'claude'];
+export const NOMBRE_TOCA = { ok:'Dar el OK', decidir:'Decidir', recado:'Recados', aparato:'Con un aparato', informe:'Contestar un informe', claude:'Lo que te contestó Claude' };
+const SIN_LISTA = ['foco', 'ideas', 'desbloquea'];
+/* ¿El resumen pide algo a Jota? «👉 Tú: nada…» no pide nada; sin «Tú», tampoco se sabe que pida algo. */
+export function pideAlgo(r){ return !!(r && typeof r.tu === 'string' && r.tu.trim() && r.tuTipo !== 'nada'); }
+export function queTeToca(t){
+  if (!t || t.hecha || t.cerrada || SIN_LISTA.includes(t.tipo)) return null;
+  const e = t.etiquetas || [];
+  if (e.includes(ETQ.esperaOk) && !e.includes(ETQ.publicado)) return 'ok';
+  if (t.decidir) return 'decidir';
+  if (t.espera === 'jota') return 'recado';
+  if (t.espera === 'cacharro') return 'aparato';
+  return null;
+}
+/* Ordena lo de la lista: por tipo (en el orden de TIPOS_TOCA) y, dentro, lo que lleva fecha antes (la más cercana
+   primero) y luego por número. `fecha` es un Date o null; lo que no tiene, al final de su tipo. */
+/* Lo que falta saber para dar la lista por completa (revisor, 9-dic). Por el camino lento se sabe qué decisiones
+   contestaste (decSabido), pero no qué recados (ultSabido): si hay recados en la lista, no está completa. Un aparato
+   («espera: cacharro») no se contesta, así que no cuenta. */
+export function faltaLoContestado(decSabido, ultSabido, tipos){
+  if (!decSabido) return 'cuáles de tus decisiones y recados ya contestaste';
+  if (!ultSabido && (tipos || []).some(k => k === 'recado')) return 'cuáles de tus recados ya contestaste';
+  return null;
+}
+export function ordenarToca(l){
+  const pos = x => { const k = TIPOS_TOCA.indexOf(x.tipo); return k < 0 ? TIPOS_TOCA.length : k; };
+  const ord = x => typeof x.orden === 'number' ? x.orden : Infinity, dif = (x, y) => x === y ? 0 : x - y; /* Infinity - Infinity no es 0 */
+  return l.slice().sort((a, b) => pos(a) - pos(b) || dif(ord(a), ord(b)) || dif(a.fecha ? +a.fecha : Infinity, b.fecha ? +b.fecha : Infinity) || (a.n || 0) - (b.n || 0));
+}
+/* Lo que no cuadra entre las etiquetas y el resumen (para las sesiones, no para Jota): si no cuadra, la lista se
+   equivoca. Devuelve las razones, en llano y sin emoticones. Solo mira tareas de verdad (no el foco ni los cajones). */
+export function noCuadra(t){
+  if (!t || t.hecha || t.cerrada || SIN_LISTA.includes(t.tipo)) return [];
+  const r = t.resumen, e = t.etiquetas || [], l = [];
+  const ok = e.includes(ETQ.esperaOk) && !e.includes(ETQ.publicado);
+  if (t.espera === 'jota' && !t.decidir && !pideAlgo(r)) l.push('Lleva «espera: jota» pero no dice qué tiene que hacer Jota: ni ficha para decidir ni «Tú» con un recado.');
+  if (t.espera === 'jota' && r && r.tuTipo === 'nada') l.push('Lleva «espera: jota» y su resumen dice «Tú: nada».');
+  if (t.espera !== 'jota' && t.espera !== 'cacharro' && !t.decidir && !ok && pideAlgo(r)) l.push('Su resumen le pide algo a Jota («Tú: …») pero no lleva «espera: jota», así que no sale en su lista.');
+  return l;
+}
+
+/* ---------- las preguntas de una tarea, una a una (#835, 9-dic) ----------
+   Jota: en las tareas con varias cosas que decidir o contestar «no queda claro dónde están las preguntas».
+   Las sesiones marcan cada una (/decidir §3 bis del centro):
+     <!-- pregunta 1 A-B -->
+     ### ¿Qué precio ponemos al plan básico?
+     Lo que hace falta saber, en dos o tres líneas.
+     - **A · 30 € al mes.** Lo que pasa.
+     - **B · 40 € al mes.** Lo que pasa.
+     **Recomiendo A**, porque…
+     <!-- /pregunta -->
+   **La marca dice cómo se contesta**: con qué letras («A-B», «A-C»…) o «escribir». El panel no lo deduce de lo que
+   encuentra (R7-H1, R8-H2): si lee otras letras que las que dice la marca, es un error. Van seguidas desde 1, como
+   mucho 12, y una marca que no se lee tampoco se salta (R8-H1). El panel solo lee: una pregunta mal escrita es un
+   error que se dice, nunca una pregunta adivinada. */
+export const MAX_PREGUNTAS = 12;
+const RE_PREGUNTA = /<!--\s*pregunta\s+(\d{1,2})\b([^>]*?)-->([\s\S]*?)<!--\s*\/\s*pregunta\s*-->/dgi;
+const RE_OPCION = /^\s*[-*+]\s+\*\*\s*(?:Opci[oó]n\s+)?([A-H])\s*[·.:)\-–—]\s*((?:[^*\n]|\*(?!\*))*?)\s*\*\*\s*(.*)$/;
+const RE_RECOMIENDO = /\*\*\s*Recomiendo\s+(?:la\s+)?([A-H])\b/i;
+/* Una huella corta de la pregunta (su título y sus opciones): si una sesión la reescribe, lo contestado
+   antes ya no cuenta para la nueva. */
+export function huellaPregunta(titulo, opciones){
+  const s = String(titulo || '').trim().toLowerCase() + '|' + (opciones || []).map(o => o.letra + ':' + String(o.nombre || '').trim().toLowerCase()).join('|');
+  let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+}
+/* Las opciones mal escritas (#835). Siete vueltas el 9-dic (R1-H3 … R7-H1) mostraron que adivinar es la raíz: ninguna
+   regla separa «- D. Antonio lo pidió» de «- D. Otra opción», ni ve todas las formas de escribir una opción. Así que:
+   - **Para escribir lo dice la marca** (`<!-- pregunta 2 escribir -->`): el panel nunca lo deduce de que no haya
+     opciones. Sin «escribir» y sin opciones buenas, es un error. Con «escribir», sus líneas son texto, digan lo que
+     digan, y una opción buena es un error.
+   - **Con letras**, las buenas van A, B, C… seguidas, y cualquier otra línea que traiga una letra **posterior a la
+     última** con forma de opción (al empezar la línea, empiece como empiece, o en negrita en cualquier sitio) se da
+     por una opción mal escrita, y se dice cuál. Solo es texto una letra sin negrita pegada a un guion y a otra letra o
+     cifra («- E-mail», «- A-1»), salvo que las buenas usen ese guion pegado («A-Sí»).
+   Ante la duda se AVISA: la tarea sigue en «te toca» (contestada), el mazo no pone letras y el motivo dice la línea. */
+const RE_OPCION_SUELTA = /^\s*(?:>\s*)*(?:[-*+•|]\s*|\d{1,2}[.)]\s+)?(?:\[[ xX]\]\s+)?(?:#{1,6}\s+)?(\*\*|__)?\s*\(?\s*(?:Opci[oó]n\s+)?([A-Ha-h])\s*(\*\*|__)?\s*([·.:)|–—]|-)/;
+const RE_LETRA_NEGRITA = /(?:\*\*|__)\s*\(?\s*(?:Opci[oó]n\s+)?([A-H])\s*(?:\*\*|__)?\s*[·.:)\-–—]/g;
+/* Las letras con forma de opción de una línea que no es una opción buena. */
+function letrasSueltas(l, guion){
+  const r = [], s = l.match(RE_OPCION_SUELTA);
+  if (s){
+    const pegado = s[4] === '-' && /[A-Ha-h]$/.test(s[0].slice(0, -1).replace(/(?:\*\*|__)$/, '')) && !/\s-$/.test(s[0]) && /^[A-Za-z0-9ÁÉÍÓÚÑáéíóúñ]/.test(l.slice(s.index + s[0].length));
+    if (!pegado || s[1] || s[3] || guion) r.push(s[2].toUpperCase());
+  }
+  for (const m of l.matchAll(RE_LETRA_NEGRITA)) r.push(m[1]);
+  return r;
+}
+export function leerPreguntas(body){
+  const b = sinCercados(String(body == null ? '' : body).replace(/\r\n?/g, '\n'));
+  /* Las marcas de ejemplo entre `comillas` no cuentan (revisor): se buscan con ese código en blanco, del mismo largo,
+     y el texto se toma del de verdad. */
+  const bBusca = b.replace(/`[^`\n]*`/g, x => ' '.repeat(x.length));
+  const ms = [...bBusca.matchAll(RE_PREGUNTA)].map(m => { const r = [m[0], m[1], b.slice(m.indices[3][0], m.indices[3][1]), m[2].trim()]; r.index = m.index; return r; });
+  if (!ms.length) return /<!--\s*\/?\s*pregunta\b/i.test(bBusca) ? { ok:false, motivo:'hay una pregunta que no se cierra' } : null;
+  /* Cada apertura y cada cierre, escritos como sea, tienen que ser de una pregunta leída: si no, una con la marca mal
+     escrita se saltaría sin decirlo, y contestar las demás la sacaría de «te toca» (R8-H1). */
+  const aperturas = (bBusca.match(/<!--\s*pregunta\b/gi) || []).length, cierres = (bBusca.match(/<!--\s*\/\s*pregunta\b/gi) || []).length;
+  if (aperturas !== ms.length || cierres !== ms.length) return { ok:false, motivo:'hay una marca de pregunta que no sé leer, o una pregunta sin cerrar' };
+  if (ms.length > MAX_PREGUNTAS) return { ok:false, motivo:'trae ' + ms.length + ' preguntas y el panel lee ' + MAX_PREGUNTAS + ' como mucho' };
+  const lista = [];
+  for (let i = 0; i < ms.length; i++){
+    const k = i + 1, mal = m => ({ ok:false, motivo:'la pregunta ' + k + ' ' + m });
+    if (+ms[i][1] !== k) return mal('tendría que llevar el número ' + k + ' (van seguidas desde 1)');
+    if (/<!--\s*pregunta\b/i.test(ms[i][2].replace(/`[^`\n]*`/g, ''))) return mal('no está cerrada antes de la siguiente');
+    const lineas = ms[i][2].split('\n');
+    let j = 0; while (j < lineas.length && !lineas[j].trim()) j++;
+    const titulo = (lineas[j] || '').replace(/^\s*#{1,6}\s*/, '').replace(/^\s*(?:\*\*|__)(.*)(?:\*\*|__)\s*$/, '$1').replace(/^\s*\d{1,2}\s*[·.:)\-–—]\s*/, '').trim();
+    if (!titulo || titulo.length > 200) return mal('no tiene título en su primera línea (o pasa de 200 letras)');
+    const clase = ms[i][3], escribir = /^escribir$/i.test(clase), rango = clase.match(/^A\s*[-–—]\s*([B-H])$/i);
+    if (!escribir && !rango) return mal(clase ? 'tiene una marca que no entiendo («' + clase.replace(/[<>]/g, '').slice(0, 30) + '»): va «A-C» o «escribir»' : 'no dice en su marca si se contesta con letras («A-C») o escribiendo («escribir»)');
+    const hasta = rango ? rango[1].toUpperCase() : null, esperadas = hasta ? 'ABCDEFGH'.slice(0, 'ABCDEFGH'.indexOf(hasta) + 1).split('') : [];
+    const opciones = [], contexto = [], otras = []; let recomienda = null, guion = false;
+    lineas.slice(j + 1).forEach(l => {
+      const o = l.match(RE_OPCION);
+      if (o) { if (/^\s*[-*+]\s+(?:\*\*|__)\s*(?:Opci[oó]n\s+)?[A-H]\s*-[^\s]/.test(l)) guion = true; opciones.push({ letra:o[1].toUpperCase(), nombre:o[2].replace(/[.:]\s*$/, '').trim(), texto:o[3].trim() }); return; }
+      otras.push(l);
+      const r = l.match(RE_RECOMIENDO); if (r && !recomienda) recomienda = r[1].toUpperCase();
+      contexto.push(l);
+    });
+    if (escribir){
+      if (opciones.length) return mal('dice que es para escribir, pero trae opciones con letra');
+    } else {
+      /* Una red más, por si la marca se quedó corta: otra letra posterior con forma de opción también avisa. */
+      const suelta = otras.find(l => letrasSueltas(l, guion).some(x => x > hasta));
+      if (suelta) return mal('tiene una línea que parece una opción mal escrita: «' + (suelta.trim().length > 80 ? suelta.trim().slice(0, 79) + '…' : suelta.trim()) + '»');
+      const leidas = opciones.map(o => o.letra).join(', ');
+      if (leidas !== esperadas.join(', ')) return mal('dice en su marca que tiene las opciones A-' + hasta + ' y leo ' + (leidas ? 'solo bien escritas ' + leidas : 'ninguna bien escrita'));
+      for (const o of opciones) if (!o.nombre) return mal('tiene la opción ' + o.letra + ' sin nombre');
+    }
+    if (recomienda && !opciones.some(o => o.letra === recomienda)) recomienda = null;
+    lista.push({ n:k, titulo, contexto:contexto.join('\n').trim(), opciones, recomienda, h:huellaPregunta(titulo, opciones) });
+  }
+  return { ok:true, lista };
+}
+/* La respuesta de Jota a una pregunta: un comentario suyo (del panel o de su cuenta, sin <!-- claude --> ni
+   <!-- codex -->) con <!-- respuesta-pregunta: 2=B h=… faltan=1,3 -->. «faltan» dice qué preguntas quedaban
+   sin contestar al escribirla: con alguna, la tarea sigue en «te toca» (contestada). */
+const RE_RESP_PREG = /<!--\s*respuesta-pregunta:\s*(\d{1,2})=([A-H]|nolose|texto)\s+h=([a-z0-9]{1,10})\s+faltan=([\d,]*)\s*-->/;
+export function marcaRespuestaPregunta(k, valor, h, faltan){ return '<!-- respuesta-pregunta: ' + k + '=' + valor + ' h=' + h + ' faltan=' + (faltan || []).join(',') + ' -->'; }
+export function leerRespuestaPregunta(body){
+  const m = sinCodigo(body).match(RE_RESP_PREG); if (!m) return null;
+  return { n:+m[1], valor:m[2], h:m[3], faltan:m[4] ? m[4].split(',').filter(Boolean).map(Number) : [] };
+}
+/* Lo que pone el panel a cualquier otro comentario de Jota en una tarea con preguntas (#835, R1-H1): cuáles
+   quedaban sin contestar al escribirlo, leído fresco. */
+const RE_ESTADO_PREG = /<!--\s*preguntas:\s*faltan=([\d,]*)\s*-->/;
+export function marcaEstadoPreguntas(faltan){ return '<!-- preguntas: faltan=' + (faltan || []).join(',') + ' -->'; }
+/* Las que faltaban según el comentario (su respuesta o su marca de estado); null si no lo dice. */
+export function faltanDe(body){
+  const r = leerRespuestaPregunta(body); if (r) return r.faltan;
+  const m = sinCodigo(String(body || '')).match(RE_ESTADO_PREG);
+  return m ? (m[1] ? m[1].split(',').filter(Boolean).map(Number) : []) : null;
+}
+/* Las que faltan, con la tarea y sus comentarios recién leídos, sin contar «sin» (la que se está contestando). */
+export function preguntasQueFaltan(lista, comentarios, sin){
+  const r = respuestasPreguntas(comentarios, lista);
+  return (lista || []).filter(p => p.n !== sin && !r.has(p.n)).map(p => p.n);
+}
+export function respuestasPreguntas(comentarios, lista){
+  const out = new Map(), porN = new Map((lista || []).map(p => [p.n, p]));
+  (comentarios || []).slice().sort((a, b) => Date.parse(a.created_at || a.createdAt) - Date.parse(b.created_at || b.createdAt)).forEach(c => {
+    const o = origen(c); if (o !== 'panel' && o !== 'persona') return;
+    const autor = c.user ? c.user.login : c.author ? c.author.login : null;
+    if (autor && autor !== JOTA) return;
+    const r = leerRespuestaPregunta(c.body), p = r && porN.get(r.n);
+    if (!p || p.h !== r.h) return;
+    if (r.valor !== 'texto' && r.valor !== 'nolose' && !p.opciones.some(x => x.letra === r.valor)) return;
+    out.set(r.n, { valor:r.valor, cuando:c.created_at || c.createdAt || null, id:c.id || null, texto:textoRespuestaPregunta(c.body) });
+  });
+  return out;
+}
+/* Lo que Jota escribió, sin el encabezado que pone el panel ni las marcas. */
+function textoRespuestaPregunta(body){
+  return String(body || '').replace(/<!--[\s\S]*?-->/g, '').replace(/^\s*\*\*Pregunta \d{1,2}[^\n]*\n/, '').replace(/^\s*Contesto:\s*/, '').trim();
+}
+/* El texto del comentario que publica el panel: se lee bien en GitHub y en el correo. */
+/* Quita «<!--» y «-->» hasta que no quede ninguno: de una pasada, «<<!--!--» vuelve a formar uno (revisor). */
+export function sinMarcasHTML(s){ let a = String(s == null ? '' : s), b; do { b = a; a = a.replace(/<!--|-->/g, ''); } while (a !== b); return a; }
+export function textoRespuestaComentario(p, total, valor, extra, faltan){
+  const op = p.opciones.find(o => o.letra === valor);
+  const dice = valor === 'nolose' ? '**No lo sé.**' : op ? '**' + op.letra + ' · ' + op.nombre + '.**' : '';
+  const libre = sinMarcasHTML(extra).trim();
+  return '**Pregunta ' + p.n + ' de ' + total + ' · ' + sinMarcasHTML(p.titulo) + '**\nContesto: ' + [dice, libre].filter(Boolean).join(' ') + '\n' + marcaRespuestaPregunta(p.n, valor, p.h, faltan);
+}
+
+/* ---------- los comentarios, en una línea (#835) ----------
+   Cada comentario sale plegado con su primera frase, tal cual la escribió quien lo escribió (las sesiones la
+   escriben en llano: cierre-comun.md §D). El panel no resume nada. Sin texto (solo marcas para las máquinas),
+   null: no sale en la lista. */
+export function primeraFrase(body){
+  const crudo = String(body || '').replace(/\r\n?/g, '\n').replace(/<!--[\s\S]*?-->/g, '');
+  let s = sinCercados(crudo), a;
+  /* Los <details> de dentro afuera: uno dentro de otro no deja «</details>» suelto (revisor). */
+  do { a = s; s = s.replace(/<details(?:(?!<details)[\s\S])*?<\/details>/gi, ' '); } while (s !== a);
+  const linea = s.split('\n').map(l => l.replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)*/, '').trim()).find(l => l && !/^(?:-{3,}|\*{3,}|_{3,}|\|[-:| ]+\|?)$/.test(l));
+  if (!linea){
+    /* Todo plegado o todo código (R1-H4): sale igual, con lo que puso quien lo escribió (el título del plegado) o
+       diciendo qué es. Nunca se esconde un comentario con texto. */
+    const sm = crudo.match(/<summary>([\s\S]*?)<\/summary>/i);
+    if (sm && sm[1].replace(/<[^>]*>/g, '').trim()) return sm[1].replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, 220);
+    if (/<details/i.test(crudo) && crudo.replace(/<[^>]*>/g, '').trim()) return '(Trae el texto plegado: ábrelo para leerlo.)';
+    if (/^\s*(```|~~~)/m.test(crudo)) return '(Solo trae un bloque de código: ábrelo para verlo.)';
+    return null;
+  }
+  /* El primer punto que acaba frase, sin contar el de «Sr.», «Dr.», «p. ej.» y los demás (revisor). */
+  const RE_FIN = /[.!?…](?=\s|$)/g; let m, corte = -1;
+  while ((m = RE_FIN.exec(linea))){
+    const antes = linea.slice(0, m.index).split(/\s+/).pop().toLowerCase();
+    if (m[0] === '.' && /^(?:sr|sra|srta|dr|dra|d|dña|etc|p|ej|pág|núm|nº|art|aprox|tel|av|avda|c)$/.test(antes)) continue;
+    corte = m.index + 1; break;
+  }
+  let f = (corte > 0 ? linea.slice(0, corte) : linea).trim();
+  /* Una negrita abierta y no cerrada en la frase cortada se cierra, para que no se vea «**». */
+  if (((f.match(/\*\*/g) || []).length) % 2) f += '**';
+  return f.length > 220 ? f.slice(0, 218).trimEnd() + '…' : f;
 }
