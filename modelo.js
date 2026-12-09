@@ -234,6 +234,92 @@ export function letrasDe(ficha){
   const l = Array.from(s).sort();
   return l.length >= 2 ? l : [];
 }
+/* Una ficha de las de antes que pregunta varias cosas, cada una con sus letras (la misma letra en dos opciones, como
+   «- **A ·** …» cinco veces): una letra suelta no diría a cuál contesta. Ahí no se ponen letras, ni en el mazo ni en
+   la tarea: se contesta con tus palabras. */
+export function fichaVarias(ficha){
+  if (!ficha || /<!--\s*pregunta\b/i.test(String(ficha))) return false;
+  const c = {}, re = /(?:^|\n)\s*(?:[-*]\s+|#+\s+)?\*\*(?:Opción\s+)?([A-E])\b/g; let r;
+  while ((r = re.exec(String(ficha)))) if ((c[r[1]] = (c[r[1]] || 0) + 1) > 1) return true;
+  return false;
+}
+/* Las opciones de una ficha con su nombre («A · Hecho» → { letra:'A', nombre:'Hecho' }), para contestarla desde la
+   tarea (Jota, 9-dic, con la #342: «¿no te pedí la opción de poder responder a estas tareas desde aquí?»). Las
+   letras son las de `letrasDe`, ni una más: sin nombre legible, la letra sola. */
+export function opcionesFicha(ficha){
+  const letras = fichaVarias(ficha) ? [] : letrasDe(ficha);
+  if (!letras.length) return [];
+  const nom = {};
+  /* El nombre va dentro de la negrita («**A · Hecho**», con su cursiva si la lleva) o, si la negrita solo lleva la
+     letra («**A** · Hecho», «**A ·** Preguntar.»), es lo que sigue hasta el primer punto, paréntesis o dos puntos
+     (revisor, 9-dic: sin nombre, Jota tocaría a ciegas). Largo, se corta con «…» a la vista, nunca callado. */
+  const re = /(?:^|\n)\s*(?:[-*]\s+|#+\s+)?\*\*(?:Opción\s+)?([A-E])\b\s*[·.:)—–-]?\s*((?:[^*\n]|\*(?!\*))*)\*\*([^\n]*)/g; let r;
+  const limpio = t => t.replace(/\*+|`|_{2,}/g, '').replace(/\s+/g, ' ').trim();
+  while ((r = re.exec(String(ficha)))){
+    if (nom[r[1]]) continue;
+    let n = limpio(r[2]).replace(/[\s.:·—–-]+$/, ''), fuera = false;
+    if (!n){
+      /* Fuera de la negrita, hasta el final de la primera frase: un punto, dos puntos o punto y coma seguidos de
+         espacio (no «1.500», «10:30» ni «momoia.online»), un paréntesis o una raya. Si queda algo detrás, «…». */
+      const todo = limpio(r[3]).replace(/^[\s·.:—–-]+/, ''), corte = todo.search(/[.:;](?=\s|$)|\s\(|\s[—–]\s/);
+      n = (corte >= 0 ? todo.slice(0, corte) : todo).trim();
+      if (n.length > 80) n = n.slice(0, 80).replace(/\s+\S*$/, '');
+      if (n && n.length < todo.replace(/[.:;\s]+$/, '').length) n += '…';
+      fuera = true;
+    }
+    nom[r[1]] = { n, fuera, linea:limpio(r[0]) };
+  }
+  /* `fuera`: el nombre se sacó de fuera de la negrita (adivinando dónde acaba); `linea`, la opción entera, para la
+     huella: si cambia cualquier cosa de la línea («1.500 €» por «1.800 €»), cambia. */
+  return letras.map(l => ({ letra:l, nombre:nom[l] ? nom[l].n : '', fuera:!!(nom[l] && nom[l].fuera), linea:nom[l] ? nom[l].linea : '' }));
+}
+/* La huella de las opciones (letra y nombre): si una sesión reescribe la ficha y la B pasa a decir otra cosa, lo
+   tocado en la pantalla de antes no se apunta (revisor, 9-dic; como la huella de las preguntas, #835). */
+export function huellaOpciones(ops){ return (ops || []).map(o => o.letra + '·' + (o.linea || o.nombre)).join('|'); }
+/* La que recomienda la ficha («**Recomiendo A**…»), si es una de sus letras y solo una; si no, null. La letra, en
+   mayúscula: «Recomiendo a Molina» no es la A (revisor, 9-dic). Si el resto de la frase nombra otra letra
+   («**Recomiendo A**, o B si llueve»), no se sabe cuál. */
+export function recomiendaFicha(ficha){
+  const ok = new Set(letrasDe(ficha));
+  const m = String(ficha || '').match(/(?:^|[\s(])\*\*[ \t]*[Rr]ecomiendo[ \t]+(?:[Ll]a\s+)?(?:[Oo]pción\s+)?([A-E])(?![\p{L}\p{N}])([^\n]*)/u);
+  if (!m || !ok.has(m[1])) return null;
+  /* Hasta el porqué: «**Recomiendo B**, porque la A cuesta el doble» recomienda la B (revisor, segunda pasada). */
+  const frase = m[2].split(/\.(?:\*\*)?(?:\s|$)|,?\s*porque(?![\p{L}])|\(/u)[0];
+  if (new RegExp('(?:^|[^\\p{L}\\p{N}])[' + Array.from(ok).join('') + '](?![\\p{L}\\p{N}])', 'u').test(frase)) return null;
+  return m[1];
+}
+/* Si la ficha se puede plegar tras «Leerlo todo» porque arriba están sus letras con su nombre: solo si todas lo
+   tienen. Con alguna sin nombre, la ficha se queda a la vista (revisor, 9-dic). */
+export function fichaConNombres(ficha){
+  const o = opcionesFicha(ficha);
+  /* Con nombres sacados de fuera de la negrita (adivinando dónde acaban), la ficha se queda a la vista. */
+  return o.length >= 2 && o.every(x => x.nombre && !x.fuera);
+}
+/* Lo que se escribe al contestar una ficha, sea desde el mazo o desde la tarea: el mismo texto, para que
+   /decidir aplicar lo lea igual («B» o «B. y además…»; «No lo sé.»; o lo escrito, sin letra). */
+export function textoDecision(letra, extra, nolose){
+  if (nolose) return 'No lo sé.';
+  const e = String(extra || '').trim();
+  return letra ? letra + (e ? '. ' + e : '') : e;
+}
+/* Cómo se contesta una tarea desde su ficha, si no trae preguntas marcadas (esas van por `leerPreguntas`):
+   'ficha' si trae una ficha de las de antes con al menos dos letras y aún espera a Jota; 'varias' si esa ficha
+   pregunta varias cosas, cada una con sus letras (`fichaVarias`: caja de texto, sin letras); 'libre' si espera a Jota
+   sin ficha con letras (una caja de texto); null si no le toca contestar nada, o lo contesta otra pieza (el foco,
+   los cajones, «Lo que más desbloquea», un informe con propuestas o la hoja de la semana). */
+export function modoContestar(issue, body){
+  if (!issue || issue.state === 'closed') return null;
+  const b = body != null ? body : issue.body;
+  if (leerPreguntas(b)) return null;
+  const l = (issue.labels || []).map(x => typeof x === 'string' ? x : x && x.name);
+  if (l.includes(ETQ.foco) || l.includes(ETQ.ideas) || l.includes(ETQ.desbloquea)) return null;
+  if (/^\s*🗒️?\s*La hoja/.test(String(issue.title || ''))) return null;
+  if (leerPropuestas(b)) return null;
+  if (!(l.includes(ETQ.decidir) || l.includes('espera: jota'))) return null;
+  const p = partirFicha(b);
+  if (p && fichaVarias(p.ficha)) return 'varias';
+  return p && letrasDe(p.ficha).length ? 'ficha' : 'libre';
+}
 /* Al decidir, nadie borra la ficha del texto de la tarea (#70, 3-dic: Jota la leyó cerrada y con
    «Contesta con la letra» y no sabía qué hacer). Se parte para enseñarla plegada, como lo que fue. */
 export function partirFicha(body){
@@ -1857,7 +1943,8 @@ export function noCuadra(t){
 export const MAX_PREGUNTAS = 12;
 const RE_PREGUNTA = /<!--\s*pregunta\s+(\d{1,2})\b([^>]*?)-->([\s\S]*?)<!--\s*\/\s*pregunta\s*-->/dgi;
 const RE_OPCION = /^\s*[-*+]\s+\*\*\s*(?:Opci[oó]n\s+)?([A-H])\s*[·.:)\-–—]\s*((?:[^*\n]|\*(?!\*))*?)\s*\*\*\s*(.*)$/;
-const RE_RECOMIENDO = /\*\*\s*Recomiendo\s+(?:la\s+)?([A-H])\b/i;
+/* La letra, en mayúscula: «Recomiendo a Molina» no es la A (revisor, 9-dic, el mismo fallo que en `recomiendaFicha`). */
+const RE_RECOMIENDO = /\*\*\s*[Rr]ecomiendo\s+(?:[Ll]a\s+)?([A-H])(?![\p{L}\p{N}])/u;
 /* Una huella corta de la pregunta (su título y sus opciones): si una sesión la reescribe, lo contestado
    antes ya no cuenta para la nueva. */
 export function huellaPregunta(titulo, opciones){

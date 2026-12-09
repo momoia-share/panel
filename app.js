@@ -9,6 +9,7 @@ import { crearTablero, llaveValida } from './tablero.js';
 import { AGENTES, PUEDE } from './agentes.js';
 import { listaPedidos, activoPedido, cuandoPedido, siguientePasada, pasadasDesde, leerPedido, leerEsperaOk, visitaDesde } from './modelo.js';
 import { productoMayor, rachaLunes, hojasDeBusqueda } from './modelo.js';
+import { opcionesFicha, recomiendaFicha, textoDecision, modoContestar, fichaVarias, huellaOpciones, fichaConNombres } from './modelo.js';
 import { publicadosConFallo, queTeToca, noCuadra, ordenarToca, faltaLoContestado, TIPOS_TOCA, NOMBRE_TOCA } from './modelo.js';
 import { leerPreguntas, respuestasPreguntas, textoRespuestaComentario, primeraFrase, marcaEstadoPreguntas, preguntasQueFaltan } from './modelo.js';
 import { diaLibre, sigLaborable, laborables, primerLaborableSemana, festivosSabidos, FESTIVOS } from './modelo.js';
@@ -3526,7 +3527,7 @@ function mazoHTML(dp){
   var carta = '';
   if (top){
     var p = PROD[top.producto], f = estadoFecha(top), sinTocar = Math.round((HOY - deIso(top.actualizada)) / DIA);
-    var letras = letrasDe(fichaDe((ISSUES.get(top.n) || {}).body)), pqTop = leerPreguntas((ISSUES.get(top.n) || {}).body), conPq = !!(pqTop && pqTop.ok && pqTop.lista.length), pqMal = !!(pqTop && !pqTop.ok);
+    var fTop = fichaDe((ISSUES.get(top.n) || {}).body), varias = fichaVarias(fTop), letras = varias ? [] : letrasDe(fTop), pqTop = leerPreguntas((ISSUES.get(top.n) || {}).body), conPq = !!(pqTop && pqTop.ok && pqTop.lista.length), pqMal = !!(pqTop && !pqTop.ok);
     var lun = proximoLunes();
     carta = tras.map(function(t, i){ return '<div class="carta ' + (tras.length === 2 ? (i === 0 ? 'atras2' : 'atras1') : 'atras1') + '" aria-hidden="true"><div class="cara"><div class="c-arriba"><span class="punto-color" style="--c:' + colorP(t.producto) + '"></span>' + esc(PROD[t.producto].nombre) + '<span class="num">' + t.n + '</span></div><h3>' + esc(t.t) + '</h3></div></div>'; }).join('') +
       '<article class="carta" id="carta-top" data-n="' + top.n + '" data-vt="t-' + top.n + '" aria-label="Decisión ' + top.n + '">' +
@@ -3541,7 +3542,7 @@ function mazoHTML(dp){
       (pqMal ? '<p class="hoja-aviso">Las preguntas de esta tarea están mal escritas (' + esc(pqTop.motivo) + '). No te pongo letras, para no apuntar algo distinto de lo que pregunta: díselo a una sesión y que lo arregle.</p><div class="c-botones"><button class="btn btn-lima" type="button" data-tarea="' + top.n + '" id="mazo-preguntas">Ver la tarea <kbd>1</kbd></button><button class="btn" type="button" data-dec="lunes">El lunes <kbd>2</kbd></button></div></div>' :
       conPq ? '<div class="c-botones"><button class="btn btn-lima" type="button" data-tarea="' + top.n + '" id="mazo-preguntas">' + (pqTop.lista.length === 1 ? 'Contestar la pregunta' : 'Contestar las ' + pqTop.lista.length + ' preguntas') + ' <kbd>1</kbd></button><button class="btn" type="button" data-dec="lunes">El lunes <kbd>2</kbd></button></div></div>' :
       '<div class="decidir-panel" id="decidir-panel"><span class="mono" style="font-size:12px;font-weight:700;letter-spacing:.08em">¿QUÉ DECIDES?</span><div class="letras">' +
-      letras.map(function(x){ return '<button class="btn" type="button" data-letra="' + x + '">' + x + '</button>'; }).join('') + (letras.length ? '' : '<span class="mono" style="font-size:12px">La ficha no trae opciones con letra: escríbelo con tus palabras.</span>') + '</div>' +
+      letras.map(function(x){ return '<button class="btn" type="button" data-letra="' + x + '">' + x + '</button>'; }).join('') + (letras.length ? '' : '<span class="mono" style="font-size:12px">' + (varias ? 'La ficha pregunta varias cosas, cada una con sus letras: escríbelo con tus palabras («1: A, 2: B…»).' : 'La ficha no trae opciones con letra: escríbelo con tus palabras.') + '</span>') + '</div>' +
       '<label class="oculto" for="decidir-texto">Tu decisión con tus palabras</label><input type="text" id="decidir-texto" maxlength="2000" placeholder="Y si quieres, añade algo («A, pero…»)" aria-label="Tu decisión"><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn-lima" type="button" id="decidir-ok">Apuntarlo en la tarea</button><button class="btn" type="button" id="decidir-no">Cancelar</button></div></div>' +
       '<div class="c-botones"><button class="btn btn-lima" type="button" data-dec="ahora">Decido ahora <kbd>1</kbd></button><button class="btn" type="button" data-dec="lunes">El lunes <kbd>2</kbd></button><button class="btn" type="button" data-dec="nolose">No lo sé</button></div></div>') +
       '<div class="cara dorso">' + momo('var(--lima)', 76, { estado:'falta', vivo:false }) + '<h3>Vale, no pasa nada.</h3><p style="margin:0;font-size:17px;max-width:420px">Queda escrito en la tarea. Una sesión se lo pregunta a <b>' + esc(quienSabe(top)) + '</b>, o propone la prueba más pequeña para salir de dudas.</p></div>' +
@@ -3577,10 +3578,10 @@ async function accionMazo(tipo){
       tostada('<b>Para ' + esc(nombreCita()) + '.</b> No se escribe nada en el tablero: ese día ya sale en tu cita.', { gesto:'contenta', deshacer:function(){ delete E.lunes[nn]; guardar(); refrescar({ cartaNueva:true }); } });
     } else if (tipo === 'nolose' || tipo === 'apuntar'){
       var texto;
-      if (tipo === 'nolose') texto = 'No lo sé.';
+      if (tipo === 'nolose') texto = textoDecision('', '', true);
       else {
         var extra = ($('#decidir-texto') && $('#decidir-texto').value.trim()) || '', letra = c.dataset.eleccion || '';
-        texto = letra ? letra + (extra ? '. ' + extra : '') : extra;
+        texto = textoDecision(letra, extra);
         if (!texto){ var inp = $('#decidir-texto'); if (inp){ inp.focus(); inp.placeholder = 'Elige una letra o escríbelo'; } ocupadoMazo = false; return; }
       }
       var btn = tipo === 'nolose' ? $('[data-dec="nolose"]', c) : $('#decidir-ok');
@@ -3878,7 +3879,7 @@ function datosPreguntas(nn){
 function preguntasHTML(nn){
   var t = T(nn); if (!t) return '';
   var d = datosPreguntas(nn), pq = d.pq;
-  if (!pq) return '';
+  if (!pq) return contestarHTML(nn);
   if (!pq.ok) return '<p class="sin-resumen">Esta tarea trae preguntas, pero están mal escritas y no las sé leer (' + esc(pq.motivo) + '). Abajo va lo que pone, tal cual. Sigue en tu lista hasta que una sesión las arregle.</p>';
   var L = pq.lista, resp = d.resp, cerrada = !!t.hecha;
   var hechas = resp ? L.filter(function(p){ return resp.has(p.n); }).length : null;
@@ -3908,6 +3909,12 @@ function pintarPreguntas(nn){
   if (ruta.tarea !== nn) return;
   var el = $('#th-preguntas'); if (!el) return;
   var h = preguntasHTML(nn); if (el.dataset.h === h) return;
+  /* Mientras Jota escribe en el campo de contestar, no se rehace (el teclado del iPhone se cerraría; revisor, 9-dic):
+     al acabar de enviar, contestarTarea lo deja sin foco y se pinta. */
+  /* Solo si sigue siendo la misma ficha: si cambió o ya no toca contestar, se pinta lo de ahora aunque esté escribiendo
+     (revisor, segunda pasada). */
+  var pc = el.querySelector('.contestar'), dc = pc && datosContestar(nn);
+  if (document.activeElement && document.activeElement.id === 'dc-extra' && el.contains(document.activeElement) && dc && dc.h === pc.dataset.decH && dc.modo === pc.dataset.decModo) return;
   var foco = document.activeElement && el.contains(document.activeElement) ? (document.activeElement.id || null) : null;
   el.innerHTML = h; el.dataset.h = h;
   if (foco && $('#' + foco)) $('#' + foco).focus({ preventScroll:true });
@@ -3969,6 +3976,97 @@ function preguntaLuego(nn){
   var c = $('.pq-carta'); if (c) c.scrollIntoView({ behavior:MOV() ? 'smooth' : 'auto', block:'nearest' });
 }
 document.addEventListener('input', function(e){ var t = e.target; if (t && t.dataset && t.dataset.pregBorrador) BORRADOR_PREG[t.dataset.pregBorrador] = t.value; });
+/* ---------- contestar desde la tarea, sin preguntas marcadas (Jota, 9-dic, con la #342 abierta desde Agenda:
+   «¿no te pedí la opción de poder responder a estas tareas desde aquí?»; y luego: «algo cómodo, no tener que estar
+   leyendo y pulsando cada vez en el comentario y escribiendo») ----------
+   Una ficha de las de antes («**A · …**») se contesta con UN toque: la letra (o «No lo sé») queda apuntada en el acto,
+   con lo que haya en el campo si ya escribió algo. Debajo, siempre a la vista, el campo con «Enviar» para añadir algo
+   a esa letra o contestar solo escribiendo. Lo que se escribe es lo del mazo (`textoDecision`), que /decidir aplicar
+   lee igual; si toca la letra mala, «Deshacer» o tocar otra (vale la última). Una tarea que espera a Jota sin ficha
+   con letras lleva «No lo sé» y el campo. Cuál toca lo decide `modoContestar` (modelo.js), con la tarea ya leída
+   entera (antes, sin su texto, no se sabe: revisor, 9-dic). Las preguntas marcadas van por `preguntasHTML`. */
+var DEC_ULT = {}, BORRADOR_DEC = {};
+function datosContestar(nn){
+  var t = T(nn), x = DET.get(nn);
+  if (!t || t.hecha || !x || x.estado !== 'ok') return null;
+  var modo = modoContestar(x.issue, x.issue.body); if (!modo) return null;
+  var f = modo === 'ficha' ? fichaDe(x.issue.body) : null, ops = f ? opcionesFicha(f) : [], h = huellaOpciones(ops);
+  /* La letra que vale ahora: la tocada aquí (si la ficha no cambió desde entonces) o, si ya contestó (en otro aparato
+     o antes de recargar), la que lee `letraDecidida`, como una sesión. */
+  var u = DEC_ULT[nn]; if (u && u.h !== h){ delete DEC_ULT[nn]; u = null; }
+  var letra = u ? (u.v === 'nolose' ? '' : u.v) : (esContestada(t) && ops.length ? letraDecidida(x.coms, ops.map(function(o){ return o.letra; }), fechaFicha(x.issue.body, HOY)) || '' : '');
+  return { t:t, x:x, modo:modo, ops:ops, h:h, rec:f ? recomiendaFicha(f) : null, nolose:!!(u && u.v === 'nolose'), letra:letra };
+}
+function contestarHTML(nn){
+  var d = datosContestar(nn); if (!d) return '';
+  var ops = d.ops, ya = esContestada(d.t) && d.t.dec.texto, plegada = d.modo === 'ficha' && fichaConNombres(fichaDe(d.x.issue.body));
+  return '<section class="preguntas contestar" aria-labelledby="dc-tit" data-dec-n="' + nn + '" data-dec-h="' + esc(d.h) + '" data-dec-modo="' + d.modo + '"><div class="pq-cab"><h3 id="dc-tit">' + (d.modo === 'libre' ? 'Te toca contestar' : '¿Qué decides?') + '</h3></div>' +
+    '<div class="pq-carta">' +
+    (d.modo === 'varias' ? '<p class="th-nota">La ficha pregunta varias cosas, cada una con sus letras: contesta con tus palabras («1: A, 2: B…»). Está entera más abajo.</p>' :
+      d.modo === 'ficha' ? '<p class="th-nota">Toca una y queda apuntada. Lo que explica cada una, ' + (plegada ? 'en «Leerlo todo».' : 'más abajo.') + '</p>' : '<p class="th-nota">Esta tarea espera algo de ti: la sesión lo lee como una instrucción tuya.</p>') +
+    (ya ? '<p class="pq-ya">' + ico('check') + '<span>Ya contestaste: <b>' + esc(ya) + '</b><br><span class="pq-nota">' + (ops.length ? 'Si cambias de idea, toca otra letra: vale la última.' : 'Si cambias de idea, escribe otra vez: vale lo último.') + '</span></span></p>' : '') +
+    (ops.length ? '<div class="pq-ops" role="group" aria-label="Las opciones: un toque y queda apuntada">' + ops.map(function(o){
+      return '<button type="button" class="pq-op' + (d.letra === o.letra ? ' elegida' : '') + '" data-dec-op="' + o.letra + '" aria-pressed="' + (d.letra === o.letra) + '"><span class="pq-letra">' + o.letra + '</span><span class="pq-op-t"><b>' + (o.nombre ? enLinea(o.nombre) : 'Opción ' + o.letra) +
+        (d.rec === o.letra ? ' <span class="pq-rec">La que te recomienda</span>' : '') + '</b></span></button>'; }).join('') + '</div>' : '') +
+    '<div class="th-acciones pq-botones"><button class="btn" type="button" data-dec-nolose' + (d.nolose ? ' aria-pressed="true"' : '') + '>No lo sé</button></div>' +
+    '<label class="dc-label" for="dc-extra">' + (d.letra ? '¿Quieres añadir algo a tu ' + d.letra + '?' : ops.length ? 'O contesta escribiendo' : 'Tu respuesta') + '</label>' +
+    '<textarea class="caja-texto pq-extra" id="dc-extra" data-dec-borrador="' + nn + '" maxlength="4000" placeholder="' + (d.letra ? 'Si quieres, añade algo («pero desde enero»)' : 'Escribe aquí lo que quieras contestar') + '">' + esc(BORRADOR_DEC[nn] || '') + '</textarea>' +
+    '<div class="th-acciones pq-botones"><button class="btn btn-lima" type="button" data-dec-enviar>Enviar</button></div>' +
+    '</div></section>';
+}
+/* tipo: 'letra' (valor, la letra), 'nolose' o 'texto' (lo del campo; con una letra ya contestada, va con ella). */
+async function contestarTarea(nn, tipo, valor, btn){
+  var d = datosContestar(nn);
+  /* Sin datos no se apunta, pero se dice por qué (revisor, segunda pasada): leyendo la tarea, o ya no espera nada. */
+  if (!d){ var xl = DET.get(nn); tostada(xl && xl.estado === 'cargando' ? '<b>Un momento:</b> estoy leyendo la tarea. Vuelve a tocar en un segundo.' : '<b>No se ha apuntado nada:</b> esta tarea ya no espera una respuesta tuya.', { gesto:'falta' }); if (!xl || xl.estado !== 'cargando') pintarDetalle(nn); return; }
+  var sec = $('#th-preguntas .contestar'), hPintada = sec ? sec.dataset.decH : d.h;
+  var ta = $('#dc-extra'), extra = ta ? ta.value.trim() : '';
+  var letra = tipo === 'letra' ? valor : tipo === 'texto' ? d.letra : '';
+  if (tipo === 'texto' && !extra){ if (ta){ ta.focus(); ta.placeholder = 'Escribe aquí lo que quieras contestar'; } return; }
+  /* La misma letra otra vez, sin nada escrito: ya está apuntada, no se repite el comentario. */
+  if (tipo === 'letra' && !extra && DEC_ULT[nn] && DEC_ULT[nn].v === letra){ tostada('<b>Ya está apuntada la ' + esc(letra) + '.</b> Si quieres, añade algo abajo.', { gesto:'parpadea' }); return; }
+  /* «No lo sé» es solo eso, como en el mazo: lo del campo se queda para enviarlo aparte. */
+  var texto = textoDecision(letra, extra, tipo === 'nolose');
+  if (OCUPADO[nn]) return; OCUPADO[nn] = 1; ocupando(btn, true);
+  var com, cambio = false;
+  try {
+    /* Antes de escribir, la tarea leída ahora (revisor, 9-dic): si una sesión le puso preguntas o reescribió la ficha
+       (otra letra, u otra cosa detrás de la misma letra), no se apunta nada y se enseña lo de ahora. */
+    var iss = await TAB.tarea(nn), modo = modoContestar(iss, iss && iss.body);
+    var hAhora = modo === 'ficha' ? huellaOpciones(opcionesFicha(fichaDe(iss.body))) : '';
+    if (modo !== d.modo || hAhora !== hPintada){
+      var d0 = DET.get(nn); if (d0 && d0.estado === 'ok') d0.issue = iss;
+      delete DEC_ULT[nn]; cambio = true;
+      throw new Error(!modo ? 'Esta tarea ha cambiado mientras la tenías abierta y ya no espera esta respuesta. Te enseño lo que pone ahora.' : 'La ficha ha cambiado mientras la tenías abierta. Te enseño la de ahora: léela y contesta otra vez.');
+    }
+    com = await TAB.comentar(nn, conMarca(texto));
+  }
+  catch (e){
+    /* El campo suelta el foco antes de pintar lo de ahora: si no, en Safari (el toque no se lleva el foco) se quedaría
+       la ficha vieja (revisor, segunda pasada). Lo escrito se guarda en el borrador. */
+    if (cambio && ruta.tarea === nn){ var fe = $('#dc-extra'); if (fe && document.activeElement === fe) fe.blur(); pintarDetalle(nn); btn = $('#th-preguntas [data-dec-enviar]') || btn; }
+    avisoError(e, 'No se ha apuntado nada', btn); return;
+  }
+  finally { delete OCUPADO[nn]; ocupando(btn, false); }
+  var antes = DEC_ULT[nn];
+  /* Lo escrito ya va en el comentario: se vacía solo si sigue diciendo eso (lo tecleado mientras tanto se queda). */
+  if (extra && tipo !== 'nolose'){ vaciarSiIgual('#dc-extra', nn, extra); if (String(BORRADOR_DEC[nn] || '').trim() === extra) delete BORRADOR_DEC[nn]; }
+  if (tipo === 'texto') delete DEC_ULT[nn]; else DEC_ULT[nn] = { v:tipo === 'nolose' ? 'nolose' : letra, h:d.h };
+  var eraMia = esMia(d.t), volver = anotarMio(nn, com);
+  var dd = DET.get(nn); if (dd && dd.estado === 'ok') dd.coms = dd.coms.concat([com]);
+  calcular();
+  var sale = eraMia && T(nn) && !esMia(T(nn));
+  tostada('<b>Apuntado: «' + esc(texto) + '».</b> ' + (tipo === 'texto' ? (sale ? 'Sale de «te toca» hasta que una sesión lo lea.' : 'Una sesión lo aplica con /decidir.') : 'Si quieres, añade algo abajo y «Enviar».'),
+    /* Lo de antes vuelve solo si el borrado sale bien (revisor, segunda pasada). */
+    { gesto:tipo === 'nolose' ? 'falta' : 'hecho', deshacer:function(){ deshacerComentario(nn, com.id, function(){ volver(); if (antes === undefined) delete DEC_ULT[nn]; else DEC_ULT[nn] = antes; }); } });
+  if (document.activeElement && document.activeElement.id === 'dc-extra' && !document.activeElement.value.trim()) document.activeElement.blur();
+  refrescar();
+  pintarDetalle(nn);
+  /* Con la letra (o «No lo sé») la ficha se queda, con el campo abierto por si quiere añadir algo; al enviar lo
+     escrito, se cierra como al comentar. */
+  if (tipo === 'texto') salirDeTarea(nn, 'marca');
+}
+document.addEventListener('input', function(e){ var t = e.target; if (t && t.dataset && t.dataset.decBorrador) BORRADOR_DEC[t.dataset.decBorrador] = t.value; });
 /* ---------- el resumen para Jota, lo primero al abrir una tarea (3-dic) ----------
    Jota, con la #708: «no sé exactamente qué es lo que ha hecho o no. No puedo marcarla como hecha, ni
    aplazarla, ni decidir». Las sesiones escriben arriba de la tarea «✅ Hecho», «⏳ Falta» y «👉 Tú»
@@ -4041,7 +4139,9 @@ function textoTareaHTML(x, cuerpo){
   var r = leerResumen(cuerpo), nn = x.issue.number, pq = leerPreguntas(cuerpo);
   if (!r) return '<div class="th-bloque"><h3>Lo que pone la tarea</h3>' + cuerpoHTML(x, cuerpo) + '</div>';
   if (pq && !pq.ok) return todoHTML(x, cuerpo, { plano:true });
-  var pv = partirFicha(r.resto), fuera = pv && !fichaPasada(x, r.resto) && !pq;
+  /* Con letras arriba para contestar (`modoContestar` 'ficha') y todas con su nombre, la ficha va dentro de «Leerlo
+     todo» (Jota, 9-dic). Con alguna sin nombre, a la vista: si no, se tocaría a ciegas (revisor). */
+  var pv = partirFicha(r.resto), fuera = pv && !fichaPasada(x, r.resto) && !pq && !(modoContestar(x.issue, cuerpo) === 'ficha' && fichaConNombres(pv.ficha));
   var ab = TODO_ABIERTO.has(nn);
   return (fuera ? '<div class="th-bloque"><h3>Lo que hay que decidir</h3><div class="texto-md">' + md(pv.ficha) + '</div></div>' : '') +
     '<div class="th-bloque leer-todo-b"><details class="leer-todo" data-todo="' + nn + '" data-fuera="' + (fuera ? 1 : 0) + '"' + (ab ? ' open' : '') + '><summary><span class="lt-abrir">Leerlo todo</span><span class="lt-cerrar">Plegar el texto entero</span> <span class="lt-nota">con lo técnico, como lo escriben las sesiones</span></summary>' +
@@ -4274,7 +4374,7 @@ window.addEventListener('hashchange', function(){ aplicarRuta(leerHash()); });
    mira (desplegar, leer, abrir enlaces) no la cierra. Si Jota ya se fue a otro sitio, no se le mueve nada. */
 var SALIR = null, ERR_FICHA = null, DESDE_FICHA = null;
 /* Lo escrito y sin publicar en la ficha abierta (el cuadro de escribir o el de «Hazla ya»): con eso no se cierra. */
-function textoSinPublicar(soloEscribir){ var a = $('#th-com'), b = $('#th-hazla'); return !!((a && a.value.trim()) || (!soloEscribir && b && b.value.trim())); }
+function textoSinPublicar(soloEscribir){ var a = $('#th-com'), b = $('#th-hazla'), c = $('#dc-extra'); return !!((a && a.value.trim()) || (c && c.value.trim()) || (!soloEscribir && b && b.value.trim())); }
 /* Vacía un cuadro solo si sigue diciendo lo que se publicó: lo que Jota escribió mientras tanto se queda
    (revisor, 6-dic). Se busca otra vez, por si la ficha se repintó mientras se esperaba al tablero. */
 function vaciarSiIgual(sel, nn, publicado){ var a = $(sel); if (a && ruta.tarea === nn && a.value.trim() === publicado) a.value = ''; }
@@ -4911,6 +5011,9 @@ document.addEventListener('click', function(e){
   if ((el = e.target.closest('[data-preg-op]'))){ var kq = ruta.tarea + ':' + (PREG[ruta.tarea] || 1); PREG_ELEG[kq] = PREG_ELEG[kq] === el.dataset.pregOp ? '' : el.dataset.pregOp; pintarPreguntas(ruta.tarea); return; }
   if ((el = e.target.closest('[data-preg-ok]'))){ contestarPregunta(ruta.tarea, el.dataset.pregOk, el); return; }
   if ((el = e.target.closest('[data-preg-nolose]'))){ contestarPregunta(ruta.tarea, 'nolose', el); return; }
+  if ((el = e.target.closest('[data-dec-op]'))){ contestarTarea(ruta.tarea, 'letra', el.dataset.decOp, el); return; }
+  if ((el = e.target.closest('[data-dec-nolose]'))){ contestarTarea(ruta.tarea, 'nolose', '', el); return; }
+  if ((el = e.target.closest('[data-dec-enviar]'))){ contestarTarea(ruta.tarea, 'texto', '', el); return; }
   if ((el = e.target.closest('[data-preg-luego]'))){ preguntaLuego(ruta.tarea); return; }
   if ((el = e.target.closest('[data-p]'))){ elegirBusqueda(+el.dataset.p); return; }
   if (e.target.closest('[data-cerrar-buscador]') || e.target.closest('#cerrar-buscador')){ cerrarBuscador(); return; }

@@ -1419,3 +1419,6 @@ details.comentario>.texto-md{padding:0 12px 12px;border-top:1.5px dashed var(--h
 .nv-lista-cab{display:flex;align-items:center;gap:10px;justify-content:space-between;margin-bottom:8px}
 .nv-lista-cab b{font:800 15px/1.2 var(--f-titulo)}
 .nv-lista-pie{display:flex;justify-content:flex-end;margin-top:8px}
+
+/* Contestar desde la tarea (#845): el campo para añadir algo o contestar escribiendo. */
+.contestar .dc-label{ display:block; margin:16px 0 6px; font-weight:700; font-size:15px; }
