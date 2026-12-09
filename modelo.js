@@ -2245,3 +2245,75 @@ export function primeraFrase(body){
 }
 /* ¿Trae la tarea algo que contestar (preguntas marcadas o ficha)? undefined si no se tiene su texto. */
 export function conPreguntas(body){ return typeof body === 'string' ? !!(leerPreguntas(body) || fichaDe(body)) : undefined; }
+
+/* ---------- lo que más desbloquea, dentro de cada producto (Jota, 9-dic, #851) ----------
+   «Mejor que en cada producto me ponga cuáles son las que más desbloquean y más urgentes, ordenadas.»
+   Solo cuenta lo que una tarea DICE en su texto o título, con una de estas formas (nada adivinado):
+   - A desbloquea B: A dice «desbloquea (a) #B»;
+   - B espera a A: B dice «espera a #A», «depende de #A», «bloqueada por #A», «necesita #A» o «después de #A».
+   - una cita suelta no cuenta (ver `desbloqueos`).
+   Fuera de bloques de código y de lo invisible. */
+const RE_REF_DESB = /desbloquea(?:\s+a)?\s+((?:#\d+(?:\s*(?:,|y|e)\s*)?)+)/giu;
+const RE_PASA_A = /pasa\s+a\s+((?:#\d+(?:\s*(?:,|y|e)\s*)?)+)/giu;
+const RE_REF_ESPERA = /(?:espera\s+a|depende\s+de|bloquead[ao]s?\s+por|necesita|despu[eé]s\s+de)\s+(?:la\s+)?((?:#\d+(?:\s*(?:,|y|e)\s*)?)+)/giu;
+export function refsDesbloqueo(texto){
+  let s = String(texto || '').replace(/\r/g, '').replace(/<!--[\s\S]*?-->/g, ' ');
+  s = s.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, ' ').replace(/`[^`\n]*`/g, ' ');
+  /* Lo que no es una tarea de este tablero, fuera antes de nada (revisor, 9-dic, medido con las abiertas):
+     otro repo («momoia-share/momotpv#85»), un PR, una auditoría, un hallazgo o una idea con número, el origen
+     («sale de… #n», «de #n»: es de dónde viene, no a qué espera), y lo negado («no desbloquea #5»). */
+  s = s.replace(/[\w.-]+\/[\w.-]+#\d+/g, ' ')
+    .replace(/(?:\bPR|\bpull|auditor[ií]a|hallazgo|idea(?:\s+[A-Z]?\d+)?|sale\s+de(?:\s+la)?|(?<!(?:despu[eé]s|depende)\s)\bde)\s+(?:de\s+|n[ºo°.]\s*)?#\d+/giu, ' ')
+    .replace(/(?:\bno|\bya\s+no|\bni)\s+(?:desbloquea|espera\s+a|depende\s+de|necesita)(?:\s+a)?\s+(?:#\d+(?:\s*(?:,|y|e)\s*)?)+/giu, ' ');
+  const nums = g => (g.match(/(?<![\w&])#(\d+)\b/g) || []).map(x => +x.slice(1));
+  const desbloquea = new Set(), espera = new Set();
+  for (const m of s.matchAll(RE_REF_DESB)) nums(m[1]).forEach(n => desbloquea.add(n));
+  for (const m of s.matchAll(RE_REF_ESPERA)) nums(m[1]).forEach(n => espera.add(n));
+  const pasa = new Set(); for (const m of s.matchAll(RE_PASA_A)) nums(m[1]).forEach(n => pasa.add(n));
+  const cita = new Set(nums(s).filter(n => !desbloquea.has(n) && !espera.has(n) && !pasa.has(n)));
+  const ord = x => [...x].sort((a, b) => a - b);
+  return { desbloquea:ord(desbloquea), espera:ord(espera), cita:ord(cita) };
+}
+/* Para cada tarea abierta, qué otras abiertas desbloquea (de las dos direcciones). `tareas`: [{ n, refs }]. Una
+   tarea sin `refs` (no se ha leído su texto) no aporta, y se sabe: `sinLeer` las cuenta. */
+export function desbloqueos(tareas){
+  const abiertas = new Set((tareas || []).map(t => t.n)), d = new Map();
+  let sinLeer = 0;
+  const pon = (a, b) => { if (a === b || !abiertas.has(a) || !abiertas.has(b)) return; if (!d.has(a)) d.set(a, new Set()); d.get(a).add(b); };
+  for (const t of tareas || []){
+    if (!t.refs){ sinLeer++; continue; }
+    t.refs.desbloquea.forEach(b => pon(t.n, b));
+    t.refs.espera.forEach(a => pon(a, t.n));
+  }
+  /* Las citas sueltas («#n» en el texto) NO cuentan (revisor, 9-dic, dos pasadas medidas con las 292 abiertas): «de la
+     #8» era la auditoría 8, «run #229» un despliegue, «sale de #565» un origen… Cada filtro dejaba pasar otra forma
+     (🔁). La raíz: una cita no dice quién espera a quién. Solo vale lo escrito con intención; el centro pide a las
+     sesiones que lo escriban así (tablero #852). `t.refs.cita` se guarda para medir, no para ordenar. */
+  const out = new Map(); for (const [k, v] of d) out.set(k, [...v].sort((a, b) => a - b));
+  return { mapa:out, sinLeer };
+}
+const RANGO_URG = { urgente:0, pronto:1, 'algun-dia':3 };
+/* El orden de un producto: primero lo que más desbloquea, luego la urgencia (🔴, 🟠, sin poner, 🟡), luego el número. */
+export function ordenDesbloqueo(tareas, mapa, prisa){
+  /* Lo que va tarde o vence ya cuenta como «pronto» aunque no lo lleve (revisor, 9-dic: si no, se hundía). */
+  const k = t => (mapa.get(t.n) || []).length, u = t => Math.min(t.urgencia in RANGO_URG ? RANGO_URG[t.urgencia] : 2, prisa && prisa(t) ? 1 : 9);
+  return (tareas || []).slice().sort((a, b) => k(b) - k(a) || u(a) - u(b) || a.n - b.n);
+}
+/* De quién depende, en llano, y para qué filtros vale. Sale de las etiquetas, nada más. */
+/* `ya`: lo que el panel sabe de los comentarios, igual que para «Te toca» (`contestada`, `claude`, `mal`), para que la
+   fila no diga «De: Tú» de algo que ya contestaste o que no se explica (revisor, 9-dic). */
+export function dependeDe(t, nombres, ya){
+  const e = t.etiquetas || [], f = [], y = ya || {};
+  if (t.urgencia === 'urgente') f.push('urg');
+  let quien;
+  if (e.includes(ETQ.esperaOk) && !e.includes(ETQ.publicado)){ quien = 'Espera tu OK'; f.push('ok'); }
+  else if (y.contestada) quien = 'Ya contestaste: espera a Claude';
+  else if (t.enMarcha || y.claude || t.sinTi){ quien = 'Claude'; f.push('claude'); }
+  else if (y.mal) quien = 'Sin dueño claro (no dice qué te toca)';
+  else if (t.decidir){ quien = 'Tú'; f.push('decidir', 'tuya'); }
+  else if (t.espera === 'jota'){ quien = 'Tú'; f.push('tuya'); }
+  else if (t.espera === 'cacharro'){ quien = 'Tú, con un aparato'; f.push('tuya'); } /* como «Te toca» (revisor, 9-dic) */
+  else if (t.espera){ quien = (nombres && nombres[t.espera]) || t.espera; f.push('otros'); }
+  else quien = 'Sin dueño claro';
+  return { quien, filtros:f };
+}

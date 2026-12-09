@@ -10,7 +10,7 @@ import { AGENTES, PUEDE } from './agentes.js';
 import { listaPedidos, activoPedido, cuandoPedido, siguientePasada, pasadasDesde, leerPedido, leerEsperaOk, visitaDesde } from './modelo.js';
 import { productoMayor, rachaLunes, hojasDeBusqueda } from './modelo.js';
 import { opcionesFicha, recomiendaFicha, textoDecision, modoContestar, fichaVarias, huellaOpciones, preguntaFicha, preguntasNumeradas, textoNumerada, leerNumeradas, listoNumerada, ultimaDecision, desdeRespuesta, numeradaLista } from './modelo.js';
-import { publicadosConFallo, queTeToca, noCuadra, ordenarToca, faltaLoContestado, TIPOS_TOCA, NOMBRE_TOCA, estadoTuyo, grupoToca, conPreguntas } from './modelo.js';
+import { publicadosConFallo, queTeToca, noCuadra, ordenarToca, faltaLoContestado, TIPOS_TOCA, NOMBRE_TOCA, estadoTuyo, grupoToca, conPreguntas, refsDesbloqueo, desbloqueos, ordenDesbloqueo, dependeDe } from './modelo.js';
 import { leerPreguntas, respuestasPreguntas, textoRespuestaComentario, primeraFrase, marcaEstadoPreguntas, preguntasQueFaltan } from './modelo.js';
 import { diaLibre, sigLaborable, laborables, primerLaborableSemana, festivosSabidos, FESTIVOS } from './modelo.js';
 /* Motion (motion.dev), la versión pequeña: solo para que las filas que cambian de sitio se vean ir a su
@@ -116,7 +116,7 @@ function tareaViva(i, hecha){
   }
   b.actualizada = diaLocal(i.updated_at) || b.actualizada;
   b.hoja = String(i.title || '').indexOf(TITULO_HOJA) === 0;
-  return Object.assign(b, { f:leerFecha(b.fecha, HOY, i.created_at), hecha:!!hecha, dec:dec, resumen:i.resumen, conPreguntas:i.conPreguntas, casillas:i.casillas, salud:i.salud });
+  return Object.assign(b, { f:leerFecha(b.fecha, HOY, i.created_at), hecha:!!hecha, dec:dec, resumen:i.resumen, conPreguntas:i.conPreguntas, refs:i.refs, casillas:i.casillas, salud:i.salud });
 }
 function resumenComentario(body){ var s = String(body || '').replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, ' ').trim(); return s.length > 90 ? s.slice(0, 88) + '…' : s; }
 function calcular(){
@@ -615,7 +615,7 @@ function movidasHoy(){
   l.forEach(function(t){ vistas[t.n] = 1; });
   CERRADAS.forEach(function(i, nn){
     if (vistas[nn] || i.state_reason === 'not_planned' || i.state_reason === 'duplicate' || diaLocal(i.closed_at) !== hoyIso || !i.resumen || fechaRes(i.resumen.fecha) !== hoyTxt) return;
-    var t = tareaDeIssue(i); t.resumen = i.resumen; t.conPreguntas = i.conPreguntas; t.f = null;
+    var t = tareaDeIssue(i); t.resumen = i.resumen; t.conPreguntas = i.conPreguntas; t.refs = i.refs; t.f = null;
     if (entreSesiones(t)) return; /* se mira como abierta: «hecha» la sacaría siempre */
     l.push(Object.assign(t, { hecha:true, cerradaFuera:true }));
   });
@@ -1152,7 +1152,8 @@ function datosTarjeta(id){
     r.falta = urg > 0; r.urg = urg; r.tuyas = mias.filter(function(t){ return esMia(t) && !esContestada(t); }).length;
     r.num = mias.length;
     var h7 = D.hechas.filter(function(h){ return h.producto === p.id; }).length;
-    r.mas = esc(p.que) + '<br>' + (mias.length ? urg + ' urgentes · ' + tuyas + ' te tocan' : 'Sin tareas con su etiqueta en el tablero');
+    var visB = mias.filter(function(t){ return !entreSesiones(t); }), prim = ordenDesbloqueo(visB, desbloqueos(ab).mapa, prisaFecha)[0];
+    r.mas = prim ? 'Lo primero: ' + esc(prim.t) : mias.length ? 'Solo lo de las sesiones' : 'Sin tareas con su etiqueta en el tablero'; /* #851: la que más desbloquea, no las cifras */
     r.pi = p.web || 'sin web';
     r.pd = h7 + (h7 === 1 ? ' hecha' : ' hechas') + ' en 7 días';
     return r;
@@ -1899,37 +1900,46 @@ function construirSeccion(id){
       avisosMovilHTML() + festivosHTML() + aparatoHTML();
     r.despues = function(){ leerAparatos2(); };
   } else if (info.p){
-    var p = info.p, mias = ab.filter(function(t){ return t.producto === p.id; }), used = {};
-    function toma(f){ var o = ordenar(mias.filter(function(t){ return !used[t.n] && f(t); })); o.forEach(function(t){ used[t.n] = 1; }); return o; }
-    /* Primero las de las metas del mes (4-dic); luego lo urgente y lo tuyo, a la vista; lo demás, plegado
-       debajo, y lo que llevan las sesiones entre ellas, en su cajón. */
-    var gMeta = toma(enMeta), metasHTML = porMetas(gMeta, 'p-' + p.id);
-    var gU = toma(function(t){ return t.urgencia === 'urgente'; }), gM = toma(esMia), gS = toma(entreSesiones), gO = toma(function(t){ return t.espera && t.espera !== 'jota'; }),
-      gI = toma(function(t){ return t.sinTi; }), gD = toma(function(t){ return t.tipo === 'ideas' || t.urgencia === 'algun-dia'; }), gR = toma(function(){ return true; });
-    var urg = mias.filter(function(t){ return t.urgencia === 'urgente'; }).length, h7 = D.hechas.filter(function(h){ return h.producto === p.id; }).length;
+    /* Las tareas del producto, ordenadas por lo que más desbloquean y por urgencia, con de quién depende cada una
+       y filtros (Jota, 9-dic, #851: «no me gusta que me diga lo que tengo que hacer, porque es posible que no
+       dependa de mí»). El panel informa, no manda. Lo de las sesiones entre ellas, plegado al final, como antes. */
+    var p = info.p, mias = ab.filter(function(t){ return t.producto === p.id; });
+    var gS = mias.filter(entreSesiones), vis = mias.filter(function(t){ return !entreSesiones(t); });
+    var ds = desbloqueos(ab), orden = ordenDesbloqueo(vis, ds.mapa, prisaFecha), sinLeerP = vis.filter(function(t){ return !t.refs; }).length;
+    var urg = mias.filter(function(t){ return t.urgencia === 'urgente'; }).length;
     r.momo = momo(colorP(p.id), 118, { id:'momo-portada', toca:true, estado:urg ? 'falta' : '' });
     r.titulo = esc(p.nombre);
-    r.sub = esc(p.que) + (p.web ? ' · <a href="https://' + esc(p.web) + '" target="_blank" rel="noopener noreferrer">' + esc(p.web) + '</a>' : '');
-    r.cuentas = cuenta(mias.length, 'abiertas', 'p1') + cuenta(urg, 'urgentes', 'p2') + cuenta(mias.filter(esMia).length, 'te tocan', 'p3') + cuenta(h7, 'hechas en 7 días', 'p4');
-    var fechasP = porFecha(mias.filter(function(t){ return t.f && !entreSesiones(t); }));
+    var frena = orden[0] && (ds.mapa.get(orden[0].n) || []).length ? orden[0] : null;
+    r.sub = esc(p.que) + (p.web ? ' · <a href="https://' + esc(p.web) + '" target="_blank" rel="noopener noreferrer">' + esc(p.web) + '</a>' : '') +
+      '<br>' + (frena ? 'Lo que más frena (lo que dicen las tareas con «espera a» o «desbloquea»): <b>' + esc(frena.t) + '</b>.' : !orden.length ? '' : sinLeerP === orden.length ? 'Aún no he leído sus textos: van por urgencia y fecha.' : 'Ninguna tarea dice «espera a #…» ni «desbloquea #…»: van por urgencia y fecha.');
+    r.cuentas = '';
+    var FILTROS = [['todas', 'Todas'], ['urg', 'Urgentes'], ['decidir', 'Decidir'], ['ok', 'Tu OK'], ['tuya', 'Tuyas'], ['otros', 'De otros'], ['claude', 'Las hace Claude']];
+    var info2 = orden.map(function(t){ return { t:t, d:dependeDe(t, NOMBRES, yaProd(t)), des:ds.mapa.get(t.n) || [] }; });
+    var cuantas = function(k){ return k === 'todas' ? info2.length : info2.filter(function(x){ return x.d.filtros.indexOf(k) >= 0; }).length; };
+    var fil = FILTRO_PROD[p.id] || 'todas'; if (!cuantas(fil)) fil = FILTRO_PROD[p.id] = 'todas'; /* un filtro que se quedó en 0 no deja la lista vacía */
     r.cuerpo = (mias.length ? '' : '<div class="vacio" style="margin-bottom:26px">' + momo(colorP(p.id), 44, { vivo:false }) + '<span>En el tablero no hay tareas abiertas con la etiqueta de ' + esc(p.nombre) + '.' + (p.id === 'momofactu' ? ' Las de facturas suelen ir con MomoTPV.' : '') + (p.id === 'negocio' ? ' Aquí también salen las que no llevan etiqueta de producto.' : '') + '</span></div>') +
-      metasHTML + grupo('Urgente', gU) + grupo('Te toca a ti', gM);
-    var resto = grupo('Lo hace la IA sola', gI, { nota:'Una sesión la lleva de principio a fin' }) +
-      grupo('Esperando a otros', gO, { nota:'Molina, el asesor, un aparato…' }) + grupo('Lo demás', gR) +
-      grupo('Sus fechas', fechasP, { filas:true, der:function(t){ var f = estadoFecha(t); return '<span class="chip ' + (f.tarde ? 'tarde' : '') + '">' + esc(f.txt) + '</span>'; } }) +
-      grupo('Ideas y algún día', gD, { filas:true, der:function(t){ return t.tipo === 'ideas' ? '' : (PEDIDAS[t.n] ? '<span class="chip">Pedida al foco</span>' : '<button class="btn btn-chico" type="button" data-foco-idea="' + t.n + '">Pasar al foco</button>'); } });
-    var nResto = gI.length + gO.length + gR.length + gD.length;
-    /* Sin foco (o sin metas que leer) no se pliega «Fuera de las metas»: todo a la vista, como antes. El cajón
-       de lo de las sesiones se pliega siempre. */
-    var hayMetas = !!(D.foco && D.foco.metas.length);
-    if (hayMetas && !metasHTML && mias.length) r.cuerpo = '<p class="th-nota">Ninguna tarea de ' + esc(p.nombre) + ' empuja una meta del mes. Lo urgente y lo tuyo, aquí; lo demás, plegado.</p>' + r.cuerpo;
-    r.cuerpo += hayMetas ? plegable('fuera-' + p.id, 'Fuera de las metas del mes', 'Lo que no empuja ninguna meta', nResto, '<div class="plegado-dentro">' + resto + '</div>') : resto;
+      (info2.length ? '<div class="filtros-prod" role="group" aria-label="Filtrar">' + FILTROS.map(function(f){ var n = cuantas(f[0]); return '<button type="button" class="chip-filtro" data-filtro-prod="' + p.id + ':' + f[0] + '" aria-pressed="' + (fil === f[0]) + '"' + (n || f[0] === 'todas' ? '' : ' disabled') + '>' + f[1] + ' <em>' + n + '</em></button>'; }).join('') + '</div>' +
+        '<section class="grupo prod-orden" data-filtro="' + fil + '"><div class="filas">' + info2.map(filaProd).join('') + '</div></section>' +
+        (sinLeerP ? '<p class="th-nota">De ' + sinLeerP + (sinLeerP === 1 ? ' tarea' : ' tareas') + ' no he leído aún el texto: lo que desbloquean puede faltar en el orden.</p>' : '') : '');
     r.cuerpo += cajonSesiones(p.id, gS);
   }
   if (TE_TOCA.indexOf(id) >= 0){ r.titulo = 'Te toca'; r.cuerpo = pestanasTT(id) + r.cuerpo; }
   return r;
 }
-var CAJON_ABIERTO = {};
+var CAJON_ABIERTO = {}, FILTRO_PROD = {};
+function prisaFecha(t){ return !!(t.f && !t.f.sinDia && dias(t) <= 1); }
+function yaProd(t){ var y = yaDe(t); return { contestada:y.contestada, claude:y.claude, mal:(t.espera === 'jota' || t.decidir) && esMal(t) }; }
+/* Una fila del producto: su urgencia, de quién depende y lo que desbloquea, en palabras (#851). */
+function filaProd(x){
+  var t = x.t, f = estadoFecha(t), des = x.des.map(T).filter(Boolean);
+  var u = { urgente:'Urgente', pronto:'Pronto', 'algun-dia':'Sin prisa' }[t.urgencia];
+  return '<div class="fila prod-fila" data-f="' + x.d.filtros.join(' ') + '" data-vt="t-' + t.n + '"><span class="punto-color" style="--c:' + colorP(t.producto) + '"></span><span class="f-n">' + t.n + '</span>' +
+    '<span class="f-t"><button type="button" data-tarea="' + t.n + '">' + tituloT(t) + '</button>' +
+    '<span class="ped-linea chips">' + (u && t.urgencia !== 'urgente' ? '<span class="chip">' + u + '</span>' : '') + '<span class="chip">De: ' + esc(x.d.quien) + '</span>' + chipsDe(t).replace(/<span class="chip (?:tuya|ia)">[^<]*<\/span>|<span class="chip"[^>]*>(?:Espera a [^<]*|Contestada)<\/span>/g, '') + '</span>' +
+    (des.length ? '<span class="ped-linea"><b>Desbloquea ' + des.length + ':</b> ' + des.map(function(d){ return esc(d.t); }).join(' · ') + '</span>' : '') + '</span>' +
+    /* «Marcar hecha», con la misma regla que la fila de siempre (la quitó #851 sin querer; lo vio probar-alerta, 9-dic) */
+    (t.tipo === 'foco' || t.tipo === 'ideas' || t.conFallo || t.hecha ? '' : '<span class="f-der"><button class="t-check" type="button" data-hecha="' + t.n + '" aria-label="Marcar hecha: ' + esc(t.t.slice(0, 60)) + '" title="Marcar hecha">' + ico('check') + '</button></span>') + '</div>';
+}
 function filtrar(inp, items){
   var i = $(inp); if (!i) return;
   i.addEventListener('input', function(){ var q = norm(i.value).split(/\s+/).filter(Boolean); $$(items).forEach(function(el){ var t = el.dataset.texto; el.hidden = !q.every(function(w){ return t.indexOf(w) >= 0; }); }); });
@@ -5095,6 +5105,9 @@ document.addEventListener('click', function(e){
     DESDE_FICHA = ruta.tarea === MAZO_PRIMERA && history.state && history.state.agenda ? { nn:MAZO_PRIMERA, d:history.state.d } : null;
     ir('decisiones', el); return;
   }
+  if ((el = e.target.closest('[data-filtro-prod]'))){ var fp = el.dataset.filtroProd.split(':'); FILTRO_PROD[fp[0]] = fp[1];
+    var secF = el.closest('.filtros-prod').nextElementSibling; if (secF) secF.dataset.filtro = fp[1];
+    $$('[data-filtro-prod]', el.parentNode).forEach(function(b){ b.setAttribute('aria-pressed', String(b === el)); }); return; }
   if ((el = e.target.closest('[data-tu-ir]'))){ if ($('#th-mas')) $('#th-mas').open = true; irA(el.dataset.tuIr, 'button'); return; }
   /* «Dar el OK» y «Escribir lo que decides» no publican nada: dejan el texto en el cuadro y Jota lo publica. */
   if ((el = e.target.closest('[data-tu-escribir]'))){ var ca = $('#th-com'); if (ca && el.dataset.tuEscribir && ca.value.indexOf(el.dataset.tuEscribir) < 0) ca.value = ca.value.trim() ? ca.value.trim() + '\n\n' + el.dataset.tuEscribir : el.dataset.tuEscribir; irA('th-escribir', '#th-com'); return; }
@@ -5204,6 +5217,8 @@ function recortar(i){
     /* El resumen para Jota y cuántas casillas lleva: de todas, para verlo sin abrir la tarea (3-dic).
        undefined = no se sabe (lo guardado antes de esto); null = la tarea no lo tiene. */
     resumen:typeof i.body === 'string' && i.body ? resumenCorto(i.body) : (i.resumen !== undefined ? i.resumen : (typeof i.body === 'string' ? null : undefined)),
+    /* Lo que dice que desbloquea o que espera (#851): del título y del texto entero, antes de recortarlo. */
+    refs:typeof i.body === 'string' && (i.body || i.refs === undefined) ? refsDesbloqueo(i.title + '\n' + i.body) : i.refs,
     conPreguntas:typeof i.body === 'string' && i.body ? conPreguntas(i.body) : (i.conPreguntas !== undefined ? i.conPreguntas : (typeof i.body === 'string' ? false : undefined)),
     casillas:typeof i.body === 'string' && i.body ? casillasDe(i.body) : (i.casillas !== undefined ? i.casillas : (typeof i.body === 'string' ? null : undefined)),
     /* Los avisos de Salud que mira esta tarea («<!-- salud: clave -->», 3-dic). */

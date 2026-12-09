@@ -1441,3 +1441,17 @@ details.comentario>.texto-md{padding:0 12px 12px;border-top:1.5px dashed var(--h
 .te-toca.otro{background:var(--papel);color:var(--texto);box-shadow:none}
 /* En el móvil, la fecha de «Te toca» va debajo y no aprieta el título (9-dic). */
 @media (max-width:760px){.toca-fila{flex-wrap:wrap}.toca-fila .f-t{flex:1 1 calc(100% - 80px)}.toca-fila .f-der{flex-basis:100%;padding-left:62px}.toca-fila .f-der:empty{display:none}}
+/* Cada producto: filtros y lista por lo que desbloquea (#851). */
+.filtros-prod{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.chip-filtro{font:700 14px/1 var(--f-texto);padding:8px 12px;border:2px solid var(--borde);border-radius:999px;background:var(--papel);color:var(--texto);cursor:pointer}
+.chip-filtro em{font-style:normal;font-family:var(--f-mono);opacity:.7;margin-left:4px}
+.chip-filtro[aria-pressed="true"]{background:var(--tinta);color:var(--fondo)}
+.chip-filtro:disabled{opacity:.4;cursor:default}
+.prod-fila .ped-linea .chip{margin-right:4px}
+.prod-orden:not([data-filtro="todas"]) .prod-fila{display:none}
+.prod-orden[data-filtro="urg"] .prod-fila[data-f~="urg"],.prod-orden[data-filtro="decidir"] .prod-fila[data-f~="decidir"],.prod-orden[data-filtro="ok"] .prod-fila[data-f~="ok"],.prod-orden[data-filtro="tuya"] .prod-fila[data-f~="tuya"],.prod-orden[data-filtro="otros"] .prod-fila[data-f~="otros"],.prod-orden[data-filtro="claude"] .prod-fila[data-f~="claude"]{display:flex}
+/* La casilla en la lista de cada producto, como la de las tarjetas (#851) */
+.prod-orden .t-check{width:34px;height:34px;border-radius:10px;border:2.5px solid var(--borde);background:var(--papel);display:grid;place-items:center;padding:0;box-shadow:2px 2px 0 var(--sombra);color:inherit}
+.prod-orden .t-check:hover{background:var(--ok)}
+.prod-orden .t-check:active{transform:translate(2px,2px);box-shadow:none}
+.prod-orden .t-check svg{width:18px;height:18px}
