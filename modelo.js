@@ -29,7 +29,9 @@ export const ETQ = {
   desbloquea:'🔓 desbloquea',
   /* Algo que salió a producción con un fallo que el revisor marcó 🟠 o 🔴 (9-dic, #817): la ponen las sesiones y
      la quitan cuando el arreglo está publicado. El panel solo la lee y la enseña arriba del todo. */
-  conFallo:'🚨 publicado con fallo'
+  conFallo:'🚨 publicado con fallo',
+  /* Un fallo que vuelve (10-dic, #858): lo pone el centro, con su ficha <!-- repetido --> en la tarea. */
+  vuelve:'🔁 vuelve a fallar'
 };
 const URGENCIAS = ['urgente', 'pronto', 'algun-dia'];
 
@@ -68,6 +70,7 @@ export function tareaDeIssue(issue){
     agente:l.includes(ETQ.agente),
     compartido:l.includes(ETQ.compartido),
     conFallo:l.includes(ETQ.conFallo),
+    vuelve:l.includes(ETQ.vuelve),
     talla:talla ? talla.replace(/^talla:\s*/, '') : null,
     tipo:l.includes(ETQ.ideas) ? 'ideas' : l.includes(ETQ.foco) ? 'foco' : l.includes(ETQ.desbloquea) ? 'desbloquea' : /^Comprobar/i.test(resto) ? 'comprobar' : 'tarea',
     actualizada:String(issue.updated_at || '').slice(0, 10),
@@ -928,13 +931,13 @@ export function textoHazla(instrucciones){
     'Lo pide Jota desde el panel: que Claude la haga con las reglas de siempre (las de la rutina «Hazla ya»). Este texto no amplía lo que se puede publicar ni da ningún OK por adelantado.\n\n<!-- hazla-ya -->';
 }
 const PUEDE_TXT = { leer:'solo leer y contarlo', proponer:'proponer; Jota confirma antes de cambiar nada', redactar:'dejar un texto escrito; Jota lo revisa y lo manda él. Nunca lo envíes' };
-export function textoAgente(ag, dicho, cuando){
+export function textoAgente(ag, dicho, cuando, informe){
   const d = String(dicho || '').trim();
   return '**Encargo para un agente**, lanzado por Jota desde el panel' + (cuando ? ' (' + cuando + ')' : '') + '.\n\n' +
     '- **Agente:** ' + ag.nombre + '\n- **Qué tiene que hacer:** ' + ag.orden + '\n' +
     (ag.pide ? '- **' + ag.pide + '** ' + (d || '—') + '\n' : (d ? '- **Lo que añade Jota:** ' + d + '\n' : '')) +
     '- **Qué puede tocar:** ' + (PUEDE_TXT[ag.puede] || 'solo leer') + '.\n\n' +
-    'Cuando acabe: el resultado como comentario en esta tarea, en español y con palabras de todos los días (arriba, cinco líneas como mucho; debajo, el detalle), y se cierra. Si necesita una decisión de Jota, se queda abierta con la pregunta.\n\n<!-- agente:' + ag.id + ' -->';
+    'Cuando acabe: el resultado como comentario en esta tarea, en español y con palabras de todos los días (arriba, cinco líneas como mucho; debajo, el detalle), y se cierra. Si necesita una decisión de Jota, se queda abierta con la pregunta.\n\n' + (Number.isInteger(informe) && informe > 0 ? '<!-- informe-tarea: ' + informe + ' -->\n' : '') + '<!-- agente:' + ag.id + ' -->';
 }
 /* Cómo acabó lo que se pidió a Claude: la marca <!-- hazla-fin: … --> del último comentario de una
    sesión (la deja la rutina «Hazla ya»). null si no hay. */
@@ -1008,6 +1011,25 @@ export function leerPedido(i){
    «🚨 publicado con fallo» hasta que el arreglo esté publicado (#817 fue la primera). El panel la enseña arriba del
    todo, en rojo, y nada más: ni la pone ni la quita. Primero lo de los productos con clientes, en este orden. */
 export const PRODUCTOS_CON_CLIENTES = ['momocheck', 'momotpv', 'momofactu'];
+/* La ficha de un fallo que vuelve (#858), como `leerFichaRepetido` de scripts/lib/tablero.mjs del centro: las tres
+   líneas entre <!-- repetido --> y <!-- /repetido -->. null si no la lleva. Lo que falta («— (falta)» o vacío) es null:
+   el panel dice que no se sabe, nunca lo rellena. */
+const CAMPOS_REPETIDO = { veces:'Cuántas veces y dónde', porque:'Por qué pasa', para:'Qué lo para ahora' };
+export function leerRepetido(body){
+  const b = String(body || '').replace(/\r/g, '').match(/<!-- repetido -->[\s\S]*?<!-- \/repetido -->/);
+  if (!b) return null;
+  const f = {};
+  for (const [k, nombre] of Object.entries(CAMPOS_REPETIDO)){
+    const v = ((b[0].match(new RegExp('\\*\\*' + nombre + ':\\*\\*[ \\t]*(.*)')) || [])[1] || '').trim();
+    f[k] = !v || /^—/.test(v) ? null : v; /* como cerrar.mjs del centro: lo que empieza por «—» es que falta */
+  }
+  return f;
+}
+export function fallosQueVuelven(issues){
+  const pos = t => { const k = PRODUCTOS_CON_CLIENTES.indexOf(t.producto); return t.sinProducto || k < 0 ? PRODUCTOS_CON_CLIENTES.length : k; };
+  return (issues || []).filter(i => i && !i.pull_request && (!i.state || i.state === 'open') && nombres(i).includes(ETQ.vuelve) && !nombres(i).includes(ETQ.conFallo))
+    .map(tareaDeIssue).sort((a, b) => pos(a) - pos(b) || a.n - b.n);
+}
 export function publicadosConFallo(issues){
   const l = [];
   for (const i of issues || []){
@@ -1806,6 +1828,7 @@ export const TAREA_NOCHE = 474; /* «Lo que hizo el turno de noche»: la escribe
 export function motivoNoQuitar(t, internas){
   if (!t) return 'Esa tarea ya no está abierta en el tablero.';
   if (t.hecha || t.vista) return 'Ya está cerrada.';
+  if (t.vuelve) return 'Es un fallo que vuelve: no se quita, se para con una prueba (lo hace la sesión de su producto).';
   if (t.tipo === 'foco') return 'La tarea del foco no se quita: la cierran las sesiones a final de mes.';
   if (t.tipo === 'ideas') return 'El cajón de ideas no se quita: se vacía.';
   if (t.tipo === 'desbloquea') return 'Es la lista de «Lo que más desbloquea»: la pone al día una sesión cada lunes.';
@@ -2317,3 +2340,41 @@ export function dependeDe(t, nombres, ya){
   else quien = 'Sin dueño claro';
   return { quien, filtros:f };
 }
+
+/* ================= la portada de un informe (10-dic, #856) =================
+   Contrato: `claude-global/rutinas/INFORMES.md` §4 del centro. Un bloque <!-- portada {JSON} --> al final
+   del cuerpo: rutina, frase (≤160) y hasta 3 hallazgos (n, titulo ≤80, detalle ≤160, y como mucho una
+   acción: tarea o propuesta). null si no hay; { ok:false, motivo } si está roto: el panel enseña el
+   informe como antes, sin inventar nada. */
+const RE_PORTADA = /<!--\s*portada\s*(\{[\s\S]*?\})\s*-->/g;
+export function leerPortada(body){
+  const b = sinCodigo(body), bl = [...b.matchAll(RE_PORTADA)];
+  if (!bl.length) return /<!--\s*portada\b/.test(b) ? { ok:false, motivo:'la portada no está cerrada o no es un objeto' } : null;
+  if (bl.length > 1) return { ok:false, motivo:'hay ' + bl.length + ' portadas y solo puede haber una' };
+  /* Con acentos graves dentro, sinCodigo la habría cambiado: se dice rota, nunca una frase distinta (revisor). */
+  if ((String(body).match(/<!--\s*portada[\s\S]*?-->/) || [''])[0].indexOf('`') >= 0) return { ok:false, motivo:'la portada lleva acentos graves y no puede llevarlos' };
+  let j; try { j = JSON.parse(bl[0][1]); } catch (_) { return { ok:false, motivo:'la portada no es JSON válido' }; }
+  if (!j || typeof j !== 'object' || Array.isArray(j)) return { ok:false, motivo:'la portada no es un objeto' };
+  const txt = (v, max) => typeof v === 'string' && v.trim() && v.trim().length <= max ? v.trim().replace(/\s+/g, ' ') : null;
+  const rutina = txt(j.rutina, 60); if (!rutina) return { ok:false, motivo:'la portada no dice de qué rutina es' };
+  const frase = txt(j.frase, 160); if (!frase) return { ok:false, motivo:'la portada no tiene frase (o pasa de 160 letras)' };
+  const hs = j.hallazgos == null ? [] : j.hallazgos;
+  if (!Array.isArray(hs)) return { ok:false, motivo:'los hallazgos no son una lista' };
+  if (hs.length > 3) return { ok:false, motivo:'trae ' + hs.length + ' hallazgos y son 3 como mucho' };
+  const hallazgos = [];
+  for (let i = 0; i < hs.length; i++){
+    const h = hs[i], k = i + 1, mal = m => ({ ok:false, motivo:'el hallazgo ' + k + ' ' + m });
+    if (!h || typeof h !== 'object' || Array.isArray(h)) return mal('no tiene forma de hallazgo');
+    if (h.n !== k) return mal('tendría que llevar «n»: ' + k);
+    const titulo = txt(h.titulo, 80); if (!titulo) return mal('no tiene título (o pasa de 80 letras)');
+    const detalle = h.detalle == null || h.detalle === '' ? null : txt(h.detalle, 160);
+    if (h.detalle != null && h.detalle !== '' && !detalle) return mal('tiene un detalle de más de 160 letras');
+    const ok = v => v == null || (Number.isInteger(v) && v > 0);
+    if (!ok(h.tarea) || !ok(h.propuesta)) return mal('tiene una tarea o una propuesta que no es un número');
+    if (h.tarea != null && h.propuesta != null) return mal('tiene tarea y propuesta, y solo puede una');
+    hallazgos.push({ n:k, titulo, detalle, tarea:h.tarea == null ? null : h.tarea, propuesta:h.propuesta == null ? null : h.propuesta });
+  }
+  return { ok:true, rutina, frase, hallazgos };
+}
+/* El texto sin formato, para recortarlo sin dejar asteriscos sueltos («La semana en una frase:**», #856). */
+export const sinFormato = s => String(s || '').replace(/\*\*|__|\*|`/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\s+/g, ' ').trim();

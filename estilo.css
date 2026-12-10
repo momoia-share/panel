@@ -1449,3 +1449,18 @@ details.comentario>.texto-md{padding:0 12px 12px;border-top:1.5px dashed var(--h
 .chip-filtro:disabled{opacity:.4;cursor:default}
 .prod-orden:not([data-filtro="todas"]) .ticket{display:none}
 .prod-orden[data-filtro="urg"] .ticket[data-f~="urg"],.prod-orden[data-filtro="decidir"] .ticket[data-f~="decidir"],.prod-orden[data-filtro="ok"] .ticket[data-f~="ok"],.prod-orden[data-filtro="tuya"] .ticket[data-f~="tuya"],.prod-orden[data-filtro="otros"] .ticket[data-f~="otros"],.prod-orden[data-filtro="claude"] .ticket[data-f~="claude"]{display:flex}
+/* La portada de un informe (#856) */
+.inf-frase{margin:.4em 0 .2em;font-size:1.05em;font-weight:600;line-height:1.35}
+.inf-halls{margin:.3em 0;padding:0;list-style:none;display:grid;gap:8px}
+.inf-hall{border:2px solid var(--borde);border-radius:12px;padding:8px 10px;background:var(--papel);display:grid;gap:4px}
+.inf-hall-det,.inf-hall-nota{color:var(--suave);font-size:.92em}
+.inf-hall-acc{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.inf-hall-acc .prop-botones{display:flex;flex-wrap:wrap;gap:6px}
+.inf-det summary{cursor:pointer;font-weight:600;color:var(--suave)}
+.inf-estado.abajo{font-size:.82em;color:var(--suave);margin-top:.4em}
+.inf-pregunta{margin-top:8px}
+/* La ficha de un fallo que vuelve (#858) */
+.repetido{border:var(--g) solid var(--borde);border-left:8px solid var(--rojo,#d93025);border-radius:14px;padding:10px 14px;margin:0 0 14px;background:var(--papel)}
+.repetido h3{display:flex;gap:6px;align-items:center;margin:0 0 6px}
+.repetido p{margin:.3em 0}
+.repetido-falta{color:var(--rojo,#d93025);font-weight:600}

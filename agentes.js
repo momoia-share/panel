@@ -32,3 +32,7 @@ export const AGENTES = [
     orden:'Haz la hoja de la semana como dice `/decidir lunes` (§8.8 de la skill `decidir`), lista para la cita del lunes.' }
 ];
 export const PUEDE = { leer:'Solo mira y te lo cuenta', proponer:'Propone; tú confirmas', redactar:'Lo deja escrito; tú lo revisas y lo mandas' };
+/* El que contesta una pregunta sobre un informe (10-dic, #856). No sale en la lista de agentes: lo lanza el
+   botón «Preguntar a Claude» de cada informe, con <!-- informe-tarea: N --> en su texto (hazla-ya.md §3). */
+export const AGENTE_PREGUNTA = { id:'pregunta-informe', nombre:'Pregunta sobre un informe', que:'Te contesta lo que quieras saber de un informe.', pide:'¿Qué quieres saber de este informe?', puede:'leer',
+  orden:'Lee el informe (la tarea que dice `informe-tarea` al final de este texto), sus comentarios y lo que cita, y contesta la pregunta de Jota en cinco líneas, en llano, con lo que puede hacer él si le toca algo. Lo que no se sepa desde aquí, «—» y quién lo sabe.' };
