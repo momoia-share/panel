@@ -1447,11 +1447,5 @@ details.comentario>.texto-md{padding:0 12px 12px;border-top:1.5px dashed var(--h
 .chip-filtro em{font-style:normal;font-family:var(--f-mono);opacity:.7;margin-left:4px}
 .chip-filtro[aria-pressed="true"]{background:var(--tinta);color:var(--fondo)}
 .chip-filtro:disabled{opacity:.4;cursor:default}
-.prod-fila .ped-linea .chip{margin-right:4px}
-.prod-orden:not([data-filtro="todas"]) .prod-fila{display:none}
-.prod-orden[data-filtro="urg"] .prod-fila[data-f~="urg"],.prod-orden[data-filtro="decidir"] .prod-fila[data-f~="decidir"],.prod-orden[data-filtro="ok"] .prod-fila[data-f~="ok"],.prod-orden[data-filtro="tuya"] .prod-fila[data-f~="tuya"],.prod-orden[data-filtro="otros"] .prod-fila[data-f~="otros"],.prod-orden[data-filtro="claude"] .prod-fila[data-f~="claude"]{display:flex}
-/* La casilla en la lista de cada producto, como la de las tarjetas (#851) */
-.prod-orden .t-check{width:34px;height:34px;border-radius:10px;border:2.5px solid var(--borde);background:var(--papel);display:grid;place-items:center;padding:0;box-shadow:2px 2px 0 var(--sombra);color:inherit}
-.prod-orden .t-check:hover{background:var(--ok)}
-.prod-orden .t-check:active{transform:translate(2px,2px);box-shadow:none}
-.prod-orden .t-check svg{width:18px;height:18px}
+.prod-orden:not([data-filtro="todas"]) .ticket{display:none}
+.prod-orden[data-filtro="urg"] .ticket[data-f~="urg"],.prod-orden[data-filtro="decidir"] .ticket[data-f~="decidir"],.prod-orden[data-filtro="ok"] .ticket[data-f~="ok"],.prod-orden[data-filtro="tuya"] .ticket[data-f~="tuya"],.prod-orden[data-filtro="otros"] .ticket[data-f~="otros"],.prod-orden[data-filtro="claude"] .ticket[data-f~="claude"]{display:flex}

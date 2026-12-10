@@ -490,10 +490,10 @@ function tituloT(t){ return '<span class="tachable" data-n="' + t.n + '" data-ta
 function ticket(t, o){
   o = o || {};
   var p = PROD[t.producto];
-  return '<article class="ticket ' + (o.grande ? 'grande' : 'compacta') + (t.hecha ? ' hecha' : '') + '" data-vt="t-' + t.n + '" style="--c:' + colorP(p.id) + ';--s:var(--s-' + p.id + ')">' +
+  return '<article class="ticket ' + (o.grande ? 'grande' : 'compacta') + (t.hecha ? ' hecha' : '') + '"' + (o.f != null ? ' data-f="' + esc(o.f) + '"' : '') + ' data-vt="t-' + t.n + '" style="--c:' + colorP(p.id) + ';--s:var(--s-' + p.id + ')">' +
     '<div class="t-franja"><span>' + esc(p.nombre) + '</span><span class="num">' + t.n + '</span></div>' +
     '<div class="t-cuerpo"><p class="t-titulo"><button class="t-abrir" type="button" data-tarea="' + t.n + '">' + tituloT(t) + '</button></p>' +
-    lineaTu(t) + '<div class="chips">' + chipsDe(t) + '</div>' + (o.porque ? '<div class="t-por">' + esc(o.porque) + '</div>' : '') + '</div>' +
+    lineaTu(t) + '<div class="chips">' + (o.de ? '<span class="chip">De: ' + esc(o.de) + '</span>' : '') + chipsDe(t) + '</div>' + (o.porque ? '<div class="t-por">' + esc(o.porque) + '</div>' : '') + '</div>' +
     (o.grande || t.tipo === 'foco' || t.tipo === 'ideas' || t.conFallo ? '' : (t.hecha ? '' : '<button class="t-check" type="button" data-hecha="' + t.n + '" aria-label="Marcar hecha: ' + esc(t.t.slice(0, 60)) + '" title="Marcar hecha">' + ico('check') + '</button>')) +
     '</article>';
 }
@@ -1919,7 +1919,7 @@ function construirSeccion(id){
     var fil = FILTRO_PROD[p.id] || 'todas'; if (!cuantas(fil)) fil = FILTRO_PROD[p.id] = 'todas'; /* un filtro que se quedó en 0 no deja la lista vacía */
     r.cuerpo = (mias.length ? '' : '<div class="vacio" style="margin-bottom:26px">' + momo(colorP(p.id), 44, { vivo:false }) + '<span>En el tablero no hay tareas abiertas con la etiqueta de ' + esc(p.nombre) + '.' + (p.id === 'momofactu' ? ' Las de facturas suelen ir con MomoTPV.' : '') + (p.id === 'negocio' ? ' Aquí también salen las que no llevan etiqueta de producto.' : '') + '</span></div>') +
       (info2.length ? '<div class="filtros-prod" role="group" aria-label="Filtrar">' + FILTROS.map(function(f){ var n = cuantas(f[0]); return '<button type="button" class="chip-filtro" data-filtro-prod="' + p.id + ':' + f[0] + '" aria-pressed="' + (fil === f[0]) + '"' + (n || f[0] === 'todas' ? '' : ' disabled') + '>' + f[1] + ' <em>' + n + '</em></button>'; }).join('') + '</div>' +
-        '<section class="grupo prod-orden" data-filtro="' + fil + '"><div class="filas">' + info2.map(filaProd).join('') + '</div></section>' +
+        '<section class="grupo prod-orden" data-filtro="' + fil + '"><div class="lista-tickets">' + info2.map(tarjetaProd).join('') + '</div></section>' +
         (sinLeerP ? '<p class="th-nota">De ' + sinLeerP + (sinLeerP === 1 ? ' tarea' : ' tareas') + ' no he leído aún el texto: lo que desbloquean puede faltar en el orden.</p>' : '') : '');
     r.cuerpo += cajonSesiones(p.id, gS);
   }
@@ -1929,16 +1929,10 @@ function construirSeccion(id){
 var CAJON_ABIERTO = {}, FILTRO_PROD = {};
 function prisaFecha(t){ return !!(t.f && !t.f.sinDia && dias(t) <= 1); }
 function yaProd(t){ var y = yaDe(t); return { contestada:y.contestada, claude:y.claude, mal:(t.espera === 'jota' || t.decidir) && esMal(t) }; }
-/* Una fila del producto: su urgencia, de quién depende y lo que desbloquea, en palabras (#851). */
-function filaProd(x){
-  var t = x.t, f = estadoFecha(t), des = x.des.map(T).filter(Boolean);
-  var u = { urgente:'Urgente', pronto:'Pronto', 'algun-dia':'Sin prisa' }[t.urgencia];
-  return '<div class="fila prod-fila" data-f="' + x.d.filtros.join(' ') + '" data-vt="t-' + t.n + '"><span class="punto-color" style="--c:' + colorP(t.producto) + '"></span><span class="f-n">' + t.n + '</span>' +
-    '<span class="f-t"><button type="button" data-tarea="' + t.n + '">' + tituloT(t) + '</button>' +
-    '<span class="ped-linea chips">' + (u && t.urgencia !== 'urgente' ? '<span class="chip">' + u + '</span>' : '') + '<span class="chip">De: ' + esc(x.d.quien) + '</span>' + chipsDe(t).replace(/<span class="chip (?:tuya|ia)">[^<]*<\/span>|<span class="chip"[^>]*>(?:Espera a [^<]*|Contestada)<\/span>/g, '') + '</span>' +
-    (des.length ? '<span class="ped-linea"><b>Desbloquea ' + des.length + ':</b> ' + des.map(function(d){ return esc(d.t); }).join(' · ') + '</span>' : '') + '</span>' +
-    /* «Marcar hecha», con la misma regla que la fila de siempre (la quitó #851 sin querer; lo vio probar-alerta, 9-dic) */
-    (t.tipo === 'foco' || t.tipo === 'ideas' || t.conFallo || t.hecha ? '' : '<span class="f-der"><button class="t-check" type="button" data-hecha="' + t.n + '" aria-label="Marcar hecha: ' + esc(t.t.slice(0, 60)) + '" title="Marcar hecha">' + ico('check') + '</button></span>') + '</div>';
+/* Cada producto, con las tarjetas de siempre (Jota, 10-dic: «que es como se veían antes»), en el orden y con los filtros de #851. */
+function tarjetaProd(x){
+  var des = x.des.map(T).filter(Boolean);
+  return ticket(x.t, { f:x.d.filtros.join(' '), de:x.d.quien, porque:des.length ? 'Desbloquea ' + des.length + ': ' + des.map(function(d){ return d.t; }).join(' · ') : '' });
 }
 function filtrar(inp, items){
   var i = $(inp); if (!i) return;
