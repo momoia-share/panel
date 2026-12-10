@@ -1460,6 +1460,17 @@ details.comentario>.texto-md{padding:0 12px 12px;border-top:1.5px dashed var(--h
 .inf-estado.abajo{font-size:.82em;color:var(--suave);margin-top:.4em}
 .inf-pregunta{margin-top:8px}
 /* La ficha de un fallo que vuelve (#858) */
+/* Los fallos que vuelven, en su sección (Jota, 10-dic): sin rojo, cada uno en su tarjeta con el color de su producto. */
+.vuelven{display:grid;gap:14px}
+.vuelve{border:var(--g) solid var(--borde);border-radius:18px;padding:14px 16px;background:var(--papel);box-shadow:4px 4px 0 var(--sombra)}
+.vuelve-cab{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-bottom:6px}
+.vuelve-cab h3{margin:0;flex:1 1 220px;font:700 17px/1.3 var(--f-texto);overflow-wrap:anywhere}
+.vuelve p{margin:.45em 0;font:500 14.5px/1.45 var(--f-texto);overflow-wrap:anywhere}
+.vuelve-et{color:var(--suave)}
+.vuelve-falta{color:var(--suave)}
+.vuelve-pasos{margin:.3em 0 .5em;padding-left:1.2em;display:grid;gap:4px;font:500 14px/1.4 var(--f-texto);overflow-wrap:anywhere}
+.vuelve-pie{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-top:8px}
+.vuelve-tab{font:600 13px/1 var(--f-texto);color:var(--suave)}
 .repetido{border:var(--g) solid var(--borde);border-left:8px solid var(--rojo,#d93025);border-radius:14px;padding:10px 14px;margin:0 0 14px;background:var(--papel)}
 .repetido h3{display:flex;gap:6px;align-items:center;margin:0 0 6px}
 .repetido p{margin:.3em 0}

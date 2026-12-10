@@ -1027,8 +1027,36 @@ export function leerRepetido(body){
 }
 export function fallosQueVuelven(issues){
   const pos = t => { const k = PRODUCTOS_CON_CLIENTES.indexOf(t.producto); return t.sinProducto || k < 0 ? PRODUCTOS_CON_CLIENTES.length : k; };
-  return (issues || []).filter(i => i && !i.pull_request && (!i.state || i.state === 'open') && nombres(i).includes(ETQ.vuelve) && !nombres(i).includes(ETQ.conFallo))
+  return (issues || []).filter(i => i && !i.pull_request && (!i.state || i.state === 'open') && nombres(i).includes(ETQ.vuelve)) /* también los publicados con fallo: su sección es la única con su ficha (revisor, 10-dic) */
     .map(tareaDeIssue).sort((a, b) => pos(a) - pos(b) || a.n - b.n);
+}
+/* Un paso del arreglo de raíz, en corto para la lista de «Fallos que vuelven» (Jota, 10-dic): sin la talla de
+   delante («**S** ·», «**MomoCheck · S** ·» o «**momotpv · S · …**:», con su emoticono si lo lleva: en pantalla no van), hasta el final de la primera frase y como mucho unas 160 letras, cortando entre palabras y
+   sin dejar un `código`, una **negrita** ni un [enlace]( a medias. Si no queda nada, el texto entero. `cortado` dice si quedó algo detrás (se pinta «…»: lo entero está en la tarea). */
+export function pasoCorto(texto){
+  const EMO = '(?:[\\p{Extended_Pictographic}\\uFE0F\\u200D]+\\s*)*';
+  /* La talla: una negrita de delante con una parte «S», «M» o «L» sola entre «·» («**S**», «**MomoCheck · S**»,
+     «**momotpv · S · …**»), o la letra suelta. «**Lógica**», «**Sí**» o «**Plan A / M**» no son tallas. */
+  const todo = String(texto || '')
+    .replace(new RegExp('^\\s*' + EMO + '(?:\\*\\*|__)(?:[^*_]*?·\\s*)?[SML](?:\\s*·[^*_]*?)?(?:\\*\\*|__)\\s*[·:]\\s*', 'u'), '')
+    .replace(new RegExp('^\\s*' + EMO + '[SML]\\s*·\\s*', 'u'), '')
+    .replace(new RegExp('^\\s*' + EMO + '·\\s*', 'u'), '')
+    .replace(new RegExp('^\\s*[\\p{Extended_Pictographic}\\uFE0F\\u200D]+\\s*', 'u'), '').replace(/\s+/g, ' ').trim();
+  const fin = todo.replace(/[.;:]\s*$/, '');
+  if (!fin) return { texto:'— (paso sin texto)', cortado:false };
+  let c = (fin.match(/^.*?[^\s.][.;](?=\s)/) || [fin])[0].replace(/[.;]$/, '');
+  if (c.length > 160){ c = c.slice(0, 160); const e = c.lastIndexOf(' '); if (e > 60) c = c.slice(0, e); }
+  const recorta = (s, k) => s.slice(0, k).replace(/[\s,;:·(—-]+$/, '');
+  if (c.length < fin.length){
+    /* Solo si se cortó: un [enlace](…) partido se quita entero; un corchete que no es enlace se queda. */
+    const ab = c.lastIndexOf('[');
+    if (ab >= 0 && /^\[[^\]]*\]\(/.test(fin.slice(ab)) && !/^\[[^\]]*\]\([^)]*\)/.test(c.slice(ab))) c = recorta(c, ab);
+    c = c.replace(/[\s,;:·(—-]+$/, '');
+  }
+  if ((c.match(/`/g) || []).length % 2) c = recorta(c, c.lastIndexOf('`'));
+  if ((c.match(/\*\*/g) || []).length % 2) c = recorta(c, c.lastIndexOf('**'));
+  if (!c) return { texto:fin, cortado:false }; /* mejor entero que un paso vacío (revisor, 10-dic) */
+  return { texto:c, cortado:c.length < fin.length };
 }
 export function publicadosConFallo(issues){
   const l = [];
