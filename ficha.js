@@ -3,18 +3,18 @@
    se ejecuta al cargar sigue en app.js, en su sitio y en su orden, y aquí no se cambia nada que sea de app.js
    (pruebas/trozos.test.mjs lo vigila). */
 import { $, CAMBIADAS, CERRADAS, COMS_TODOS, D, DET, HECHAS_AQUI, HOY, INTERNAS, ISSUES, MOV, NOMBRES, OCUPADO,
-  PIDIENDO, QUITADAS, T, TAB, ULTIMO, VISTAS, atras, avisoError, calcular, colorP, deIso, diaLocal, esContestada,
-  esMia, esperarLibre, fmtCorta, fresca, gesto, guardarIssue, ico, iso, leidaClaude, nombresEtq, ocupando, pad,
-  parseFecha, ponerErrorFicha, proximaTxt, recortar, refrescar, resumenComentario, ruta, salirDeTarea, sello, sumar,
+  QUITADAS, T, TAB, ULTIMO, VISTAS, atras, avisoError, calcular, colorP, deIso, diaLocal, esContestada,
+  esMia, esperarLibre, fmtCorta, fresca, gesto, guardarIssue, ico, iso, nombresEtq, ocupando, pad,
+  parseFecha, ponerErrorFicha, recortar, refrescar, resumenComentario, ruta, salirDeTarea, sello, sumar,
   tostada, vaciarSiIgual, vibrar, yaContesto, yaDe } from './app.js';
 import { ETQ, MESES, TITULO_HOJA, casillas, conMarca, conPreguntas, desdeRespuesta, enLinea, esNotaQuitar, esc,
-  estadoTuyo, etiquetasConFecha, etiquetasConUrgencia, fechaFicha, fichaDe, fichaViva, finHazla, huellaOpciones,
-  leerNumeradas, leerPedido, leerPreguntas, leerRepetido, leerResumen, letraDecidida, letrasDe, listoNumerada,
+  estadoTuyo, etiquetasConFecha, etiquetasConUrgencia, fechaFicha, fichaDe, fichaViva, huellaOpciones,
+  leerNumeradas, leerPreguntas, leerRepetido, leerResumen, letraDecidida, letrasDe, listoNumerada,
   marcaEstadoPreguntas, md, modoContestar, motivoNoQuitar, numeradaLista, opcionesFicha, origen, partirFicha,
   partirTitulo, preguntaFicha, preguntasNumeradas, preguntasQueFaltan, primeraFrase, recomiendaFicha,
   respuestasPreguntas, resumenUltimo, tareaDeIssue, textoDecision, textoNumerada, textoQuitar,
   textoRespuestaComentario, tieneMarcaResumen, tituloCasilla, tituloConFecha, ultimaDecision } from './modelo.js';
-import { noSeCierra, propuestasHTML, unaVez } from './secciones.js';
+import { noSeCierra, okListoDe, propuestasHTML, unaVez } from './secciones.js';
 function quien(c){
   var o = origen(c);
   if (o === 'sesion') return 'Una sesión de IA';
@@ -24,33 +24,15 @@ function quien(c){
   return l === 'jotamoreno87' ? 'Tú' : (l || 'Alguien');
 }
 function cuandoTxt(ts){ var d = new Date(ts); return d.getDate() + '-' + MESES[d.getMonth()] + (d.getFullYear() !== HOY.getFullYear() ? '-' + d.getFullYear() : '') + ' · ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
-/* Lo pedido a Claude en esta tarea, paso a paso (3-dic; Jota: «tiene sentido tener un panel donde ver
-   el estado solo de esa tarea»). Es lo que abre el aviso del móvil. */
-function pasosPedidoHTML(x){
-  var p = leerPedido(Object.assign({}, x.issue, { comments:{ nodes:x.coms.map(function(c){ return { body:c.body, createdAt:c.created_at }; }) } }));
-  if (!p || p.estado === 'cancelado' || p.estado === 'suelta') return '';
-  var intento = x.coms.filter(function(c){ return origen(c) === 'sesion' && /<!--\s*hazla-intento:/.test(c.body || '') && (!p.pedido || c.created_at >= p.pedido); }).pop();
-  var fin = p.fin || (p.estado === 'cerrada' ? { cuando:p.cerrada } : null);
-  var paso = function(nom, ts, clase){ return '<li class="' + clase + '">' + esc(nom) + (ts ? ' · ' + esc(cuandoTxt(ts)) : '') + '</li>'; };
-  var marcha = p.estado === 'marcha' ? 'ahora' : (intento || fin) ? 'hecho' : '';
-  var nota = p.estado === 'espera' ? proximaTxt().replace(/^la/, 'La') + '.' : p.estado === 'marcha' ? 'Te aviso al móvil cuando acabe.' : '';
-  return '<div class="th-bloque"><h3>Lo que le pediste a Claude</h3><ol class="ped-pasos">' +
-    paso('Pedido', p.pedido, 'hecho') + paso('En marcha', intento && intento.created_at, marcha) +
-    paso(p.estado === 'cerrada' ? 'Cerrada' : 'Contestó', fin && fin.cuando, fin ? 'hecho' : p.estado === 'espera' || p.estado === 'marcha' ? '' : 'hecho') + '</ol>' +
-    (nota ? '<p class="ped-linea">' + esc(nota) + '</p>' : '') + '</div>';
-}
 function detalleHTML(nn){
   var x = DET.get(nn);
   if (!x || x.estado === 'cargando') return '<div class="th-bloque"><h3>Lo que pone la tarea</h3><p class="th-nota cargando">Leyendo la tarea en el tablero…</p></div>';
   if (x.estado === 'error') return '<div class="th-bloque"><h3>Lo que pone la tarea</h3><p class="th-nota">No se pudo leer: ' + esc(x.error) + ' <button class="btn btn-chico" type="button" data-releer="' + nn + '">Probar otra vez</button></p></div>';
   var cuerpo = String(x.issue.body || '').trim();
-  var fin = finHazla(x.coms), finHTML = '';
-  if (fin) finHTML = '<div class="th-bloque hazla-fin"><h3>' + (fin.texto ? 'Claude no pudo: ' + esc(fin.texto) : 'Lo que dijo Claude') + '</h3><div class="texto-md">' + md(fin.body) + '</div>' +
-    (fin.texto ? '<p class="th-nota">Puedes volver a pedírselo con «Hazla ya» (con instrucciones si hace falta) o hacerla tú.</p>' : '') + '</div>';
   /* Los comentarios, plegados en una línea con su primera frase (#835, Jota 9-dic): al tocarlo se abre entero,
      y solo entonces se pinta. Los que son solo marcas para las máquinas (sin texto) no salen. */
   var lista = x.coms.filter(function(c){ return primeraFrase(c.body) != null; }), ocultos = COMS_TODOS[nn] ? 0 : Math.max(0, lista.length - 8);
-  return pasosPedidoHTML(x) + finHTML + fichaHechaHTML(x) + textoTareaHTML(x, cuerpo) +
+  return fichaHechaHTML(x) + textoTareaHTML(x, cuerpo) +
     '<div class="th-bloque"><h3>Comentarios <span class="mono" style="font-size:13px;opacity:.7">' + lista.length + '</span></h3>' +
     (ocultos ? '<button class="btn btn-chico" type="button" data-coms-todos="' + nn + '">Ver los ' + ocultos + ' más antiguos</button>' : '') +
     (lista.length ? '<div class="coms">' + lista.slice(ocultos).map(function(c){ var o = origen(c), ab = COM_ABIERTO.has(String(c.id));
@@ -380,11 +362,11 @@ function resumenHTML(nn){
 /* Arriba de cada tarea, esté donde esté: qué te toca, que no te toca nada o que no se explica bien (Jota, 9-dic). */
 function estadoHTML(t, body, r){
   var tt = r ? Object.assign({}, t, { resumen:r }) : t;
-  var et = estadoTuyo(tt, body == null ? null : { pregunta:conPreguntas(body) }, yaDe(t));
+  var et = estadoTuyo(tt, body == null ? null : { pregunta:conPreguntas(body) }, yaDe(t), okListoDe(t.n));
   if (!et) return '';
   if (et.estado === 'tuyo') return '<div class="te-toca tuyo"><b>Te toca</b><p>' + enLinea(et.texto) + '</p></div>';
   if (et.estado === 'mal') return '<div class="te-toca mal"><b>Esta tarea no se explica bien</b><p>' + esc(et.texto) + ' Lo tiene que arreglar una sesión: hasta entonces no te toca nada.</p></div>';
-  var q = et.motivo === 'claude' ? 'La está haciendo Claude.' : et.motivo === 'pedida' ? 'Se la pediste a Claude.' : et.motivo === 'contestada' ? 'Ya contestaste: espera a que una sesión lo lea.' : et.motivo === 'lunes' ? 'La apartaste para el lunes.' : et.motivo === 'espera' ? 'Espera a ' + esc(NOMBRES[et.quien] || et.quien) + '.' : 'Ahora mismo no espera nada de ti.';
+  var q = et.motivo === 'ok-no-listo' ? (okListoDe(t.n) === undefined ? '— Pide tu OK, pero aún no sé si su cambio está listo para publicar.' : 'Pide tu OK, pero su cambio aún no está listo para publicar (lo dice «Por publicar»).') : et.motivo === 'contestada' ? 'Ya contestaste: espera a que una sesión lo lea.' : et.motivo === 'lunes' ? 'La apartaste para el lunes.' : et.motivo === 'espera' ? 'Espera a ' + esc(NOMBRES[et.quien] || et.quien) + '.' : 'Ahora mismo no espera nada de ti.';
   return '<div class="te-toca otro"><b>No te toca nada</b><p>' + q + '</p></div>';
 }
 /* Las cuatro líneas en llano (4-dic): por qué, qué cambia, qué supone para los clientes (con su etiqueta de
@@ -403,12 +385,10 @@ function accionTu(t, tipo){
   if (t.hecha || !tipo || tipo === 'nada') return '';
   if (yaContesto(t)) return '<div class="res-accion"><span class="chip">Ya contestaste: espera a que una sesión lo lea</span></div>';
   var b = '';
-  if (tipo === 'decidir') b = t.decidir && !t.dec ? '<button class="btn btn-lima btn-chico" type="button" data-tu-decidir="' + t.n + '">Decidir ahora</button>' : '<button class="btn btn-chico" type="button" data-tu-escribir="">Escribir lo que decides</button>';
+  if (tipo === 'decidir') b = t.decidir && !t.dec ? '<button class="btn btn-lima btn-chico" type="button" data-tu-ir="th-preguntas">Decidir ahora</button>' : '<button class="btn btn-chico" type="button" data-tu-escribir="">Escribir lo que decides</button>';
   else if (tipo === 'ok') b = '<button class="btn btn-lima btn-chico" type="button" data-tu-escribir="OK, adelante.">Dar el OK</button>';
-  else if (tipo === 'hazla') b = t.tipo === 'foco' || t.tipo === 'ideas' || t.tipo === 'desbloquea' || t.agente ? '' : t.enMarcha ? '<span class="chip ia">Claude está en ello</span>' : t.hazla ? '<span class="chip ia">Ya se lo pediste</span>' : '<button class="btn btn-lima btn-chico" type="button" data-tu-hazla="' + t.n + '">🚀 Hazla ya</button>';
   else if (tipo === 'aplazar') b = '<button class="btn btn-chico" type="button" data-tu-ir="th-aplazar">Aplazar</button>';
   else if (tipo === 'hecha') b = t.tipo === 'foco' || t.tipo === 'ideas' || t.tipo === 'desbloquea' || noSeCierra(t) ? '' : '<button class="btn btn-lima btn-chico" type="button" data-tu-hecha="' + t.n + '">' + ico('check') + 'Marcar hecha</button>';
-  else if (tipo === 'recado') b = '<button class="btn btn-chico" type="button" data-ir="hoja">Ver la hoja</button>';
   return b ? '<div class="res-accion">' + b + '</div>' : '';
 }
 /* «1 de 6 hecho»: lo hecho en verde y lo que falta en gris, con el nombre corto de cada casilla. */
@@ -504,7 +484,6 @@ async function cargarDetalle(nn, forzar){
   try {
     var r = await Promise.all([TAB.tarea(nn), TAB.comentarios(nn)]);
     DET.set(nn, { estado:'ok', issue:r[0], coms:r[1], cuando:Date.now() });
-    leidaClaude(nn, r[1]);
   } catch (e){ DET.set(nn, { estado:'error', error:e.message || 'error' }); }
   pintarDetalle(nn);
 }
@@ -536,7 +515,7 @@ function notaNoQuitar(t){
 async function quitarDelTablero(nn, btn){
   var t = T(nn), mot = noQuitar(t);
   if (mot){ tostada('<b>No se puede quitar.</b> ' + esc(mot), { gesto:'falta' }); return; }
-  if (OCUPADO[nn] || PIDIENDO[nn] || QUITADAS.has(nn)){ tostada('<b>Un momento:</b> esa tarea aún se está cambiando.', { gesto:'falta' }); return; }
+  if (OCUPADO[nn] || QUITADAS.has(nn)){ tostada('<b>Un momento:</b> esa tarea aún se está cambiando.', { gesto:'falta' }); return; }
   OCUPADO[nn] = 1; ocupando(btn, true);
   vibrar(); /* con la pulsación larga quizá no vibre: salta por un temporizador, no por el toque */
   /* Lo escrito en «Escribir en la tarea» va en la nota, como al marcarla hecha. La ficha se queda
@@ -779,8 +758,8 @@ async function pasarAlFoco(clave, i){
 }
 
 export { AFECTA, BORRADOR_DEC, BORRADOR_FQ, BORRADOR_PREG, COM_ABIERTO, FICHA_ABIERTA, MANTENER, MENU, PEDIDAS, PREG,
-  PREG_ELEG, RECIENTES, TECNICO_ABIERTO, TODO_ABIERTO, abrirNumerada, anotarMio, aplazar, botonQuitar, cambiarTarea,
+  PREG_ELEG, RECIENTES, TECNICO_ABIERTO, TODO_ABIERTO, abrirNumerada, anotarMio, aplazar, botonQuitar,
   cambiarUrgencia, cargarDetalle, cerrarMenu, comentar, contestarNumerada, contestarPregunta, contestarTarea,
-  datosContestar, deshacerComentario, detalleHTML, irA, menuFoco, notaNoQuitar, pasarAlFoco, pintarDetalle,
+  datosContestar, detalleHTML, irA, menuFoco, notaNoQuitar, pasarAlFoco, pintarDetalle,
   pintarPreguntas, preguntaLuego, preguntasHTML, prepararArrastre, quitarDelTablero, reabrirSinHacer, resumenHTML,
   sinHacerHTML, sinHacerSemana, todoHTML };

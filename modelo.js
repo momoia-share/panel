@@ -31,7 +31,9 @@ export const ETQ = {
      la quitan cuando el arreglo está publicado. El panel solo la lee y la enseña arriba del todo. */
   conFallo:'🚨 publicado con fallo',
   /* Un fallo que vuelve (10-dic, #858): lo pone el centro, con su ficha <!-- repetido --> en la tarea. */
-  vuelve:'🔁 vuelve a fallar'
+  vuelve:'🔁 vuelve a fallar',
+  /* Una ficha que se aplica sola a los 7 días si Jota no dice nada (skill /decidir §9): nunca se pliega. */
+  aplicaSola:'⏳ se aplica sola'
 };
 const URGENCIAS = ['urgente', 'pronto', 'algun-dia'];
 
@@ -70,7 +72,7 @@ export function tareaDeIssue(issue){
     agente:l.includes(ETQ.agente),
     compartido:l.includes(ETQ.compartido),
     conFallo:l.includes(ETQ.conFallo),
-    vuelve:l.includes(ETQ.vuelve),
+    vuelve:l.includes(ETQ.vuelve), aplicaSola:l.includes(ETQ.aplicaSola),
     talla:talla ? talla.replace(/^talla:\s*/, '') : null,
     tipo:l.includes(ETQ.ideas) ? 'ideas' : l.includes(ETQ.foco) ? 'foco' : l.includes(ETQ.desbloquea) ? 'desbloquea' : /^Comprobar/i.test(resto) ? 'comprobar' : 'tarea',
     actualizada:String(issue.updated_at || '').slice(0, 10),
@@ -915,95 +917,21 @@ export function etiquetasApunte(producto){
   return [ETQ.buzon].concat(IDS.includes(producto) ? [producto] : []);
 }
 
-/* ---------- «Hazla ya» y los agentes ----------
-   El panel lo deja pedido en el tablero (la etiqueta `🚀 hazla ya` y lo que diga Jota) y la rutina
-   «Hazla ya» de Claude en la nube lo recoge (claude-global/rutinas/hazla-ya.md del centro). */
+/* ---------- «Hazla ya» ----------
+   El botón se quitó del panel el 17-dic. La rutina de la nube sigue recogiendo lo que lleve `🚀 hazla ya` (lo
+   ponen las sesiones), y el panel solo dice que Claude la está haciendo. */
 /* ¿Está puesta la rutina «Hazla ya» que recoge lo pedido? Mientras no (decisión de Jota en #730),
    lo pedido sigue contando como suyo y el panel dice que espera. Se pone a true al ponerla. */
 export const RUTINA_HAZLA = true;
-export function etiquetasConHazla(etiquetas){ return etiquetas.includes(ETQ.hazla) ? etiquetas.slice() : etiquetas.concat([ETQ.hazla]); }
-export function etiquetasSinHazla(etiquetas){ return etiquetas.filter(x => x !== ETQ.hazla); }
-/* Solo `🤖 agente` al crearla: `🚀 hazla ya` se pone después, en otra llamada (una sola pasada de la rutina). */
-export function etiquetasAgente(){ return [ETQ.agente]; }
-export function textoHazla(instrucciones){
-  const i = String(instrucciones || '').trim();
-  return '🚀 **Hazla ya.**' + (i ? ' ' + i : '') + '\n\n' +
-    'Lo pide Jota desde el panel: que Claude la haga con las reglas de siempre (las de la rutina «Hazla ya»). Este texto no amplía lo que se puede publicar ni da ningún OK por adelantado.\n\n<!-- hazla-ya -->';
-}
-const PUEDE_TXT = { leer:'solo leer y contarlo', proponer:'proponer; Jota confirma antes de cambiar nada', redactar:'dejar un texto escrito; Jota lo revisa y lo manda él. Nunca lo envíes' };
-export function textoAgente(ag, dicho, cuando, informe){
-  const d = String(dicho || '').trim();
-  return '**Encargo para un agente**, lanzado por Jota desde el panel' + (cuando ? ' (' + cuando + ')' : '') + '.\n\n' +
-    '- **Agente:** ' + ag.nombre + '\n- **Qué tiene que hacer:** ' + ag.orden + '\n' +
-    (ag.pide ? '- **' + ag.pide + '** ' + (d || '—') + '\n' : (d ? '- **Lo que añade Jota:** ' + d + '\n' : '')) +
-    '- **Qué puede tocar:** ' + (PUEDE_TXT[ag.puede] || 'solo leer') + '.\n\n' +
-    'Cuando acabe: el resultado como comentario en esta tarea, en español y con palabras de todos los días (arriba, cinco líneas como mucho; debajo, el detalle), y se cierra. Si necesita una decisión de Jota, se queda abierta con la pregunta.\n\n' + (Number.isInteger(informe) && informe > 0 ? '<!-- informe-tarea: ' + informe + ' -->\n' : '') + '<!-- agente:' + ag.id + ' -->';
-}
-/* Cómo acabó lo que se pidió a Claude: la marca <!-- hazla-fin: … --> del último comentario de una
-   sesión (la deja la rutina «Hazla ya»). null si no hay. */
-export const FIN_HAZLA = { 'no-se-puede':'No se puede hacer desde la nube', 'sin-marca':'No encontró tu petición (faltaba la nota del panel)', parada:'Se paró a mitad', cortada:'Se cortó antes de acabar' };
 /* Sin lo que va entre comillas invertidas ni los bloques de código: una marca citada como ejemplo
    («`<!-- hazla-fin: pr -->`») no cuenta. Lo usan el panel y el vigía del Mac. */
 export const sinCodigo = b => String(b || '').replace(/^(```|~~~)[^\n]*\n[\s\S]*?^\1[ \t]*$/gm, '').replace(/`[^`\n]*`/g, '');
-export function finHazla(comentarios){
-  const ses = (comentarios || []).filter(c => origen(c) === 'sesion' && /<!--\s*hazla-fin:/.test(sinCodigo(c.body)));
-  const c = ses[ses.length - 1]; if (!c) return null;
-  const m = sinCodigo(c.body).match(/<!--\s*hazla-fin:\s*([a-z-]{1,30})\s*-->/);
-  return { tipo:m ? m[1] : 'otro', texto:FIN_HAZLA[m && m[1]] || null, body:c.body, cuando:c.created_at || c.createdAt || null };
-}
-export function agenteDe(body){ const m = String(body || '').match(/<!--\s*agente:([a-z0-9-]{1,30})\s*-->/); return m ? m[1] : null; }
 
-/* ---------- lo pedido a Claude (3-dic) ----------
-   Jota: «hay que pensar en algo para solucionar el "hazla ya": no sirve de nada tenerlo si luego se
-   pierde en el tablero». La rutina le quita `🚀 hazla ya` al cogerla y `🚀 en marcha` al acabar: si la
-   tarea sigue abierta (un PR, una pregunta, «no se puede»), ya no hay etiqueta que la distinga. La
-   sección «Pedido a Claude» la encuentra por el comentario que deja el panel al pedirla (el buscador
-   del tablero) y los agentes por su etiqueta. Lo acabado se queda siete días. */
-export const DIAS_PEDIDOS = 7;
-export function consultaPedidos(repo, desde){
-  const r = 'repo:' + repo + ' is:issue updated:>=' + desde + ' ';
-  const campos = '... on Issue{number title state stateReason createdAt closedAt body labels(first:30){nodes{name}} comments(last:30){nodes{body createdAt}}}';
-  return '{p:search(query:"' + r + 'in:comments \\"Lo pide Jota desde el panel\\"",type:ISSUE,first:50){issueCount nodes{' + campos + '}} ' +
-    'a:search(query:"' + r + 'label:\\"' + ETQ.agente + '\\"",type:ISSUE,first:50){issueCount nodes{' + campos + '}}}';
-}
-const esPedidoPanel = c => origen(c) === 'panel' && /<!--\s*hazla-ya\s*-->/.test(sinCodigo(c.body));
 /* La primera línea de lo que contestó Claude, sin marcas ni adornos: la que le llega al móvil. */
 export function primeraLinea(body){
   const l = sinCodigo(String(body || '')).replace(/<!--[\s\S]*?-->/g, '').split('\n')
     .map(x => x.replace(/^\s*(?:[#>*-]+\s*)+/, '').replace(/\*\*|__|`/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').trim()).find(Boolean) || '';
   return l.length > 160 ? l.slice(0, 157).trimEnd() + '…' : l;
-}
-/* Una tarea (de la búsqueda, con comentarios; o de la lista de abiertas, sin ellos) → cómo va lo
-   pedido. null si no se le pidió nada a Claude. */
-export function leerPedido(i){
-  if (!i) return null;
-  const labels = ((i.labels && i.labels.nodes) || i.labels || []).map(l => typeof l === 'string' ? l : l && l.name).filter(Boolean);
-  const coms = ((i.comments && i.comments.nodes) || []).map(c => ({ body:c.body, created_at:c.createdAt || c.created_at }));
-  const esAgente = labels.includes(ETQ.agente);
-  const conEtq = labels.includes(ETQ.hazla) || labels.includes(ETQ.enMarcha);
-  let pedido = null;
-  if (esAgente) pedido = i.createdAt || i.created_at || null;
-  else {
-    const ps = coms.filter(esPedidoPanel);
-    if (ps.length) pedido = ps[ps.length - 1].created_at;
-    else if (!conEtq) return null;
-  }
-  const fin = finHazla(pedido ? coms.filter(c => c.created_at >= pedido) : coms);
-  const abierta = String(i.state || '').toLowerCase() === 'open';
-  const razon = String(i.stateReason || i.state_reason || '').toLowerCase();
-  let estado;
-  if (labels.includes(ETQ.enMarcha)) estado = 'marcha';
-  else if (labels.includes(ETQ.hazla)) estado = 'espera';
-  else if (fin) estado = 'fin';
-  else if (!abierta) estado = razon === 'not_planned' ? 'cancelado' : 'cerrada';
-  else estado = 'suelta'; /* abierta, sin etiqueta ni respuesta: se quitó a mano */
-  const b = fin ? sinCodigo(fin.body) : '';
-  return {
-    n:i.number, t:partirTitulo(i.title || '').resto, agente:esAgente ? (agenteDe(i.body) || 'otro') : null,
-    pedido, estado, abierta, cerrada:i.closedAt || i.closed_at || null,
-    pregunta:labels.includes('espera: jota'),
-    fin:fin ? { tipo:fin.tipo, cuando:fin.cuando, linea:primeraLinea(fin.body), riesgo:/<!--\s*hazla-riesgo:\s*si\s*-->/.test(b), medias:/<!--\s*hazla-a-medias\s*-->/.test(b) } : null
-  };
 }
 /* ---------- Publicado con fallo (Jota, 9-dic: «sobre todo en productos que estén en uso por clientes como
    MomoCheck y MomoTPV tiene que salir en algún sitio una alerta grande para solucionar este tipo de errores») ----------
@@ -1080,7 +1008,6 @@ export function publicadosConFallo(issues){
      <!-- claude -->
    Al fusionar con el OK de Jota, la principal le quita «✋ espera tu OK» y le pone «✅ publicado»; si se
    descarta, solo se la quita. El panel solo lo lee y lo enseña: no aprueba nada. */
-export const RIESGOS = ['bajo', 'medio', 'alto'];
 const RE_PR_OK = /https:\/\/github\.com\/momoia-share\/[A-Za-z0-9._-]+\/pull\/\d+/;
 const cuandoCom = c => (c && (c.created_at || c.createdAt)) || '';
 /* El último aviso de «listo, espera tu OK» de una sesión en los comentarios de una tarea (fuera de bloques de
@@ -1124,144 +1051,6 @@ export function visitaDesde(ahora, ultima, desdeAntes){
   if (ahora - ultima > HUECO_VISITA) return ultima;
   return desdeAntes > 0 && desdeAntes <= ultima ? desdeAntes : null;
 }
-/* ---------- «Lo que más desbloquea» (Jota, 6-dic) ----------
-   Muchas tareas paradas se desbloquean con lo mismo (una charla con Molina, una tarde con el móvil, unos
-   recados). Una sesión las junta y deja el resultado en una tarea fija con la etiqueta «🔓 desbloquea»,
-   entre <!-- desbloquea:inicio --> y <!-- desbloquea:fin -->, como JSON (si quiere, en un bloque ```json):
-     { "version":1, "al_dia":"2026-12-06", "grupos":[ { "id":"charla-molina", "titulo":"Una charla con Molina",
-       "quien":"molina", "esfuerzo":"media hora", "libera":[8,9,362], "pasos":[ { "texto":"¿…?", "tareas":[8,9] } ],
-       "accion":"compartir" } ] }
-   El panel no agrupa nada: lo lee ENTERO O NADA (un campo que no es del formato y no se pinta ningún grupo,
-   con el motivo), y con más de 10 días, tampoco. El texto es de la IA: se escapa todo al pintarlo. */
-export const QUIEN_DESB = { molina:'Molina', jota:'Tú', javi:'Javi', asesor:'El asesor', cacharro:'Un aparato', otro:'Otra persona' };
-export const DESB_MAX_DIAS = 10, DESB_MAX_GRUPOS = 8;
-/* Topes holgados a propósito (revisor, 6-dic): se lee entero o nada, y una frase un poco larga no puede
-   dejar Decisiones con «—» toda la semana. Solo frenan lo que no es una lista. */
-const DESB_INI = '<!-- desbloquea:inicio -->', DESB_FIN = '<!-- desbloquea:fin -->';
-function diaIso(s){ const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || '')); if (!m) return null; const d = Date.UTC(+m[1], +m[2] - 1, +m[3]); return new Date(d).toISOString().slice(0, 10) === s ? d : null; }
-function numsDesb(a, max){
-  if (!Array.isArray(a) || a.length > max) return null;
-  const out = [];
-  for (const n of a){ if (!Number.isInteger(n) || n < 1 || n > 999999) return null; if (out.indexOf(n) < 0) out.push(n); }
-  return out;
-}
-function textoDesb(s, max, vacio){
-  if (s == null) return vacio ? '' : null;
-  if (typeof s !== 'string') return null;
-  s = s.replace(/\s+/g, ' ').trim();
-  return (!s && !vacio) || s.length > max ? null : s;
-}
-/* hoy: «AAAA-MM-DD» del día de Jota. Devuelve { ok:true, alDia, edad, grupos } o { ok:false, motivo }. */
-export function leerDesbloquea(body, hoy){
-  const s = String(body || ''), i = s.indexOf(DESB_INI), f = s.indexOf(DESB_FIN);
-  if (i < 0 && f < 0) return { ok:false, motivo:'la tarea todavía no trae la lista' };
-  if (i < 0 || f < i || s.indexOf(DESB_INI, i + 1) >= 0 || s.indexOf(DESB_FIN, f + 1) >= 0) return { ok:false, motivo:'la lista está mal cerrada en la tarea' };
-  let dentro = s.slice(i + DESB_INI.length, f).trim();
-  const cod = /^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n?```$/.exec(dentro);
-  if (cod) dentro = cod[1];
-  let j;
-  try { j = JSON.parse(dentro); } catch (_) { return { ok:false, motivo:'la lista no se entiende (está mal escrita)' }; }
-  const mal = que => ({ ok:false, motivo:'la lista no se entiende: ' + que });
-  if (!j || typeof j !== 'object' || Array.isArray(j)) return mal('no es una ficha');
-  if (j.version !== 1) return mal('es de otra versión');
-  const dAl = diaIso(j.al_dia), dHoy = diaIso(hoy);
-  if (dAl == null) return mal('no dice qué día se puso al día');
-  const edad = dHoy == null ? null : Math.round((dHoy - dAl) / 864e5);
-  if (edad != null && edad < -1) return mal('dice que se puso al día en el futuro');
-  if (!Array.isArray(j.grupos)) return mal('no trae grupos');
-  if (j.grupos.length > DESB_MAX_GRUPOS) return mal('trae ' + j.grupos.length + ' grupos y como mucho son ' + DESB_MAX_GRUPOS);
-  const ids = new Set(), grupos = [];
-  for (let k = 0; k < j.grupos.length; k++){
-    const g = j.grupos[k], n = 'el grupo ' + (k + 1);
-    if (!g || typeof g !== 'object' || Array.isArray(g)) return mal(n + ' no es un grupo');
-    if (typeof g.id !== 'string' || !g.id.trim() || g.id.length > 80 || ids.has(g.id)) return mal(n + ' no tiene un nombre interno válido');
-    ids.add(g.id);
-    const titulo = textoDesb(g.titulo, 300);
-    if (!titulo) return mal(n + ' no tiene título');
-    if (!Object.prototype.hasOwnProperty.call(QUIEN_DESB, g.quien)) return mal(n + ' no dice de quién depende');
-    const esfuerzo = textoDesb(g.esfuerzo, 120, true);
-    if (esfuerzo == null) return mal(n + ' tiene mal lo que cuesta');
-    const libera = numsDesb(g.libera, 300);
-    if (!libera || !libera.length) return mal(n + ' no dice qué tareas libera');
-    if (g.pasos != null && (!Array.isArray(g.pasos) || g.pasos.length > 60)) return mal(n + ' tiene mal los pasos');
-    const pasos = [];
-    for (const p of g.pasos || []){
-      if (!p || typeof p !== 'object' || Array.isArray(p)) return mal(n + ' tiene un paso que no es un paso');
-      const texto = textoDesb(p.texto, 2000), tareas = p.tareas == null ? [] : numsDesb(p.tareas, 60);
-      if (!texto || !tareas) return mal(n + ' tiene un paso mal escrito');
-      pasos.push({ texto, tareas });
-    }
-    if (g.accion != null && g.accion !== 'compartir') return mal(n + ' pide una acción que el panel no sabe hacer');
-    grupos.push({ id:g.id, titulo, quien:g.quien, esfuerzo:esfuerzo || null, libera, pasos, accion:g.accion || null });
-  }
-  if (edad != null && edad > DESB_MAX_DIAS) return { ok:false, viejo:true, alDia:j.al_dia, edad, motivo:'se puso al día hace ' + edad + ' días y con más de ' + DESB_MAX_DIAS + ' ya no me fío' };
-  return { ok:true, alDia:j.al_dia, edad, grupos };
-}
-/* Cuántas libera cada grupo, según cómo esté cada tarea: estado(n) → 'abierta' | 'cerrada' | 'otra' | null.
-   Las cerradas NO cuentan (la cifra baja sola al avanzar); las que no se sabe cómo están, aparte. Ordenados
-   de más a menos (a igualdad, como vinieron); los que ya no liberan nada, al final y marcados. */
-export function cuentaDesbloquea(grupos, estado){
-  return (grupos || []).map((g, k) => {
-    let abiertas = 0, cerradas = 0, nose = 0;
-    g.libera.forEach(n => { const e = estado(n); if (e === 'abierta') abiertas++; else if (e === 'cerrada') cerradas++; else if (e !== 'otra') nose++; });
-    const pasos = g.pasos.map(p => ({ texto:p.texto, tareas:p.tareas, hecho:p.tareas.length > 0 && p.tareas.every(n => estado(n) === 'cerrada') }));
-    /* «Ya no queda nada» solo si se sabe: alguna cerrada y ninguna abierta ni por saber. */
-    return Object.assign({}, g, { pasos, abiertas, cerradas, nose, hecho:abiertas === 0 && nose === 0 && cerradas > 0, orden:k });
-  /* Se ordena solo por lo que se sabe abierto: lo que no se sabe no sube a nadie (revisor, 6-dic). */
-  }).sort((a, b) => (a.hecho - b.hecho) || (b.abiertas - a.abiertas) || (a.orden - b.orden));
-}
-/* Lo que se manda (WhatsApp o donde sea): el título y los pasos que quedan, sin números de tarea (también
-   los que la IA dejó dentro del texto: «(#362)», «la #8»). Los nombres no se pueden saber: Jota lo lee antes. */
-export function sinNumerosTarea(s){
-  const REFS = '#\\d+(?:\\s*(?:,|y|e|/|-)\\s*#\\d+)*';
-  return String(s || '')
-    /* «(#8, #9)», «(tareas #8 y #9)»: fuera entero */
-    .replace(new RegExp('\\s*\\(\\s*(?:(?:las?|los?|el|tareas?)\\s+)?' + REFS + '\\s*\\)', 'gi'), '')
-    /* «lo de la #362», «las #4 y #5»: «eso», para que la frase se siga entendiendo */
-    .replace(new RegExp('(^|[^\\p{L}\\p{N}])(?:las?|los?|el|tareas?)\\s+' + REFS, 'giu'), '$1eso')
-    /* cualquier otro «#8», donde esté */
-    .replace(new RegExp(REFS, 'g'), '')
-    .replace(/\(\s*\)|«\s*»|"\s*"/g, '')
-    .replace(/([¿¡«(])\s+/g, '$1').replace(/\s+([?!.,;:)»])/g, '$1')
-    .replace(/^[\s:;,.\-–—]+/, '').replace(/\s{2,}/g, ' ').trim();
-}
-export function textoCompartir(g){
-  const quedan = g.pasos.filter(p => !p.hecho);
-  return sinNumerosTarea(g.titulo) + '\n\n' + quedan.map((p, k) => (k + 1) + '. ' + sinNumerosTarea(p.texto)).join('\n');
-}
-export function activoPedido(x){ return x.estado === 'espera' || x.estado === 'marcha'; }
-export function cuandoPedido(x){ return (x.fin && x.fin.cuando) || x.cerrada || x.pedido || ''; }
-/* Junta lo leído (sin repetir: gana lo que trae comentarios), quita lo cancelado y lo que acabó hace
-   más de siete días, y ordena: primero lo que espera o está en marcha (lo más antiguo arriba), luego
-   lo acabado (lo último arriba). */
-export function listaPedidos(issues, ahora){
-  const por = new Map();
-  (issues || []).forEach(i => {
-    const x = leerPedido(i); if (!x) return;
-    const ya = por.get(x.n);
-    if (!ya || (ya.pedido == null && x.pedido != null) || (!ya.fin && x.fin)) por.set(x.n, x);
-  });
-  const lim = new Date(+ahora - DIAS_PEDIDOS * 86400000).toISOString();
-  const l = Array.from(por.values()).filter(x => x.estado !== 'cancelado' && x.estado !== 'suelta' && (activoPedido(x) || cuandoPedido(x) >= lim));
-  const act = l.filter(activoPedido).sort((a, b) => String(a.pedido || '').localeCompare(String(b.pedido || '')));
-  const res = l.filter(x => !activoPedido(x)).sort((a, b) => String(cuandoPedido(b)).localeCompare(String(cuandoPedido(a))));
-  return act.concat(res);
-}
-/* La rutina «Hazla ya» pasa a las y 23 de cada hora, de 8:23 a 21:23 (hora de aquí). */
-export function siguientePasada(ahora){
-  const d = new Date(+ahora); d.setMinutes(23, 0, 0);
-  if (d <= ahora) d.setHours(d.getHours() + 1);
-  for (let k = 0; k < 30 && (d.getHours() < 8 || d.getHours() > 21); k++) d.setHours(d.getHours() + 1);
-  return d;
-}
-/* Cuántas pasadas han acabado (con cinco minutos para trabajar) desde que se pidió. */
-export function pasadasDesde(desde, ahora){
-  if (!desde) return 0;
-  let n = 0, d = siguientePasada(new Date(desde));
-  for (let k = 0; k < 400 && +d + 300000 <= +ahora; k++){ n++; d = siguientePasada(new Date(+d + 60000)); }
-  return n;
-}
-
 /* ---------- las sesiones de IA ----------
    El Mac (scripts/vigia.mjs) escribe cómo están sus sesiones en otra tarea CERRADA del tablero,
    en una línea invisible «<!-- sesiones {…} -->». La lee la rutina «Hazla ya» (para no pisar una
@@ -1294,60 +1083,10 @@ export function textoSesiones(estado){
     '<!-- sesiones ' + JSON.stringify(estado).replace(/-->/g, '--\\u003e') + ' -->\n';
 }
 
-/* ---------- la hoja de la semana (Jota, 1-dic y 2-dic) ----------
-   Lo que le toca HACER a Jota, en una página, en el orden en que se hace. Vive en una tarea abierta
-   del tablero cuyo título empieza por «🗒️ La hoja», con los recados en una línea invisible
-   «<!-- hoja {…} -->» (la escribe `scripts/hoja.mjs`). Las casillas y notas de Jota son comentarios
-   suyos con «<!-- hoja-recado:<id> {…} -->»: el último de cada recado manda, y las sesiones los
-   leen como lo que hizo o vio Jota. Nunca una contraseña ni una llave; nunca nombres de
-   trabajadores (decisión A de Jota, 12-nov: en GitHub solo empresas y cifras). */
+/* ---------- la hoja de la semana: quitada (17-dic) ----------
+   Vivía en una tarea «🗒️ La hoja …» escrita con `scripts/hoja.mjs`; ahora lo de Jota es «Te toca» y la rutina del
+   lunes del centro escribe una tarea normal. Las hojas viejas que queden abiertas no son tareas de la lista. */
 export const TITULO_HOJA = '🗒️ La hoja';
-const RE_HOJA = /<!--\s*hoja\s+(\{[^\n]*\})\s*-->/;
-const txtH = (s, n) => typeof s === 'string' ? s.slice(0, n) : '';
-const idH = s => typeof s === 'string' && /^[a-z0-9-]{1,40}$/.test(s) ? s : null;
-export function leerHoja(body){
-  const m = String(body || '').match(RE_HOJA);
-  if (!m) return null;
-  let j; try { j = JSON.parse(m[1]); } catch (_) { return null; }
-  if (!j || !Array.isArray(j.bloques)) return null;
-  const bloques = j.bloques.slice(0, 20).map(b => ({
-    id:idH(b && b.id) || 'b', titulo:txtH(b && b.titulo, 120), tiempo:txtH(b && b.tiempo, 40), desc:txtH(b && b.desc, 600),
-    items:(Array.isArray(b && b.items) ? b.items : []).slice(0, 30).filter(i => i && idH(i.id)).map(i => ({
-      id:i.id, titulo:txtH(i.titulo, 160), tiempo:txtH(i.tiempo, 40), cambia:txtH(i.cambia, 800),
-      tareas:(Array.isArray(i.tareas) ? i.tareas : []).filter(n => Number.isInteger(n) && n > 0 && n < 1e6).slice(0, 10),
-      pasos:(Array.isArray(i.pasos) ? i.pasos : []).map(p => txtH(p, 1200)).filter(Boolean).slice(0, 15),
-      msg:txtH(i.msg, 6000), pregunta:txtH(i.pregunta, 300)
-    }))
-  })).filter(b => b.items.length);
-  return { titulo:txtH(j.titulo, 120), lead:txtH(j.lead, 1200), aviso:txtH(j.aviso, 600), fuera:txtH(j.fuera, 1200), bloques };
-}
-const RE_RECADO = /<!--\s*hoja-recado:([a-z0-9-]{1,40})\s+(\{[^\n]*\})\s*-->/;
-/* Lo que Jota marcó: el último comentario suyo de cada recado. Los de sesiones o Codex no cuentan. */
-export function estadoHoja(comentarios){
-  const out = {};
-  (comentarios || []).forEach(c => {
-    /* Solo lo que dejó el panel (lo que marca Jota), y la última marca del comentario. */
-    if (origen(c) !== 'panel') return;
-    const autor = c.user ? c.user.login : c.author ? c.author.login : null;
-    if (autor && autor !== JOTA) return;
-    const todas = Array.from(String(c.body || '').matchAll(new RegExp(RE_RECADO.source, 'g'))); if (!todas.length) return;
-    const m = todas[todas.length - 1];
-    let j; try { j = JSON.parse(m[2]); } catch (_) { return; }
-    out[m[1]] = { hecho:!!(j && j.hecho), nota:txtH(j && j.nota, 2000), cuando:c.created_at || c.createdAt || null };
-  });
-  return out;
-}
-export function comentarioRecado(item, hecho, nota){
-  const n = String(nota || '').trim().slice(0, 2000);
-  const j = JSON.stringify({ hecho:!!hecho, nota:n }).replace(/-->/g, '--\\u003e');
-  const sinMarcas = t => String(t).replace(/<!--|-->/g, '');
-  return (hecho ? '✅ **Hecho** (hoja): ' : '⬜ **Sin hacer todavía** (hoja): ') + sinMarcas(item.titulo) + (n ? '\n\n> ' + sinMarcas(n).replace(/\n/g, '\n> ') : '') + '\n\n<!-- hoja-recado:' + item.id + ' ' + j + ' -->';
-}
-export function textoHoja(h){
-  /* Lista sin casillas: en GitHub se podrían marcar y nadie lo leería. Se marca en el panel. */
-  const legible = h.bloques.map(b => '### ' + b.titulo + (b.tiempo ? ' · ' + b.tiempo : '') + '\n' + b.items.map(i => '- **' + i.titulo + '**' + (i.tiempo ? ' (' + i.tiempo + ')' : '') + (i.tareas.length ? ' — ' + i.tareas.map(n => '#' + n).join(' ') : '')).join('\n')).join('\n\n');
-  return '**La hoja de Jota:** lo que le toca hacer, en orden. **Se marca solo desde el panel** (las casillas y notas llegan como comentarios suyos). Nunca una contraseña, una llave ni nombres de trabajadores.\n\n' + legible + '\n\n<!-- hoja ' + JSON.stringify(h).replace(/-->/g, '--\\u003e') + ' -->\n';
-}
 
 /* ---------- ¿avanzamos o se acumula? ----------
    Por semana (de lunes a domingo): cuántas tareas entran, cuántas salen hechas y cuántas se cierran
@@ -1545,6 +1284,260 @@ export function textoSalud(est){
   const rojos = est.lineas.filter(x => x.estado === 'rojo').length + est.fallos.length;
   return '**No es una tarea.** Aquí escribe el Mac de Jota, unas veces al día, lo que dicen el Comprobador y el Cuidador del centro y los errores de MomoCheck, y el panel lo lee (lo cuenta el `CLAUDE.md` de `momoia-panel`). Solo empresas y cifras: ningún nombre de trabajador.\n\n' +
     'Leído ' + est.leido.slice(0, 16).replace('T', ' a las ') + ' (hora UTC): ' + rojos + ' en rojo.\n\n<!-- salud ' + JSON.stringify(est).replace(/-->/g, '--\\u003e') + ' -->\n';
+}
+
+/* ---------- Por publicar, de cada producto (Jota, 17-dic) ----------
+   Para la tanda de las 19:00: lo que entraría con su OK y lo que aún no. La llave del panel solo lee el tablero
+   (de grano fino: `momoia-tablero` e «Issues»), así que NO lee los cambios de los repos de producto: los lee el
+   vigía del Mac con el `gh` de siempre y los deja en la tarea CERRADA TAREA_PUBLICAR, en una línea invisible
+   «<!-- por-publicar {…} -->». El panel solo la lee (como la #731 y la #734). Lo de cada cambio:
+     listo   el freno del centro (antes-de-fusionar.mjs) da verde: lleva su ✋ y nada lo para. Va en la tanda.
+     marcha  abierto sin ✋, o en borrador.
+     freno   tiene ✋, pero el freno para: motivo, su primer 🔴.
+     nose    no se sabe si el freno da verde (no se ha corrido, se cortó o no pudo mirar): motivo.
+     noche   lo dejó el turno de noche o «Hazla ya» (rama claude/noche-… o claude/hazla-…) y nadie lo ha recogido.
+     parado  el propio cambio dice «no publicar» o «no fusionar».
+     pausa   su producto está parado a propósito hasta una fecha (un comentario en TAREA_PUBLICAR: leerPausas).
+   Lo fusionado y sin publicar: el panel (los commits de main desde la versión servida) y, aparte, las funciones de
+   MomoCheck por redesplegar, que salen de la salud (#734: se enlaza, no se copia). Lo demás que no se sabe, «—». */
+export const TAREA_PUBLICAR = 951; /* cerrada a propósito */
+export const REPOS_PUB = [
+  { repo:'momoia-share/momotpv', prod:'momotpv', nombre:'MomoTPV' },
+  { repo:'momoia-share/momocheck', prod:'momocheck', nombre:'MomoCheck' },
+  { repo:'momoia-share/momodoc', prod:'momodoc', nombre:'MomoDoc' },
+  { repo:'momoia-share/momoia-web', prod:'web', nombre:'La web' },
+  { repo:'momoia-share/momoia-panel', prod:'panel', nombre:'El panel' },
+  { repo:'momoia-share/momoia', prod:'centro', nombre:'El centro' }
+];
+export const ESTADOS_PUB = ['listo', 'marcha', 'freno', 'nose', 'noche', 'parado', 'pausa'];
+/* El grupo en que sale cada estado: lo que va en la tanda, lo que se está haciendo y lo que espera. */
+export const GRUPO_PUB = { listo:'listo', marcha:'marcha', freno:'marcha', nose:'marcha', noche:'espera', parado:'espera', pausa:'espera' };
+const RE_PUBLICAR = /<!--\s*por-publicar\s+(\{[^\n]*\})\s*-->/;
+/* Un día que existe («2026-13-45» no: R2-H7). */
+/* Las palabras de «salvo»: de tres letras o más (una «a» suelta dejaría pasar todo y la cabecera diría «En pausa»). */
+const palabraEn = (t, w) => { const i = t.indexOf(w); if (!w || i < 0) return false; const no = /[\p{L}\p{N}]/u; return (i === 0 || !no.test(t[i - 1])) && (i + w.length === t.length || !no.test(t[i + w.length])) || palabraEn(t.slice(i + 1), w); };
+const salvoPausa = l => (Array.isArray(l) ? l : []).map(x => tPub(x, 40)).filter(x => x.replace(/[^\p{L}\p{N}]/gu, '').length >= 3).slice(0, 10);
+const diaReal = s => { if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false; const d = new Date(s + 'T12:00:00Z'); return !isNaN(d) && d.toISOString().slice(0, 10) === s; };
+/* Quién escribió una pausa, en palabras de Jota (se enseña al quitarla). */
+export const QUIEN_PAUSA = { sesion:'una sesión', panel:'tú, desde el panel', persona:'una persona, en el tablero' };
+const esIso = s => typeof s === 'string' && !isNaN(Date.parse(s));
+const tPub = (s, n) => typeof s === 'string' ? s.replace(/\s+/g, ' ').trim().slice(0, n) : '';
+export function textoPublicar(est){
+  const listos = est.repos.reduce((a, r) => a + r.prs.filter(p => p.estado === 'listo').length, 0);
+  return '**No es una tarea.** Aquí escribe el Mac de Jota, cada cuarto de hora, lo que queda por publicar de cada producto, y el panel lo lee en «Por publicar» (lo cuenta el `CLAUDE.md` de `momoia-panel`). No hace falta tocarlo.\n\n' +
+    'Las pausas de un producto se escriben aquí como comentario: `<!-- pausa {"prod":"momotpv","hasta":"AAAA-MM-DD","salvo":["palabra"],"motivo":"…"} -->` (lo explica `docs/LOGICA.md` del panel).\n\n' +
+    'Leído ' + est.leido.slice(0, 16).replace('T', ' a las ') + ' (hora UTC): ' + listos + ' listo(s) para la tanda.\n\n' +
+    '<!-- por-publicar ' + JSON.stringify(est).replace(/-->/g, '--\\u003e') + ' -->\n';
+}
+/* Lo que escribió el Mac, comprobado entero antes de usarlo: lo que no tiene la forma que debe se descarta (y un
+   repo con un cambio raro se dice como no leído, nunca a medias). null si no hay nada que valga. */
+export function leerPublicar(body){
+  const m = String(body || '').match(RE_PUBLICAR);
+  if (!m) return null;
+  let j; try { j = JSON.parse(m[1]); } catch (_) { return null; }
+  if (!j || !esIso(j.leido) || !Array.isArray(j.repos)) return null;
+  const repos = REPOS_PUB.map(rp => {
+    const r = j.repos.find(x => x && x.repo === rp.repo);
+    if (!r) return { repo:rp.repo, prod:rp.prod, nombre:rp.nombre, error:'el Mac no lo ha escrito', prs:[] };
+    if (r.error) return { repo:rp.repo, prod:rp.prod, nombre:rp.nombre, error:tPub(r.error, 240) || 'no se pudo leer', prs:[] };
+    if (!Array.isArray(r.prs)) return { repo:rp.repo, prod:rp.prod, nombre:rp.nombre, error:'lo escrito no tiene la forma que debe', prs:[] };
+    /* Más de cien no se cortan callados (R7): el producto entero se dice como no leído. */
+    if (r.prs.length > 100) return { repo:rp.repo, prod:rp.prod, nombre:rp.nombre, error:'tiene más de cien cambios abiertos y no los enseño a medias', prs:[] };
+    const reUrl = new RegExp('^https://github\\.com/' + rp.repo.replace(/[.]/g, '\\.') + '/pull/(\\d+)$');
+    const prs = r.prs.slice(0, 100).map(p => {
+      const u = p && typeof p.url === 'string' && p.url.match(reUrl);
+      if (!u || !Number.isInteger(p.n) || +u[1] !== p.n || !ESTADOS_PUB.includes(p.estado) || !esIso(p.creado)) return null;
+      return { n:p.n, url:p.url, titulo:tPub(p.titulo, 160) || '—', creado:p.creado, listoDesde:esIso(p.listoDesde) ? p.listoDesde : null,
+        frenoCuando:esIso(p.frenoCuando) ? p.frenoCuando : null, borrador:!!p.borrador, estado:p.estado, motivo:tPub(p.motivo, 240) };
+    });
+    if (prs.some(p => !p)) return { repo:rp.repo, prod:rp.prod, nombre:rp.nombre, error:'algún cambio escrito no tiene la forma que debe', prs:[] };
+    return { repo:rp.repo, prod:rp.prod, nombre:rp.nombre, error:'', prs };
+  });
+  let panel = null;
+  if (j.panel && typeof j.panel === 'object'){
+    const pn = j.panel, hex = s => typeof s === 'string' && /^[0-9a-f]{7,40}$/.test(s);
+    const reUrlP = /^https:\/\/github\.com\/momoia-share\/momoia-panel\/(pull\/\d+|commit\/[0-9a-f]{7,40})$/;
+    if (pn.error) panel = { error:tPub(pn.error, 240) || 'no se pudo saber', cambios:[] };
+    else if (!hex(pn.servida) || !Array.isArray(pn.cambios)) panel = { error:'lo escrito no tiene la forma que debe', cambios:[] };
+    else {
+      const cambios = pn.cambios.slice(0, 100).map(c => c && hex(c.sha) && typeof c.url === 'string' && reUrlP.test(c.url) && esIso(c.cuando) ? { sha:c.sha, titulo:tPub(c.titulo, 160) || '—', url:c.url, cuando:c.cuando } : null);
+      panel = cambios.some(c => !c) ? { error:'algún cambio escrito no tiene la forma que debe', cambios:[] } : { servida:pn.servida, main:hex(pn.main) ? pn.main : null, cambios, mas:Number.isInteger(pn.mas) && pn.mas > 0 ? pn.mas : 0, error:'' };
+    }
+  }
+  const unaPausa = p => p && REPOS_PUB.some(r => r.prod === p.prod) && diaReal(p.hasta) ? { prod:p.prod, hasta:p.hasta, salvo:salvoPausa(p.salvo), motivo:tPub(p.motivo, 200),
+    quien:Object.prototype.hasOwnProperty.call(QUIEN_PAUSA, p.quien) ? p.quien : null, como:p.como === 'acorto' ? 'acorto' : p.como === 'quito' ? 'quito' : null, cuando:esIso(p.cuando) ? p.cuando : null } : null;
+  const pausas = (Array.isArray(j.pausas) ? j.pausas : []).slice(0, 20).map(unaPausa).filter(Boolean);
+  const quitadas = (Array.isArray(j.quitadas) ? j.quitadas : []).slice(0, 20).map(unaPausa).filter(Boolean);
+  return { leido:j.leido, repos, panel, pausas, quitadas };
+}
+/* La salida del freno del centro (antes-de-fusionar.mjs, un solo PR) → si da verde, si tiene ✋ y desde cuándo, y
+   sus 🔴. Solo vale si llegó al final (su última línea): una salida cortada no dice nada. Pura. */
+export function leerFreno(salida, codigo){
+  const t = String(salida || '');
+  const fin = /✅ Sin 🟠\/🔴 abiertos: se puede fusionar\.|🔴 No fusiones: mira lo de arriba\./.test(t);
+  const lineas = t.split('\n');
+  const rojos = lineas.map(l => l.match(/^\s+🔴\s+(.+)$/u)).filter(Boolean).map(x => x[1].trim());
+  const ok = lineas.map(l => l.match(/✋ de este PR con .*\(.*?(\d{4}-\d{2}-\d{2})\)\s*$/u)).filter(Boolean).pop();
+  const soloDocs = /✅ solo documentos \(\.md\)/.test(t);
+  if (!fin) return { sabido:false, motivo:'el freno se cortó antes de acabar' };
+  const verde = codigo === 0 && !rojos.length;
+  const sinOk = rojos.some(r => /no hay «✋ Listo para publicar»|ninguno nombra este PR/.test(r));
+  const noPudo = rojos.length > 0 && rojos.every(r => /^no pude\b/i.test(r));
+  if (!verde && noPudo) return { sabido:false, motivo:'el freno no pudo mirar: ' + motivoFreno(rojos[0]) };
+  /* Lo que para de verdad primero; lo que no pudo mirar, detrás. */
+  const orden = rojos.filter(r => !/^no pude\b/i.test(r)).concat(rojos.filter(r => /^no pude\b/i.test(r)));
+  return { sabido:true, verde, sinOk, soloDocs, okDesde:ok ? ok[1] : null, rojos:orden.slice(0, 5) };
+}
+/* Lo que dice el freno, en palabras de Jota (nada de commits, rutas ni órdenes: regla del centro, «corto y
+   sencillo»). Lo que no se conoce, una frase general: el detalle está en el cambio. Pura. */
+const MOTIVOS_FRENO = [
+  [/no se ha compilado como en el deploy|no pude mirar si compila/i, 'falta comprobar que se monta igual que al publicar'],
+  [/sello del revisor|sin el sello|sello de Fable|el sello/i, 'falta la revisión, sellada sobre lo último que se cambió'],
+  [/escrito después del ✋/i, 'el revisor encontró algo después del visto bueno y está sin arreglar'],
+  [/REPETIDO/, 'es un fallo que vuelve y no nombra su tarea de la causa de raíz'],
+  [/no a main/i, 'va encima de otro cambio que aún no está publicado'],
+  [/migraci/i, 'choca con la base de datos de otro cambio sin publicar'],
+  [/pruebas va por delante/i, 'no pude mirar la base de pruebas'],
+  [/Resuelve/, 'el visto bueno no dice qué arregla del tablero'],
+  [/publicado con fallo/i, 'su tarea tiene un fallo publicado y el cambio no dice arreglarlo'],
+  [/Mismo fallo en otros sitios/i, 'el visto bueno no dice si se miró el mismo fallo en otros sitios'],
+  [/abiertos: ninguno/i, 'el visto bueno no dice que esté todo arreglado'],
+  [/no pude leer/i, 'no pude leerlo entero en GitHub']
+];
+export function motivoFreno(r){
+  const m = MOTIVOS_FRENO.find(x => x[0].test(String(r || '')));
+  return m ? m[1] : 'el freno encontró algo (el detalle está en el cambio)';
+}
+/* Las pausas de cada producto: comentarios en TAREA_PUBLICAR con `<!-- pausa {…} -->` (fuera de bloques de código),
+   de una sesión, del panel o de una persona (no de Codex). La última de cada producto manda; una con «hasta» ya
+   pasado no para nada (así se quita: otra con la fecha de ayer). hoy: «AAAA-MM-DD» de Madrid. Pura. */
+export function leerPausas(coms, hoy){
+  const ult = {};
+  (coms || []).slice().sort((a, b) => Date.parse(cuandoCom(a)) - Date.parse(cuandoCom(b))).forEach(c => {
+    /* Codex nunca pone ni quita una pausa, lleve o no también la marca de sesión (R2-H7). */
+    if (origen(c) === 'codex' || /<!--\s*codex\s*-->/.test(String(c && c.body || ''))) return;
+    const re = /<!--\s*pausa\s+(\{[^\n]*?\})\s*-->/g; let m;
+    const b = sinCodigo(c.body);
+    while ((m = re.exec(b))){
+      let j; try { j = JSON.parse(m[1]); } catch (_) { continue; }
+      if (!j || !REPOS_PUB.some(r => r.prod === j.prod) || !diaReal(j.hasta)) continue;
+      ult[j.prod] = { prod:j.prod, hasta:j.hasta, salvo:salvoPausa(j.salvo), motivo:tPub(j.motivo, 200), quien:origen(c), cuando:cuandoCom(c) || null };
+    }
+  });
+  return Object.values(ult).filter(p => p.hasta >= hoy);
+}
+/* Las pausas que se quitaron o se acortaron: se enseña quién y cuándo, porque quitar una pausa abre la tanda (revisores
+   de la #31, R2-H7 y R4 a R7). Arreglado caso a caso, oscilaba; ahora va por una regla, y la prueba es una tabla con
+   todos los casos que salieron:
+   · una pausa escrita con una fecha ya pasada (por el día de Madrid) es «quitar»: deja rastro si había habido pausa, y
+     nunca lo borra (quitarla dos veces, o la segunda con otra fecha pasada, sigue diciendo quién);
+   · una pausa que se escribe sin otra en vigor empieza de nuevo: borra el rastro (se puso, no se quitó);
+   · una que se escribe con otra en vigor y acaba antes que la más larga de esa racha, la acorta (deja rastro); si
+     alcanza o pasa a la más larga, lo borra.
+   Sale cuando la pausa ya no vale, durante una semana desde que se escribió o desde que se abrió la tanda, lo último.
+   Editar o borrar un comentario viejo no deja rastro aquí (LOGICA §24). Pura. */
+const diaMadrid = ts => new Intl.DateTimeFormat('en-CA', { timeZone:'Europe/Madrid', year:'numeric', month:'2-digit', day:'2-digit' }).format(new Date(ts));
+export function pausasQuitadas(coms, hoy){
+  const vivas = new Set(leerPausas(coms, hoy).map(p => p.prod));
+  const lim = Date.parse(hoy + 'T00:00:00Z') - 7 * 864e5, ult = {}, mayor = {}, q = {};
+  (coms || []).slice().sort((a, b) => Date.parse(cuandoCom(a)) - Date.parse(cuandoCom(b))).forEach(c => {
+    for (const p of leerPausas([c], '0000-00-00')){
+      const dia = p.cuando ? diaMadrid(p.cuando) : '', l = ult[p.prod];
+      if (!dia) continue;
+      /* «Quitar» solo cuenta si había una pausa en vigor ese día; si no (acabó sola, o ya estaba quitada), no cambia nada:
+         el rastro sigue siendo de quien la quitó primero (R8). */
+      if (p.hasta < dia){ if (mayor[p.prod] && l && l.hasta >= dia) q[p.prod] = Object.assign({}, p, { como:'quito' }); }
+      else if (!(l && l.hasta >= dia)){ mayor[p.prod] = p; q[p.prod] = null; }
+      else if (p.hasta >= mayor[p.prod].hasta){ mayor[p.prod] = p; q[p.prod] = null; }
+      /* Cada recorte nuevo (acaba antes que el anterior) es el rastro; alargarla sin llegar a la más larga lo conserva
+         y solo cambia hasta cuándo (R8, R9). */
+      else q[p.prod] = q[p.prod] && q[p.prod].como === 'acorto' && p.hasta >= q[p.prod].hasta ? Object.assign({}, q[p.prod], { hasta:p.hasta }) : Object.assign({}, p, { como:'acorto' });
+      ult[p.prod] = p;
+    }
+  });
+  const desde = p => Math.max(Date.parse(p.cuando), Date.parse(p.hasta + 'T00:00:00Z') + 864e5);
+  return Object.values(q).filter(x => x && !vivas.has(x.prod) && desde(x) >= lim);
+}
+/* Qué dice el ✋ que es (la línea «Listo para publicar: …» del último comentario que la lleva, fuera de código). */
+export function tituloDeOk(coms){
+  /* Solo la forma del contrato («✋ **Listo para publicar:** qué es», al principio de la línea y con los dos puntos):
+     otras formas («Listo para publicar · PR #210», «… cuando Jota lo pruebe») no dicen qué es, y se usa el título
+     del cambio. Del último ✋ que la tenga. */
+  const RE = /^\s*(?:[-*>]\s*)*(?:✋\uFE0F?\s*)?(?:\*\*|__)?Listo para publicar\s*(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(.+)$/;
+  const l = (coms || []).map(c => ({ c, x:sinCodigo(c.body).replace(/<!--[\s\S]*?-->/g, '').split('\n').map(y => y.match(RE)).filter(Boolean).pop() })).filter(o => o.x);
+  if (!l.length) return null;
+  const v = l.sort((a, b) => Date.parse(cuandoCom(a.c)) - Date.parse(cuandoCom(b.c))).pop().x[1].replace(/\*\*|__/g, '').trim();
+  return v ? tPub(v, 160) : null;
+}
+/* Un cambio abierto → su estado, con lo que se sabe de él. pr: el de la API de GitHub (number, title, body, draft,
+   head.ref, created_at, html_url). Pura. */
+export function clasificarPR(pr, o){
+  const ref = String(pr.head && pr.head.ref || '');
+  const base = { n:pr.number, url:pr.html_url, titulo:tPub(o.tituloOk || pr.title, 160), creado:pr.created_at, borrador:!!pr.draft, listoDesde:null };
+  if ((ref.startsWith('claude/noche-') || ref.startsWith('claude/hazla-')) && !o.recogido) return Object.assign(base, { estado:'noche', motivo:'lo dejó el turno de noche o «Hazla ya» y nadie lo ha recogido' });
+  if (/\bno (publicar|fusionar)\b/i.test(pr.title + '\n' + (pr.body || '').split('\n').slice(0, 5).join('\n'))) return Object.assign(base, { estado:'parado', motivo:'el propio cambio dice que no se publique' });
+  /* «salvo» por palabras enteras: «tpv» no cuadra con «MomoTPV» ni «ión» con «impresión» (R5). */
+  const pausa = (o.pausas || []).find(p => p.prod === o.prod && !p.salvo.some(s => palabraEn(norm(pr.title), norm(s))));
+  if (pausa) return Object.assign(base, { estado:'pausa', motivo:'parado hasta el ' + (+pausa.hasta.slice(8)) + ' de ' + MESES_L[+pausa.hasta.slice(5, 7) - 1] + (pausa.motivo ? ': ' + pausa.motivo : '') });
+  if (pr.draft) return Object.assign(base, { estado:'marcha', motivo:'en borrador' });
+  const f = o.freno;
+  if (!f || !f.sabido) return Object.assign(base, { estado:'nose', motivo:f ? f.motivo : (o.sinFreno || 'el freno aún no se ha pasado') });
+  if (f.verde) return Object.assign(base, { estado:'listo', listoDesde:f.okDesde ? f.okDesde + 'T12:00:00Z' : null, frenoCuando:o.frenoCuando || null, motivo:f.soloDocs ? 'solo documentos: no necesita visto bueno' : '' });
+  if (f.sinOk) return Object.assign(base, { estado:'marcha', motivo:'' });
+  /* Cada cosa que lo para, una vez y en palabras de Jota (como mucho tres). */
+  const ms = f.rojos.map(motivoFreno).filter((x, k, l) => l.indexOf(x) === k).slice(0, 3);
+  return Object.assign(base, { estado:'freno', motivo:ms.join('; ') || 'el freno no da verde' });
+}
+/* Las funciones de MomoCheck por redesplegar, de la salud (#734): su línea, o lo que no se sabe. Pura. */
+/* Cuántos entrarían en la tanda, y si eso es todo lo que hay o hay cosas que no se saben (revisores de la #31: R1-H2 y
+   R2-H2). Lo usan la sección y su tarjeta, para que digan lo mismo. Un «nada listo» solo si se leyó todo y el freno
+   contestó en todo: si no, cifra null («—») y el motivo, o «al menos N». Pura. */
+export function cuentaPublicar(e){
+  if (!e) return { listos:null, cifra:null, sabido:false, nose:0, mal:[], marcha:0, espera:0, motivo:'' };
+  let listos = 0, nose = 0, marcha = 0, espera = 0;
+  const mal = e.repos.filter(r => r.error).map(r => r.nombre);
+  e.repos.forEach(r => r.prs.forEach(p => { const g = GRUPO_PUB[p.estado]; if (p.estado === 'listo') listos++; else if (g === 'marcha') marcha++; else espera++; if (p.estado === 'nose') nose++; }));
+  const partes = [];
+  if (nose) partes.push(nose === 1 ? 'de un cambio no sé si el freno lo deja pasar' : 'de ' + nose + ' cambios no sé si el freno los deja pasar');
+  if (mal.length) partes.push((mal.length === 1 ? mal[0] + ' no se pudo leer' : mal.slice(0, -1).join(', ') + ' y ' + mal[mal.length - 1] + ' no se pudieron leer'));
+  const sabido = !partes.length;
+  return { listos, cifra:sabido || listos ? listos : null, sabido, nose, mal, marcha, espera, motivo:partes.join('; ') };
+}
+/* Lo que espera el OK de Jota (17-dic): cada cambio que el freno da por listo en «Por publicar» (la #951), una vez, con
+   las tareas abiertas que se sabe que arregla: las que cita su título («#958») y las que lo enlazan en su «✋ Listo para
+   publicar» (o.okPr: número → enlace del cambio, de leerEsperaOk). Sin lo del Mac, ningún OK y el motivo (o.motivo): la
+   lista no está completa, nunca vacía callada. También el motivo si de algún cambio no se sabe (cuentaPublicar). Pura.
+   o: { abiertas:Set de números, okPr:Map, motivo }. */
+export function okDeLoListo(e, o){
+  if (!e) return { items:[], motivo:o.motivo || 'qué cambios están listos para publicar' };
+  const items = [];
+  e.repos.forEach(r => r.prs.forEach(p => {
+    if (p.estado !== 'listo') return;
+    const ts = new Set();
+    (String(p.titulo).match(/#\d{2,5}\b/g) || []).forEach(x => { const n = +x.slice(1); if (o.abiertas.has(n)) ts.add(n); });
+    (o.okPr || new Map()).forEach((url, n) => { if (url === p.url && o.abiertas.has(n)) ts.add(n); });
+    items.push({ pr:{ repo:r.repo, prod:r.prod, nombre:r.nombre, n:p.n, url:p.url, titulo:p.titulo, listoDesde:p.listoDesde }, tareas:[...ts].sort((a, b) => a - b) });
+  }));
+  items.sort((a, b) => Date.parse(a.pr.listoDesde || 0) - Date.parse(b.pr.listoDesde || 0));
+  const k = cuentaPublicar(e);
+  /* Lo del Mac de hace más de dos horas (revisor R1-H7): lo de entonces sale, pero puede faltar lo de ahora. */
+  const viejo = o.ahora != null && Date.parse(e.leido) < +o.ahora - 2 * 3600000;
+  return { items, motivo:!k.sabido ? 'si hay más cambios listos para publicar (' + k.motivo + ')' : viejo ? 'si hay más cambios listos para publicar ahora (el Mac lo miró hace más de dos horas)' : null };
+}
+/* Lo fusionado y sin publicar que se sabe (del panel y de las funciones de MomoCheck): null si falta una parte, nunca
+   una cifra a medias (R1-H3). */
+export function fusionadosPublicar(e, fun){
+  if (!e || !e.panel || e.panel.error || !fun || !fun.sabido) return null;
+  return e.panel.cambios.length + (e.panel.mas || 0) + (fun.pendiente ? 1 : 0);
+}
+export function funcionesMomoCheck(salud){
+  if (!salud) return { sabido:false, texto:'— No sé si hay funciones de MomoCheck por redesplegar: aún no he leído la salud.' };
+  const l = salud.lineas.find(x => x.producto === 'momocheck' && /funciones desplegadas/i.test(x.texto));
+  if (!l) return { sabido:false, texto:'— No sé si hay funciones de MomoCheck por redesplegar: la salud no lo trae' + (salud.fallos.length ? ' (' + salud.fallos[0].replace(/\.$/, '') + ').' : '.') };
+  const t = l.texto.replace(/^momocheck\s*·\s*/i, '').replace(/\s*·\s*\d+(?:[.,]\d+)?\s*(?:s|ms|min)\s*$/, '');
+  if (/no pude mirar/i.test(t)) return { sabido:false, texto:'— No sé si hay funciones de MomoCheck por redesplegar: ' + t.replace(/^funciones desplegadas:\s*/i, '') };
+  if (l.estado === 'ok') return { sabido:true, pendiente:false, texto:t };
+  return { sabido:true, pendiente:true, texto:t, cuando:salud.leido };
 }
 
 /* ---------- Informes: las tareas programadas y lo que proponen (4-dic) ----------
@@ -1886,70 +1879,6 @@ export function productoMayor(nums, prodDe){
   return orden[0];
 }
 
-/* ---------- la racha de los lunes ----------
-   Semanas seguidas con la hoja de la semana hecha. La hoja de una semana es la última que se creó esa semana
-   (lunes a domingo, hora de Madrid): `hoja.mjs crear` cierra la anterior como «sustituida», así que estar
-   cerrada no dice nada; lo que cuenta es lo que marcó Jota. Hecha = todos sus recados marcados.
-   - La semana en curso, si aún no está hecha, no cuenta ni rompe.
-   - Una semana pasada sin hacer (o sin hoja) gasta el comodín de su mes (el del lunes de esa semana) y no
-     rompe la racha; si ya se gastó, la racha vuelve a 0.
-   - Se cuenta desde la semana de la primera hoja que hay en el tablero: antes no había hojas (no se inventan).
-   hojas: [{ n, creada:ms, total, hechos }]; total o hechos en null = no se pudo leer: entonces no se cuenta. */
-export function lunesMadrid(ms){
-  const p = enMadrid(ms), d = new Date(Date.UTC(p.y, p.mo, p.d));
-  d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7);
-  return d.toISOString().slice(0, 10);
-}
-/* La semana de una hoja: la de su lunes; una hecha en sábado o domingo es para la semana que empieza (la cita
-   es los lunes, pero una sesión puede dejarla preparada el fin de semana; revisor, 6-dic). */
-export function semanaHoja(ms){
-  const p = enMadrid(ms), l = lunesMadrid(ms);
-  if (p.sem !== 0 && p.sem !== 6) return l;
-  const d = new Date(l + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 7);
-  return d.toISOString().slice(0, 10);
-}
-export function rachaLunes(hojas, ahora){
-  /* Una tarea que se llama «La hoja» pero no trae la hoja (total en null) no es una hoja: no cuenta, y se dice. */
-  const todas = (hojas || []).filter(h => h && Number.isFinite(h.creada));
-  const noLeidas = todas.filter(h => h.total == null).map(h => h.n), l = todas.filter(h => h.total != null);
-  if (!l.length) return { ok:false, motivo:'todavía no hay ninguna hoja en el tablero' + (noLeidas.length ? ' que yo sepa leer' : '') };
-  /* Lo marcado de una hoja que sí es hoja, si no se pudo leer, no se adivina. */
-  const mala = l.find(h => h.hechos == null);
-  if (mala) return { ok:false, motivo:'no he podido leer lo que marcaste en la hoja ' + mala.n };
-  const porSem = new Map();
-  l.forEach(h => { const k = semanaHoja(h.creada), ya = porSem.get(k); if (!ya || h.n > ya.n) porSem.set(k, h); });
-  const inicio = Array.from(porSem.keys()).sort()[0], hoyL = lunesMadrid(ahora);
-  const semanas = [], comodin = new Set();
-  let racha = 0, mejor = 0;
-  for (let d = new Date(inicio + 'T00:00:00Z'), k = 0; k < 600; k++, d.setUTCDate(d.getUTCDate() + 7)){
-    const lunes = d.toISOString().slice(0, 10); if (lunes > hoyL) break;
-    const h = porSem.get(lunes) || null, hecha = !!(h && h.total > 0 && h.hechos >= h.total);
-    let estado;
-    if (hecha){ estado = 'hecha'; racha++; }
-    else if (lunes === hoyL) estado = 'curso';
-    else if (!comodin.has(lunes.slice(0, 7))){ estado = 'comodin'; comodin.add(lunes.slice(0, 7)); }
-    else { estado = 'fallo'; racha = 0; }
-    mejor = Math.max(mejor, racha);
-    semanas.push({ lunes, estado, hoja:h ? h.n : null, total:h ? h.total : null, hechos:h ? h.hechos : null });
-  }
-  return { ok:true, inicio, semanas, racha, mejor, mesComodin:+hoyL.slice(5, 7) - 1, comodinLibre:!comodin.has(hoyL.slice(0, 7)), noLeidas };
-}
-/* Las hojas del tablero (abiertas y cerradas), con sus comentarios, en una sola consulta al buscador. */
-/* Por páginas de 50 (el buscador también trae las que solo nombran «la hoja»): el cursor va escrito en la
-   consulta, sin variables, como las demás del buscador. */
-export function consultaHojas(repo, cursor){
-  return '{h:search(query:"repo:' + repo + ' is:issue in:title \\"La hoja\\"",type:ISSUE,first:50' + (cursor ? ',after:' + JSON.stringify(String(cursor)) : '') + '){issueCount pageInfo{hasNextPage endCursor} nodes{... on Issue{number title body createdAt comments(last:100){totalCount nodes{body createdAt author{login}}}}}}}';
-}
-/* De lo que contesta el buscador, solo las hojas, con lo que marcó Jota. Una con más de 100 comentarios no se
-   puede leer entera por aquí: va con hechos en null (y quien llama la lee aparte o dice que no lo sabe). */
-export function hojasDeBusqueda(nodes){
-  return (nodes || []).filter(i => i && String(i.title || '').startsWith(TITULO_HOJA)).map(i => {
-    const h = leerHoja(i.body), est = i.comments && i.comments.totalCount <= 100 ? estadoHoja(i.comments.nodes) : null;
-    const ids = h ? h.bloques.flatMap(b => b.items.map(x => x.id)) : null;
-    return { n:i.number, creada:Date.parse(i.createdAt), total:ids ? ids.length : null, hechos:ids && est ? ids.filter(id => est[id] && est[id].hecho).length : null, ids };
-  });
-}
-
 /* ================= días de trabajo (Jota, 6-dic) =================
    «Solo se trabaja de lunes a viernes. Lo que hago fuera de esos días es porque quiero… Y los festivos nacionales
    también». Y el mismo día: «añade los días de Murcia». Un día de trabajo es de lunes a viernes y no es fiesta en
@@ -2036,22 +1965,43 @@ export function aniosSinFestivos(desde, hasta){
    Jota: lo suyo le llegaba por siete sitios (la hoja del lunes, el panel, el resumen del viernes, tareas abiertas
    para que las viera, el chat…). Ahora «Te toca» es LA lista, y se calcula de las etiquetas, no de que una sesión
    se acuerde de escribirlo en otro sitio:
-   - «✋ espera tu OK» (sin «✅ publicado»): dar el OK, en la sesión principal;
+   - «✋ espera tu OK» (sin «✅ publicado»), con su cambio listo en «Por publicar»: dar el OK, en la sesión de su producto;
    - «🗳️ para decidir»: decidir;
    - «espera: jota»: un recado (lo que dice su «👉 Tú»);
    - «espera: cacharro»: algo que necesita un aparato;
    y, fuera de las etiquetas, las propuestas de un informe por contestar y lo que Claude te contestó (lo pone app.js:
    salen de otras lecturas). Así las rutinas no tienen que abrir tareas con «espera: jota» para sus informes.
    Puro: recibe la tarea ya leída (tareaDeIssue con su `resumen`) y no inventa nada. */
-export const TIPOS_TOCA = ['decidir', 'ok', 'visita', 'recado', 'aparato', 'informe', 'claude'];
-export const NOMBRE_TOCA = { decidir:'Contestar', ok:'Dar tu OK para publicar', visita:'En la visita a la asesoría', recado:'Recados', aparato:'Con el móvil o un aparato', informe:'Contestar un informe', claude:'Lo que te contestó Claude' };
+export const TIPOS_TOCA = ['decidir', 'ok', 'visita', 'recado', 'aparato', 'informe'];
+export const NOMBRE_TOCA = { decidir:'Contestar', ok:'Dar tu OK para publicar', visita:'En la visita a la asesoría', recado:'Recados', aparato:'Con el móvil o un aparato', informe:'Contestar un informe' };
+/* «Algún día» (17-dic, revisor R1-H1): lo que lleva más de DIAS_QUIETA días ESPERANDO A JOTA (desde que se le puso
+   «espera: jota» o «para decidir», la última vez), plegado al final de «Te toca». Si no se sabe desde cuándo espera
+   (aún no se ha leído), no se pliega: mejor de más arriba que escondido. Sin esa fecha en el tablero (una de
+   «espera: cacharro», o una etiqueta de hace mucho), cuenta desde que se abrió. Nunca se pliega lo urgente, lo
+   publicado con fallo, un fallo que vuelve, lo que se aplica solo ni lo que tiene fecha en menos de una semana.
+   `i`: la tarea leída (esperaDesde, decidirDesde, created_at); `fecha`: su fecha efectiva (Date o null). Pura. */
+export const DIAS_QUIETA = 30;
+export function esperaDesdeDe(i){
+  if (!i || (i.esperaDesde === undefined && i.decidirDesde === undefined)) return null;
+  const ds = [i.decidirDesde, i.esperaDesde].filter(Boolean).map(Date.parse).filter(x => !isNaN(x));
+  const d = ds.length ? Math.max(...ds) : Date.parse(i.created_at);
+  return isNaN(d) ? null : d;
+}
+export function vaAlgunDia(t, i, hoy, fecha){
+  if (!t || t.urgencia === 'urgente' || t.conFallo || t.vuelve || t.aplicaSola) return false;
+  const h = +hoy;
+  if (fecha && Math.round((+fecha - h) / 864e5) <= 7) return false;
+  const d = esperaDesdeDe(i);
+  return d != null && (h - d) / 864e5 > DIAS_QUIETA;
+}
 const SIN_LISTA = ['foco', 'ideas', 'desbloquea'];
 /* ¿El resumen pide algo a Jota? «👉 Tú: nada…» no pide nada; sin «Tú», tampoco se sabe que pida algo. */
 export function pideAlgo(r){ return !!(r && typeof r.tu === 'string' && r.tu.trim() && r.tuTipo !== 'nada'); }
-export function queTeToca(t){
+/* `listo`: si tiene un cambio listo en «Por publicar» (17-dic). El OK sale de ahí, no de la etiqueta ✋, que las sesiones
+   ponen y quitan a mano: un arreglo listo sin ✋ te toca, y un ✋ con el cambio parado no. */
+export function queTeToca(t, listo){
   if (!t || t.hecha || t.cerrada || SIN_LISTA.includes(t.tipo)) return null;
-  const e = t.etiquetas || [];
-  if (e.includes(ETQ.esperaOk) && !e.includes(ETQ.publicado)) return 'ok';
+  if (listo === true) return 'ok';
   if (t.decidir) return 'decidir';
   if (t.espera === 'jota') return 'recado';
   if (t.espera === 'cacharro') return 'aparato';
@@ -2060,24 +2010,27 @@ export function queTeToca(t){
 /* Lo que va arriba de cada tarea, esté donde esté (Jota, 9-dic: «cuando entro, lo mismo una no tiene resumen; otra me
    dice que conteste y no hay preguntas, eso no puede ser»). Tres casos, y nada adivinado:
    - `tuyo`: te toca, y `texto` es lo que dice su «Tú» (de una sesión, tal cual).
-   - `otro`: no te toca nada; `motivo` es 'claude' (la está haciendo), 'espera' (con `quien`) o 'nadie'.
+   - `otro`: no te toca nada; `motivo` es 'contestada', 'ok-no-listo', 'espera' (con `quien`) o 'nadie'.
    - `mal`: no se explica bien (`texto`, en llano). Lo arregla una sesión; a Jota no le cuenta como suya.
    Si trae preguntas marcadas o ficha: `t.conPreguntas` (de su texto, al leerla; lo mismo en la lista, la ficha y el
-   vigía, revisor 9-dic) o `cuerpo.pregunta`. Sin saberlo (undefined), no se mira. `ya`: { contestada, lunes, claude },
-   lo que el panel sabe de los comentarios: ya contestaste, la apartaste para el lunes o la está haciendo Claude. */
-export function estadoTuyo(t, cuerpo, ya){
+   vigía, revisor 9-dic) o `cuerpo.pregunta`. Sin saberlo (undefined), no se mira. `ya`: { contestada, lunes },
+   lo que el panel sabe de los comentarios: ya contestaste o la apartaste para el lunes. Que una sesión esté con ella
+   («🚀 en marcha») no la quita de lo tuyo (17-dic): la lista, la barra y la campana dicen lo mismo. */
+export function estadoTuyo(t, cuerpo, ya, listo){
   if (!t || t.hecha || t.cerrada || SIN_LISTA.includes(t.tipo)) return null;
-  const r = t.resumen, k = queTeToca(t), tu = pideAlgo(r) ? String(r.tu).trim() : null, y = ya || {};
+  const r = t.resumen, k = queTeToca(t, listo), tu = pideAlgo(r) ? String(r.tu).trim() : null, y = ya || {};
+  const e = t.etiquetas || [], pideOk = e.includes(ETQ.esperaOk) && !e.includes(ETQ.publicado);
   const preg = cuerpo && typeof cuerpo.pregunta === 'boolean' ? cuerpo.pregunta : t.conPreguntas;
   if (r === undefined) return null; /* no se ha leído su texto: no se dice nada */
-  if (y.claude || t.enMarcha) return { estado:'otro', motivo:'claude' };
   if (k && y.contestada) return { estado:'otro', motivo:'contestada' };
-  if (k === 'ok') return { estado:'tuyo', texto:tu || 'dar el OK para publicar, en la sesión principal.' };
+  if (k === 'ok') return { estado:'tuyo', texto:tu || 'dar el OK para publicar, en la sesión de su producto.' };
   if (k){
     if (!tu) return { estado:'mal', texto:r ? 'Dice que te toca, pero no dice qué tienes que hacer.' : 'Dice que te toca, pero no tiene resumen: no dice qué tienes que hacer.' };
     if (preg === false && (k === 'decidir' || r.tuTipo === 'decidir')) return { estado:'mal', texto:'Te pide que contestes, pero no trae las preguntas.' };
     return { estado:'tuyo', texto:tu };
   }
+  /* Pide tu OK, pero su cambio no está listo (o no se sabe): aún no te toca. */
+  if (pideOk) return { estado:'otro', motivo:'ok-no-listo' };
   if (tu) return { estado:'mal', texto:'Su resumen te pide algo, pero sus etiquetas dicen que no te toca.' };
   if (t.hazla) return { estado:'otro', motivo:'pedida' };
   if (t.espera && t.espera !== 'jota') return { estado:'otro', motivo:'espera', quien:t.espera };

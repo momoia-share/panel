@@ -3,7 +3,7 @@
      no deja hablar con nadie más).
    - Una lista que no se pudo traer entera es un error, nunca una lista a medias (regla 3: como
      `scripts/gh-paginas.sh` del centro). */
-import { REPO, DUENO, NOMBRE_REPO, TAREA_APARATOS, TAREA_VISTOS, TAREA_SESIONES, TAREA_SALUD, TAREA_INFORMES, etiquetasApunte, etiquetasAgente, etiquetasPropuesta, consultaSemanas, consultaPedidos, consultaHojas, ETQ, publicadasDesde } from './modelo.js';
+import { REPO, DUENO, NOMBRE_REPO, TAREA_APARATOS, TAREA_VISTOS, TAREA_SESIONES, TAREA_SALUD, TAREA_INFORMES, TAREA_PUBLICAR, etiquetasApunte, etiquetasPropuesta, consultaSemanas, ETQ, publicadasDesde } from './modelo.js';
 
 const API = 'https://api.github.com';
 
@@ -181,8 +181,6 @@ export function crearTablero(llave){
       if (!t) return Promise.reject(new ErrorTablero('datos', 'No hay nada que apuntar.'));
       return pedir(base + '/issues', { method:'POST', body:{ title:t.slice(0, 200), body:String(texto || ''), labels:etiquetasApunte(producto) } });
     },
-    /* Un encargo a un agente: una tarea con `🤖 agente` (y nada más); `🚀 hazla ya` lo pone el panel después (una sola pasada de la rutina, 3-dic). */
-    lanzarAgente:(titulo, texto) => pedir(base + '/issues', { method:'POST', body:{ title:String(titulo).slice(0, 200), body:String(texto || ''), labels:etiquetasAgente() } }),
     /* Una propuesta de un informe que Jota pasa al foco o como urgente (Informes, 4-dic): sus etiquetas salen
        de etiquetasPropuesta (urgencia, producto, talla y «sin ti»; nunca «hazla ya» ni «agente»). */
     proponer:(titulo, texto, propuesta, urgente) => pedir(base + '/issues', { method:'POST', body:{ title:String(titulo).slice(0, 200), body:String(texto || ''), labels:etiquetasPropuesta(propuesta, urgente) } }),
@@ -193,33 +191,11 @@ export function crearTablero(llave){
        cuyo texto cambia el panel: el número va fijo aquí, no se le puede pasar otro. */
     aparatos:() => pedir(base + '/issues/' + TAREA_APARATOS),
     cambiarAparatos:texto => pedir(base + '/issues/' + TAREA_APARATOS, { method:'PATCH', body:{ body:String(texto) } }),
-    /* Lo que Jota ya vio en la campana (otra tarea cerrada): la segunda y última tarea cuyo texto
-       reescribe el panel, también con el número fijo. */
     /* Lo que entra y sale cada semana: todas las cuentas en una sola consulta al buscador. */
     semanas:async (semanas) => {
       const r = await pedir('/graphql', { method:'POST', body:{ query:consultaSemanas(REPO, semanas) } });
       if (!r || r.errors || !r.data) throw new ErrorTablero('otro', 'El buscador del tablero no ha contestado bien.');
       return r.data;
-    },
-    /* Las hojas de la semana, abiertas y cerradas, con sus comentarios (la racha de los lunes, 6-dic). Todas o
-       error: si faltara una página, faltaría alguna semana. El buscador no da más de 1.000. */
-    hojas:async () => {
-      let l = [], cursor = null;
-      for (let k = 0; k < 20; k++){
-        const r = await pedir('/graphql', { method:'POST', body:{ query:consultaHojas(REPO, cursor) } });
-        if (!r || r.errors || !r.data || !r.data.h) throw new ErrorTablero('otro', 'El buscador del tablero no ha contestado bien.');
-        l = l.concat(r.data.h.nodes);
-        if (!r.data.h.pageInfo.hasNextPage) return l;
-        cursor = r.data.h.pageInfo.endCursor;
-      }
-      throw new ErrorTablero('otro', 'El buscador encuentra más de 1.000 tareas con «La hoja» y no puedo mirarlas todas.');
-    },
-    /* Lo pedido a Claude estos días: las tareas con la nota «Hazla ya» del panel y los agentes (3-dic). */
-    pedidos:async (desde) => {
-      const r = await pedir('/graphql', { method:'POST', body:{ query:consultaPedidos(REPO, desde) } });
-      if (!r || r.errors || !r.data || !r.data.p || !r.data.a) throw new ErrorTablero('otro', 'El buscador del tablero no ha contestado bien.');
-      if (r.data.p.issueCount > 50 || r.data.a.issueCount > 50) throw new ErrorTablero('otro', 'Hay más de 50 encargos estos días y solo sé leer 50.');
-      return r.data.p.nodes.concat(r.data.a.nodes);
     },
     /* Lo publicado desde una fecha (5-dic, #794): las tareas que llevan «✅ publicado» y se movieron desde
        entonces, con la historia de sus etiquetas. Si la etiqueta aún no existe en el tablero, { existe:false }:
@@ -238,6 +214,8 @@ export function crearTablero(llave){
     sesiones:() => pedir(base + '/issues/' + TAREA_SESIONES),
     /* La salud de cada producto (la escribe el Mac; el panel solo la lee). */
     salud:() => pedir(base + '/issues/' + TAREA_SALUD),
+    /* Lo que queda por publicar de cada producto (lo escribe el Mac con su gh; el panel solo lo lee). */
+    porPublicar:() => pedir(base + '/issues/' + TAREA_PUBLICAR),
     /* El diario de las tareas programadas (#779): lo escriben las rutinas; el panel solo lo lee. Entero
        desde una fecha, o error (nunca la mitad: un rastro que falta pintaría en rojo lo que sí corrió). */
     rastros:desde => todas(base + '/issues/' + TAREA_INFORMES + '/comments?since=' + encodeURIComponent(desde)),
