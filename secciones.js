@@ -18,7 +18,7 @@ import { ACCIONES_PROPUESTA, CAJON_PROPUESTA, ETQ, FESTIVOS, NOMBRE_TOCA, PRODUC
   grupoToca, ingresosDe, leerEsperaOk, leerEstadoSesiones, leerInformeSEO, leerPortada, leerPropuestas, leerRastro, leerRespuestas, leerResumen, leerRetoquesSEO, leerSalud, leerVistos, lineasConTarea, noCuadra, ordenDesbloqueo, ordenarToca, pasoCorto,
   publicadosConFallo, puedeUrgente, queTeToca, rutinasEnRojo, semanasAtras, serieSemanas, sinFormato, tareaDeIssue,
   textoCajonPropuesta, textoCierreInforme, textoMirarSalud, textoRespuesta, textoTareaPropuesta,
-  textoTareaSalud, tituloDeApunte, tituloPropuesta, todasContestadas, visitaDesde, leerPublicar, funcionesMomoCheck, cuentaPublicar, fusionadosPublicar, GRUPO_PUB } from './modelo.js';
+  textoTareaSalud, tituloDeApunte, tituloPropuesta, todasContestadas, visitaDesde, leerPublicar, funcionesMomoCheck, cuentaPublicar, fusionadosPublicar, GRUPO_PUB, tituloLlano, avisoPub } from './modelo.js';
 import { AFECTA, PEDIDAS, anotarMio, cargarDetalle, pintarDetalle, sinHacerHTML, sinHacerSemana } from './ficha.js';
 import { movimientoLottie } from './lottie.js';
 import { FOCO, PUB_PROD, SECCION_PROD, esProducto, secDeProd } from './app.js';
@@ -141,7 +141,7 @@ function queHacer(it){
   if (it.tipo === 'aparato') return tu || 'Necesita un aparato (su resumen no dice cuál)';
   return tu || '— (no dice qué hace falta: una sesión tiene que ponerlo)';
 }
-function tituloItem(it){ return it.t ? it.t.t : it.tipo === 'informe' ? 'Informe: ' + it.nombre : it.pr ? it.pr.titulo : 'La tarea ' + it.n; }
+function tituloItem(it){ return it.t ? it.t.t : it.tipo === 'informe' ? 'Informe: ' + it.nombre : it.pr ? tituloLlano(it.pr.titulo) : 'La tarea ' + it.n; }
 /* «la sesión de MomoCheck», «la sesión del panel», «la sesión de la web»: donde se da el OK de cada cambio. */
 function sesionDe(nombre){ var m = String(nombre || '').match(/^(El|La) (.+)$/); return m ? 'la sesión ' + (m[1] === 'El' ? 'del ' : 'de la ') + m[2] : 'la sesión de ' + (nombre || 'su producto'); }
 function productoItem(it){
@@ -152,7 +152,7 @@ function filaToca(it){
   var p = productoItem(it), f = it.t && it.fecha ? estadoFecha(it.t) : null;
   /* Un cambio listo que no nombra ninguna tarea abierta se abre en GitHub, donde está. */
   var abrir = it.t ? '<button type="button" data-tarea="' + it.n + '">' + tituloT(it.t) + '</button>' : it.tipo === 'informe' ? '<button type="button" data-inf-abrir="' + it.n + '">' + esc(tituloItem(it)) + '</button>' : '<a href="' + esc(it.pr.url) + '" target="_blank" rel="noopener noreferrer">' + esc(tituloItem(it)) + '</a>';
-  var mas = it.tipo === 'ok' ? '<span class="ped-linea">' + (it.t ? 'El cambio: ' + esc(it.pr.titulo) : 'No nombra ninguna tarea abierta') + (it.otras && it.otras.length ? ' · también ' + it.otras.map(function(nn){ return '<button type="button" data-tarea="' + nn + '">' + nn + '</button>'; }).join(', ') : '') + '</span>' : '';
+  var mas = it.tipo === 'ok' ? '<span class="ped-linea">' + (it.t ? 'El cambio: ' + esc(tituloLlano(it.pr.titulo)) : 'No nombra ninguna tarea abierta') + (it.otras && it.otras.length ? ' · también ' + it.otras.map(function(nn){ return '<button type="button" data-tarea="' + nn + '">' + nn + '</button>'; }).join(', ') : '') + '</span>' : '';
   return '<div class="fila toca-fila"' + (it.t ? ' data-vt="t-' + it.n + '"' : '') + '><span class="punto-color" style="--c:' + (p ? colorP(p.id) : 'var(--suave)') + '"></span><span class="f-n">' + (it.n || '') + '</span>' +
     '<span class="f-t">' + abrir + '<span class="ped-linea"><b>Te toca:</b> ' + esc(queHacer(it)) + '</span>' + mas + '</span>' +
     '<span class="f-der">' + (f ? '<span class="chip' + (f.tarde ? ' tarde' : '') + '">' + esc(f.txt) + '</span>' : '') + '</span></div>';
@@ -362,11 +362,12 @@ function pubDeProducto(pid){
   var e = PUB.estado, repos = PUB_PROD[pid] || [];
   if (!e) return { listos:null, html:'<p class="hoja-aviso">— No sé qué tiene por publicar: ' + esc(PUB.error || 'aún lo leo') + '.</p>' };
   var rs = e.repos.filter(function(rp){ return repos.indexOf(rp.prod) >= 0; }), mal = rs.filter(function(rp){ return rp.error; });
-  var listos = [], marcha = 0;
-  rs.forEach(function(rp){ rp.prs.forEach(function(x){ if (x.estado === 'listo') listos.push(filaPub(rp, x, true)); else if (GRUPO_PUB[x.estado] === 'marcha') marcha++; }); });
+  var listos = [], conOk = [], marcha = 0;
+  rs.forEach(function(rp){ rp.prs.forEach(function(x){ if (x.estado === 'listo') listos.push(filaPub(rp, x, true)); else if (x.estado === 'programado') conOk.push(filaPub(rp, x, true)); else if (GRUPO_PUB[x.estado] === 'marcha') marcha++; }); });
   var nose = rs.some(function(rp){ return rp.prs.some(function(x){ return x.estado === 'nose'; }); });
   return { listos:mal.length || nose ? (listos.length || null) : listos.length,
-    html:(listos.length ? '<div class="filas">' + listos.join('') + '</div>' : '') +
+    html:(conOk.length ? '<p class="pub-et"><b>Con tu OK</b> · ' + conOk.length + ' <span>Ya lo aprobaste</span></p><div class="filas">' + conOk.join('') + '</div>' : '') +
+      (listos.length ? (conOk.length ? '<p class="pub-et"><b>Espera tu OK</b> · ' + listos.length + '</p>' : '') + '<div class="filas">' + listos.join('') + '</div>' : '') +
       mal.map(function(rp){ return '<p class="hoja-aviso">— No sé qué tiene ' + esc(rp.nombre) + ' por publicar: ' + esc(rp.error) + '.</p>'; }).join('') +
       (nose ? '<p class="hoja-aviso">— De algún cambio no sé si el freno lo deja pasar.</p>' : '') +
       (!listos.length && !mal.length && !nose ? '<p class="th-nota">Nada listo para la tanda.' + (marcha ? ' ' + marcha + (marcha === 1 ? ' cambio abierto, en marcha.' : ' cambios abiertos, en marcha.') : '') + '</p>' : marcha ? '<p class="th-nota">Y ' + marcha + (marcha === 1 ? ' cambio abierto, en marcha.' : ' cambios abiertos, en marcha.') + '</p>' : '') };
@@ -1357,7 +1358,7 @@ async function leerPublicarPanel(forzar){
   if (ruta.sec === 'publicar' || ruta.sec === 'todo' || esProducto(ruta.sec)) refrescarSeccion(); /* lo listo es lo que espera tu OK */
   pintarPila();
 }
-var PUB_GRUPOS = [['marcha', 'En marcha', 'Abiertos sin visto bueno, en borrador o con algo que los para'], ['fusionado', 'Fusionado y sin publicar', 'Ya está en el código, pero aún no lo ve nadie'], ['espera', 'Esperando', 'Lo del turno de noche sin recoger y lo parado a propósito']];
+var PUB_GRUPOS = [['programado', 'Con tu OK', 'Ya lo aprobaste: sale solo a las 4:00 o lo publica el centro'], ['listo', 'Espera tu OK', 'Listo, el freno en verde y sin chocar con lo publicado: nada lo para'], ['marcha', 'En marcha', 'Abiertos sin visto bueno, en borrador o con algo que los para'], ['fusionado', 'Fusionado y sin publicar', 'Ya está en el código, pero aún no lo ve nadie'], ['espera', 'Esperando', 'Lo del turno de noche sin recoger y lo parado a propósito']];
 function colorPub(prod){ return PROD[prod] ? colorP(prod) : prod === 'web' ? colorP('negocio') : 'var(--suave)'; }
 /* «Desde cuándo»: el día y, si pasa de uno, cuántos días lleva. */
 function desdePub(ts){
@@ -1365,44 +1366,68 @@ function desdePub(ts){
   var d = new Date(ts), dia = new Date(d.getFullYear(), d.getMonth(), d.getDate()), k = Math.round((HOY - dia) / DIA);
   return 'desde ' + (k <= 0 ? 'hoy' : k === 1 ? 'ayer' : 'el ' + fmtCorta(dia) + ' (' + k + ' días)');
 }
-var TXT_PUB = { listo:'', marcha:'', freno:'Tiene visto bueno, pero el freno lo para', nose:'No sé si el freno lo deja pasar', noche:'Del turno de noche', parado:'Parado a propósito', pausa:'Producto en pausa' };
+/* Qué tareas completa (Jota, 19-dic): la línea «Resuelve:» de su visto bueno, con el título de cada tarea y su enlace,
+   que se abre dentro del panel (el clic de a[data-ref]). Lo que no se sabe, se dice. */
+function tituloRef(n){
+  var i = ISSUES.get(n), c = !i && CERRADAS.get(n);
+  return i ? tareaDeIssue(i).t : c ? tareaDeIssue(c).t : null;
+}
+function resuelvePub(p){
+  var conOk = p.estado === 'programado' || p.estado === 'listo';
+  if (p.resuelveSinLeer) return '<span class="pub-resuelve">— Aún no sé qué tareas completa: el Mac lo mira a la forma de antes.</span>';
+  if (!p.resuelve) return conOk ? '<span class="pub-resuelve">— No sé qué tareas completa: su visto bueno no lo dice en el cambio.</span>' : '';
+  if (!p.resuelve.length) return '<span class="pub-resuelve">' + (p.resuelveNada && !p.resuelveDuda ? 'No completa ninguna tarea del tablero.' : '— No sé leer qué tareas dice que completa.') + '</span>';
+  return '<span class="pub-resuelve" data-pub-resuelve><b>Completa:</b> ' + p.resuelve.map(function(x){
+    /* Por su título llano, sin el número (Jota, 19-dic); sin título a mano, se dice. */
+    var t = tituloRef(x.n);
+    return '<a href="' + TABLERO(x.n) + '" target="_blank" rel="noopener noreferrer" data-ref="' + x.n + '">' + esc(t ? tituloLlano(t) : 'una tarea que no tengo a mano') + '</a>' +
+      (x.trozos.length ? ' <span class="pub-trozo">(solo «' + esc(x.trozos.join('», «')) + '»)</span>' : ' <span class="pub-trozo">(entera)</span>');
+  }).join(' · ') + (p.resuelveDuda ? ' · — y algo que no sé leer' : '') + '</span>';
+}
+var TXT_PUB = { programado:'', listo:'', marcha:'', freno:'Tiene visto bueno, pero el freno lo para', nose:'No sé si el freno lo deja pasar', noche:'Del turno de noche', parado:'Parado a propósito', pausa:'Producto en pausa' };
 function filaPub(r, p, conProd){
-  var desde = p.estado === 'listo' && p.listoDesde ? 'listo ' + desdePub(p.listoDesde) : 'abierto ' + desdePub(p.creado);
+  /* El rojo, con la hora de ahora (avisoPub): lo que no salió a las 4:00 se dice aunque el Mac no haya vuelto a mirar. */
+  var rojo = PUB.estado ? avisoPub(p, r.prod, Date.parse(PUB.estado.leido), Date.now()) : p.aviso;
+  var desde = p.estado === 'programado' ? 'con tu OK ' + desdePub(p.okCuando) : p.estado === 'listo' && p.listoDesde ? 'listo ' + desdePub(p.listoDesde) : 'abierto ' + desdePub(p.creado);
   var linea = [desde];
   if (p.estado === 'listo') linea.push('el freno, en verde ' + (p.frenoCuando ? esc(haceTxt(p.frenoCuando)) : '(no sé cuándo)'));
-  if (TXT_PUB[p.estado]) linea.push('<b>' + esc(TXT_PUB[p.estado]) + ':</b> ' + esc(p.motivo || '—'));
+  if (p.estado === 'programado') linea.push('<b>' + esc(p.motivo || '—') + '</b>');
+  else if (TXT_PUB[p.estado]) linea.push('<b>' + esc(TXT_PUB[p.estado]) + ':</b> ' + esc(p.motivo || '—'));
   else if (p.motivo) linea.push(esc(p.motivo));
-  return '<div class="fila pub-fila pub-' + p.estado + '" data-pub-fila="' + esc(r.prod + '#' + p.n) + '" data-pub-prod="' + esc(r.prod) + '"><span class="punto-color" style="--c:' + colorPub(r.prod) + '"></span>' +
-    '<span class="f-t"><a href="' + esc(p.url) + '" target="_blank" rel="noopener noreferrer">' + esc(p.titulo) + '</a><span class="ped-linea">' + linea.join(' · ') + '</span></span>' +
+  /* Lo que hará que no salga (el OK de otro código, la marca de las 4:00 sin OK, algo programado que no salió), en rojo. */
+  var aviso = rojo ? '<span class="pub-aviso" data-pub-aviso>' + esc(rojo.charAt(0).toUpperCase() + rojo.slice(1)) + '.</span>' : '';
+  return '<div class="fila pub-fila pub-' + p.estado + (rojo ? ' pub-con-aviso' : '') + '" data-pub-fila="' + esc(r.prod + '#' + p.n) + '" data-pub-prod="' + esc(r.prod) + '"><span class="punto-color" style="--c:' + colorPub(r.prod) + '"></span>' +
+    '<span class="f-t"><a href="' + esc(p.url) + '" target="_blank" rel="noopener noreferrer">' + esc(tituloLlano(p.titulo)) + '</a><span class="ped-linea">' + linea.join(' · ') + '</span>' + aviso + resuelvePub(p) + '</span>' +
     (conProd ? '<span class="f-der"><span class="chip">' + esc(r.nombre) + '</span></span>' : '') + '</div>';
 }
 function filaFusionado(clave, prod, titulo, url, linea){
   return '<div class="fila pub-fila pub-fusionado" data-pub-fila="' + esc(clave) + '" data-pub-prod="' + esc(prod) + '"><span class="punto-color" style="--c:' + colorPub(prod) + '"></span>' +
-    '<span class="f-t">' + (url ? '<a href="' + esc(url) + '"' + (url.charAt(0) === '#' ? '' : ' target="_blank" rel="noopener noreferrer"') + '>' + esc(titulo) + '</a>' : '<b>' + esc(titulo) + '</b>') + '<span class="ped-linea">' + linea + '</span></span></div>';
+    '<span class="f-t">' + (url ? '<a href="' + esc(url) + '"' + (url.charAt(0) === '#' ? '' : ' target="_blank" rel="noopener noreferrer"') + '>' + esc(tituloLlano(titulo)) + '</a>' : '<b>' + esc(tituloLlano(titulo)) + '</b>') + '<span class="ped-linea">' + linea + '</span></span></div>';
 }
 function seccionPublicar(r){
   var e = PUB.estado, listo = !!((e || PUB.error) && (SAL.estado || SAL.error));
   r.titulo = 'Por publicar';
-  r.sub = 'Lo que queda por publicar de cada producto. Arriba, lo que entraría en la tanda con tu OK. Aquí solo se ve: el OK se lo das a la sesión de cada producto.';
+  r.sub = 'Lo que queda por publicar, producto por producto: lo que ya tiene tu OK y sale solo, lo que espera tu OK y lo que aún se hace. Aquí solo se ve: el OK se lo das al centro.';
   r.despues = function(){ leerPublicarPanel(); leerSaludPanel(); };
   if (!e){
     r.cuentas = cuenta(null, 'listos para la tanda', 'pb1');
     r.cuerpo = '<div id="publicar-cuerpo" data-listo="' + (PUB.error ? 1 : 0) + '">' + (PUB.error ? '<div class="vacio">' + momo('var(--lima)', 44, { vivo:false, estado:'falta' }) + '<span>— No sé qué queda por publicar: ' + esc(PUB.error) + '</span></div>' : '<p class="th-nota cargando">Leyendo lo que dejó el Mac…</p>') + '</div>';
     return;
   }
-  var todos = [], k = cuentaPublicar(e);
-  e.repos.forEach(function(rp){ rp.prs.forEach(function(p){ if (GRUPO_PUB[p.estado] === 'listo') todos.push({ r:rp, p:p }); }); });
-  todos.sort(function(a, b){ return Date.parse(a.p.listoDesde || a.p.creado) - Date.parse(b.p.listoDesde || b.p.creado); });
+  var k = cuentaPublicar(e, Date.now()), avisos = k.rojos;
   var fun = SAL.estado ? funcionesMomoCheck(SAL.estado) : SAL.error ? { sabido:false, texto:'— No sé si hay funciones de MomoCheck por redesplegar: no he podido leer la salud (' + SAL.error + ').' } : null;
   var fusion = fusionadosPublicar(e, fun);
-  r.cuentas = cuenta(k.cifra, (k.sabido ? (k.listos === 1 ? 'listo para la tanda' : 'listos para la tanda') : k.listos ? 'listos, como poco' : 'listos: no lo sé todo'), 'pb1') + cuenta(k.marcha, 'en marcha', 'pb2') + cuenta(fusion, 'sin publicar del panel y MomoCheck', 'pb3') + cuenta(k.espera, 'esperando', 'pb4');
+  r.cuentas = cuenta(k.programados, k.mal.length ? 'con tu OK, como poco' : 'con tu OK, por salir', 'pb5') + cuenta(k.cifra, (k.sabido ? (k.listos === 1 ? 'listo para la tanda' : 'listos para la tanda') : k.listos ? 'listos, como poco' : 'listos: no lo sé todo'), 'pb1') + cuenta(k.marcha, 'en marcha', 'pb2') + cuenta(fusion, 'sin publicar del panel y MomoCheck', 'pb3') + cuenta(k.espera, 'esperando', 'pb4');
   var cab = '<p class="th-nota' + (viejoPub(e) ? ' pub-viejo' : '') + '">' + avisoViejoPub(e) + '</p>';
   var duda = k.sabido ? '' : '<p class="hoja-aviso" data-pub-duda>— Puede haber más listos: ' + esc(k.motivo) + '.</p>';
-  var arriba = '<section class="grupo pub-tanda" data-pub-grupo="listo"><div class="grupo-cab"><h2>Entraría con tu OK</h2><span class="cnt mono">' + (k.cifra == null ? '—' : k.cifra) + '</span><span class="nota">Listo y el freno en verde: nada lo para</span></div>' +
-    (todos.length ? '<div class="filas">' + todos.map(function(x){ return filaPub(x.r, x.p, true); }).join('') + '</div>' + duda : k.sabido ? vacioNv('Nada está listo para la tanda ahora mismo.') : '<div class="vacio">' + momo('var(--lima)', 40, { vivo:false, estado:'falta' }) + '<span>— No sé si hay algo listo: ' + esc(k.motivo) + '.</span></div>') + '</section>';
+  /* Arriba, solo lo que no se ve de un vistazo en cada producto: si algo no saldrá, y si nada espera tu OK (o no se sabe).
+     Lo de cada cambio va en su producto (Jota, 19-dic: «de cada producto»). */
+  var arriba = (avisos ? '<p class="hoja-aviso pub-aviso-cab" data-pub-avisos>' + (avisos === 1 ? 'Un cambio tiene algo en rojo' : avisos + ' cambios tienen algo en rojo') + ': no saldrá como esperas. Lo pone debajo de cada uno.</p>' : '') +
+    (k.listos ? duda : k.sabido ? vacioNv('Nada está listo para la tanda ahora mismo.') : '<div class="vacio">' + momo('var(--lima)', 40, { vivo:false, estado:'falta' }) + '<span>— No sé si hay algo listo: ' + esc(k.motivo) + '.</span></div>');
   var porProd = e.repos.map(function(rp){
-    var g = { marcha:[], fusionado:[], espera:[] };
-    rp.prs.forEach(function(p){ var k = GRUPO_PUB[p.estado]; if (k !== 'listo') g[k].push(filaPub(rp, p, false)); });
+    var g = { programado:[], listo:[], marcha:[], fusionado:[], espera:[] };
+    var orden = rp.prs.slice().sort(function(a, b){ return Date.parse(a.okCuando || a.listoDesde || a.creado) - Date.parse(b.okCuando || b.listoDesde || b.creado); });
+    orden.forEach(function(p){ g[GRUPO_PUB[p.estado]].push(filaPub(rp, p, false)); });
     var notas = [];
     if (rp.prod === 'panel'){
       if (!e.panel || e.panel.error) notas.push('— No sé qué hay fusionado y sin publicar: ' + (e.panel ? e.panel.error : 'el Mac no lo ha escrito') + '.');
@@ -1415,7 +1440,7 @@ function seccionPublicar(r){
       else if (fun.pendiente) g.fusionado.push(filaFusionado('momocheck@funciones', 'momocheck', 'Funciones por redesplegar', '#tarea-' + TAREA_SALUD, 'desde — (la salud dice que faltan, no desde cuándo) · ' + esc(fun.texto) + ' · lo vio ' + esc(haceTxt(fun.cuando))));
       else if (!fun.sabido) notas.push(fun.texto);
     }
-    var hay = g.marcha.length + g.fusionado.length + g.espera.length;
+    var hay = g.programado.length + g.listo.length + g.marcha.length + g.fusionado.length + g.espera.length;
     var cuerpo = rp.error ? '<p class="hoja-aviso">— No sé qué tiene por publicar: ' + esc(rp.error) + '.</p>' :
       PUB_GRUPOS.map(function(x){ return g[x[0]].length ? '<div class="pub-grupo" data-pub-grupo="' + x[0] + '"><p class="pub-et"><b>' + esc(x[1]) + '</b> · ' + g[x[0]].length + ' <span>' + esc(x[2]) + '</span></p><div class="filas">' + g[x[0]].join('') + '</div></div>' : ''; }).join('') +
       (hay ? '' : '<p class="th-nota">Nada más abierto.</p>');
@@ -1430,7 +1455,7 @@ function seccionPublicar(r){
       cuerpo + notas.map(function(t){ return '<p class="hoja-aviso">' + esc(t) + '</p>'; }).join('') + '</section>';
   }).join('');
   r.cuerpo = '<div id="publicar-cuerpo" data-listo="' + (listo ? 1 : 0) + '">' + cab + arriba + porProd +
-    '<p class="th-nota">Lo fusionado y sin publicar solo lo sé del panel y de las funciones de MomoCheck: de MomoTPV, MomoDoc, la web y el centro, todavía no lo sé leer. «Listo» quiere decir que el freno de la sesión principal da verde: lleva su visto bueno, su revisión, y nada lo para.</p></div>';
+    '<p class="th-nota">Lo fusionado y sin publicar solo lo sé del panel y de las funciones de MomoCheck: de MomoTPV, MomoDoc, la web y el centro, todavía no lo sé leer. «Listo» quiere decir que el freno de la sesión principal da verde: lleva su visto bueno, su revisión, no choca con lo publicado y nada lo para. «Con tu OK» es lo que ya aprobaste para su último cambio: lo de MomoTPV sale solo a las 4:00 si lleva su marca; lo demás lo publica el centro.</p></div>';
 }
 
 /* ================= la campana (Jota, 2-dic: «las notificaciones son un caos») =================

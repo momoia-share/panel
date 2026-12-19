@@ -530,7 +530,7 @@ function porFecha(l){ return l.slice().sort(function(a, b){ return a.f.d - b.f.d
    Lo declara cada sección, y la guarda 20 exige que lo diga (#953). Los productos van por su aviso. */
 var SECC = {
   todo:{ nombre:'Te toca', c:'var(--papel)', s:'var(--texto)', ico:'bandeja', pend:false },
-  publicar:{ nombre:'Por publicar', c:'var(--papel)', s:'var(--texto)', ico:'caja', pend:function(r){ return r.num > 0; } },
+  publicar:{ nombre:'Por publicar', c:'var(--papel)', s:'var(--texto)', ico:'caja', pend:function(r){ return r.num > 0 || r.pubRojos > 0 || r.pubProg > 0; } },
   vamos:{ nombre:'Cómo vamos', c:'var(--lima)', s:'var(--sobre-lima)', ico:'diana', pend:function(){ return true; } },
   avisos:{ nombre:'La campana', c:'var(--hueco)', s:'var(--texto)', ico:'campana', pend:false }
 };
@@ -1107,12 +1107,15 @@ function datosTarjeta(id){
   if (id === 'todo'){ var lt = listaToca(); r.num = lt.items.length; r.unidad = lt.completa ? '' : '+'; r.todoDuda = !lt.completa; r.mas = lt.items[0] ? 'Arriba: ' + esc(tituloItem(lt.items[0])) : lt.completa ? 'Nada te toca ahora mismo.' : '— Aún no sé ' + esc(lt.faltan[0]); r.pi = 'Una sola lista'; r.pd = lt.algun.length ? lt.algun.length + ' para algún día' : ''; }
   if (id === 'publicar'){
     /* La misma cuenta que la sección (cuentaPublicar): «—» si no se sabe todo, nunca «nada listo» (R1-H2, R2-H2). */
-    var pe = PUB.estado, pk = cuentaPublicar(pe), pl = pk.listos;
+    var pe = PUB.estado, pk = cuentaPublicar(pe, Date.now()), pl = pk.listos;
+    /* Lo que ya tiene tu OK y lo que está en rojo también cuentan en la portada (revisor R1-H1, 🔁 #953). */
+    r.pubRojos = pk.rojos || 0; r.pubProg = pk.programados || 0;
     /* Con algo sin saber, la cifra lleva «+» también en grande (R6: decía «2» exacto encima de «2+»). */
     r.num = pk.cifra; r.unidad = pk.cifra != null && pe && !pk.sabido ? '+' : ''; r.pubDuda = !!pe && !pk.sabido; r.pubViejo = viejoPub(pe) ? viejoCortoPub(pe.leido) : ''; r.ariaMas = (r.pubDuda ? (r.num > 0 ? 'como poco: ' : 'no sé si hay algo listo: ') + pk.motivo : '') + (r.pubViejo ? (r.pubDuda ? '; ' : '') + 'lo miró el Mac ' + haceTxt(pe.leido) : '');
     r.mas = pe ? (viejoPub(pe) ? 'Lo miró el Mac ' + esc(haceTxt(pe.leido)) + ': ' : '') + (pl ? pl + (pl === 1 ? ' entraría' : ' entrarían') + ' en la tanda con tu OK' + (pk.sabido ? '' : ', como poco') : pk.sabido ? 'Nada listo para la tanda' : '— No sé si hay algo listo') +
+      (r.pubProg ? ' · ' + r.pubProg + ' con tu OK' : '') + (r.pubRojos ? ' · <b>' + r.pubRojos + ' en rojo</b>' : '') +
       ' · ' + (pk.marcha + pk.espera) + ' más abiertos' + (pk.sabido ? '' : ' · ' + esc(pk.motivo)) : (PUB.error ? 'No sé qué queda: ' + esc(PUB.error) : 'Leyendo lo que dejó el Mac…');
-    r.pi = 'Para la tanda'; r.pd = 'El OK, en la sesión de cada producto';
+    r.pi = 'Para la tanda'; r.pd = 'El OK, en el centro';
   }
   return r;
 }
@@ -1257,6 +1260,9 @@ function avisoBaldosa(id, r){
   if (id === 'todo'){ if (!(r.num > 0)) return null; var kt = r.num + (r.todoDuda ? '+' : ''); return { k:kt, txt:kt + (r.num === 1 && !r.todoDuda ? ' te toca' : ' te tocan'), prisa:false }; }
   /* Como la tarjeta del Mac: «como poco» si algo no se sabe, y «de hace…» si lo del Mac es viejo (revisor, segunda pasada).
      La franja es estrecha: la duda va en la cifra («2+») y lo viejo sustituye a «listos» («2 de ayer»); a 320 px no cabe más. */
+  /* Lo rojo primero y en rojo (no saldrá como esperas); si no, lo listo; si no, lo que ya tiene tu OK. */
+  if (id === 'publicar' && r.pubRojos > 0) return { k:r.pubRojos, txt:r.pubRojos + ' en rojo', prisa:true };
+  if (id === 'publicar' && !(r.num > 0) && r.pubProg > 0) return { k:r.pubProg, txt:r.pubProg + ' con tu OK', prisa:false };
   if (id === 'publicar'){ if (!(r.num > 0)) return null; var kp = r.num + (r.pubDuda ? '+' : ''); return { k:kp, txt:kp + ' ' + (r.pubViejo ? 'de ' + r.pubViejo : r.num === 1 && !r.pubDuda ? 'listo' : 'listos'), prisa:false }; }
   if (id === 'vamos'){
     if (r.infRojos > 0) return { k:r.infRojos, txt:r.infRojos + ' en rojo', prisa:true };

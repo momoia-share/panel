@@ -1347,6 +1347,13 @@ details.comentario>.texto-md{padding:0 12px 12px;border-top:1.5px dashed var(--h
 .pub-fila .f-t a{font-weight:700;overflow-wrap:anywhere}
 .pub-fila.pub-listo{box-shadow:inset 6px 0 0 var(--lima);padding-left:18px}
 .pub-fila.pub-freno,.pub-fila.pub-nose{box-shadow:inset 6px 0 0 var(--tarde-texto);padding-left:18px}
+.pub-fila.pub-programado{box-shadow:inset 6px 0 0 var(--lima);padding-left:18px}
+.pub-fila.pub-con-aviso{box-shadow:inset 6px 0 0 var(--fallo);padding-left:18px}
+.pub-aviso,.pub-resuelve{display:block;margin-top:4px;font-size:13px;overflow-wrap:anywhere}
+.pub-aviso{color:var(--fallo);font-weight:700}
+.pub-resuelve a{font-weight:600}
+.pub-trozo{color:var(--suave)}
+.pub-aviso-cab{border-left-color:var(--fallo);background:color-mix(in srgb,var(--fallo) 12%,var(--papel))}
 .pub-grupo{margin-top:10px}
 .pub-et{margin:14px 0 6px;font-size:14px}
 .pub-et span{color:var(--suave)}

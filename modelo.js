@@ -1309,9 +1309,10 @@ export const REPOS_PUB = [
   { repo:'momoia-share/momoia-panel', prod:'panel', nombre:'El panel' },
   { repo:'momoia-share/momoia', prod:'centro', nombre:'El centro' }
 ];
-export const ESTADOS_PUB = ['listo', 'marcha', 'freno', 'nose', 'noche', 'parado', 'pausa'];
-/* El grupo en que sale cada estado: lo que va en la tanda, lo que se está haciendo y lo que espera. */
-export const GRUPO_PUB = { listo:'listo', marcha:'marcha', freno:'marcha', nose:'marcha', noche:'espera', parado:'espera', pausa:'espera' };
+export const ESTADOS_PUB = ['programado', 'listo', 'marcha', 'freno', 'nose', 'noche', 'parado', 'pausa'];
+/* El grupo en que sale cada estado: lo que ya tiene el OK de Jota (19-dic), lo que va en la tanda, lo que se está
+   haciendo y lo que espera. */
+export const GRUPO_PUB = { programado:'programado', listo:'listo', marcha:'marcha', freno:'marcha', nose:'marcha', noche:'espera', parado:'espera', pausa:'espera' };
 const RE_PUBLICAR = /<!--\s*por-publicar\s+(\{[^\n]*\})\s*-->/;
 /* Un día que existe («2026-13-45» no: R2-H7). */
 /* Las palabras de «salvo»: de tres letras o más (una «a» suelta dejaría pasar todo y la cabecera diría «En pausa»). */
@@ -1336,6 +1337,9 @@ export function leerPublicar(body){
   if (!m) return null;
   let j; try { j = JSON.parse(m[1]); } catch (_) { return null; }
   if (!j || !esIso(j.leido) || !Array.isArray(j.repos)) return null;
+  /* La forma de antes del 19-dic (versión 1) no dice si choca, si tiene tu OK ni qué completa: eso no se sabe, y un
+     «listo» de entonces no se da por listo (revisor R1-H4: el panel publicado con el vigía aún sin reinstalar). */
+  const nueva = j.version >= 2;
   const repos = REPOS_PUB.map(rp => {
     const r = j.repos.find(x => x && x.repo === rp.repo);
     if (!r) return { repo:rp.repo, prod:rp.prod, nombre:rp.nombre, error:'el Mac no lo ha escrito', prs:[] };
@@ -1347,8 +1351,17 @@ export function leerPublicar(body){
     const prs = r.prs.slice(0, 100).map(p => {
       const u = p && typeof p.url === 'string' && p.url.match(reUrl);
       if (!u || !Number.isInteger(p.n) || +u[1] !== p.n || !ESTADOS_PUB.includes(p.estado) || !esIso(p.creado)) return null;
-      return { n:p.n, url:p.url, titulo:tPub(p.titulo, 160) || '—', creado:p.creado, listoDesde:esIso(p.listoDesde) ? p.listoDesde : null,
-        frenoCuando:esIso(p.frenoCuando) ? p.frenoCuando : null, borrador:!!p.borrador, estado:p.estado, motivo:tPub(p.motivo, 240) };
+      /* Lo del 19-dic: el OK de Jota (vale para el último commit, o viejo), la marca de las 4:00, si choca con main y qué
+         tareas completa. Lo que no tiene la forma que debe se dice como no sabido, nunca se inventa (resuelve: null). */
+      const res = Array.isArray(p.resuelve) ? p.resuelve.slice(0, 30).map(x => x && Number.isInteger(x.n) && x.n > 0 && x.n < 1e5 ? { n:x.n, trozos:(Array.isArray(x.trozos) ? x.trozos : []).slice(0, 4).map(t => tPub(t, 80)).filter(Boolean) } : null) : null;
+      const x = { n:p.n, url:p.url, titulo:tPub(p.titulo, 160) || '—', creado:p.creado, listoDesde:esIso(p.listoDesde) ? p.listoDesde : null,
+        frenoCuando:esIso(p.frenoCuando) ? p.frenoCuando : null, borrador:!!p.borrador, estado:p.estado, motivo:tPub(p.motivo, 240),
+        ok:p.ok === 'vale' || p.ok === 'viejo' ? p.ok : null, okCuando:esIso(p.okCuando) ? p.okCuando : null, luna:p.luna === true,
+        choca:p.choca === true ? true : p.choca === false ? false : null, aviso:tPub(p.aviso, 400),
+        resuelve:res && !res.some(y => !y) ? res : null, resuelveNada:p.resuelveNada === true, resuelveDuda:p.resuelveDuda === true || (Array.isArray(p.resuelve) && p.resuelve.length > 30),
+        resuelveSinLeer:!nueva };
+      if (!nueva && (x.estado === 'listo' || x.estado === 'programado')) Object.assign(x, { estado:'nose', motivo:'el Mac aún lo mira a la forma de antes: no sé si choca con lo publicado ni si ya tiene tu OK' });
+      return x;
     });
     if (prs.some(p => !p)) return { repo:rp.repo, prod:rp.prod, nombre:rp.nombre, error:'algún cambio escrito no tiene la forma que debe', prs:[] };
     return { repo:rp.repo, prod:rp.prod, nombre:rp.nombre, error:'', prs };
@@ -1459,21 +1472,127 @@ export function pausasQuitadas(coms, hoy){
   return Object.values(q).filter(x => x && !vivas.has(x.prod) && desde(x) >= lim);
 }
 /* Qué dice el ✋ que es (la línea «Listo para publicar: …» del último comentario que la lleva, fuera de código). */
+/* Solo la forma del contrato («✋ **Listo para publicar:** qué es», al principio de la línea y con los dos puntos):
+   otras formas («Listo para publicar · PR #210», «… cuando Jota lo pruebe») no dicen qué es, y se usa el título
+   del cambio. Del último ✋ que la tenga: { c (el comentario), texto (fuera de código y sin marcas), t (qué es) }. */
+const RE_OK_TIT = /^\s*(?:[-*>]\s*)*(?:✋\uFE0F?\s*)?(?:\*\*|__)?Listo para publicar\s*(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(.+)$/;
+function ultimoOk(coms){
+  const l = (coms || []).map(c => { const texto = sinCodigo(c.body).replace(/<!--[\s\S]*?-->/g, ''); return { c, texto, x:texto.split('\n').map(y => y.match(RE_OK_TIT)).filter(Boolean).pop() }; }).filter(o => o.x);
+  return l.length ? l.sort((a, b) => Date.parse(cuandoCom(a.c)) - Date.parse(cuandoCom(b.c))).pop() : null;
+}
 export function tituloDeOk(coms){
-  /* Solo la forma del contrato («✋ **Listo para publicar:** qué es», al principio de la línea y con los dos puntos):
-     otras formas («Listo para publicar · PR #210», «… cuando Jota lo pruebe») no dicen qué es, y se usa el título
-     del cambio. Del último ✋ que la tenga. */
-  const RE = /^\s*(?:[-*>]\s*)*(?:✋\uFE0F?\s*)?(?:\*\*|__)?Listo para publicar\s*(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(.+)$/;
-  const l = (coms || []).map(c => ({ c, x:sinCodigo(c.body).replace(/<!--[\s\S]*?-->/g, '').split('\n').map(y => y.match(RE)).filter(Boolean).pop() })).filter(o => o.x);
-  if (!l.length) return null;
-  const v = l.sort((a, b) => Date.parse(cuandoCom(a.c)) - Date.parse(cuandoCom(b.c))).pop().x[1].replace(/\*\*|__/g, '').trim();
+  const u = ultimoOk(coms);
+  const v = u && u.x[1].replace(/\*\*|__/g, '').trim();
   return v ? tPub(v, 160) : null;
+}
+/* Qué tareas completa el cambio (Jota, 19-dic): la línea «**Resuelve:** #n «trozo» · #m entera» del mismo ✋ (la forma,
+   en cierre-comun.md §G del centro; el freno la comprueba y publicado.mjs marca sus casillas al publicar). Devuelve
+   { items:[{ n, trozos:[…] }] (sin trozos: la tarea entera), nada (dice «nada del tablero»), duda (alguna parte no se
+   sabe leer) }, o null si el ✋ no la lleva. Pura. */
+export function resuelveDeOk(coms){
+  const u = ultimoOk(coms);
+  const m = u && u.texto.match(/^[^\n]*?resuelve:\s*(?:\*\*|__)?\s*([^\n]*)$/im);
+  if (!m) return null;
+  const r = { items:[], nada:false, duda:false };
+  const linea = m[1].replace(/\*\*|__/g, '').trim();
+  if (!linea){ r.duda = true; return r; }
+  for (const parte of linea.split(/\s[·;]\s|;/).map(x => x.trim()).filter(Boolean)){
+    if (/^nada\b/i.test(parte)){ r.nada = true; continue; }
+    const t = parte.match(/(?:momoia-tablero)?#(\d{1,5})\b/);
+    const trozos = [...parte.matchAll(/«([^»]+)»/g)].map(f => tPub(f[1], 80)).filter(Boolean);
+    const entera = /\b(entera|toda)\b/i.test(parte.replace(/«[^»]*»/g, ''));
+    if (!t || (!trozos.length && !entera)){ r.duda = true; continue; }
+    const ya = r.items.find(x => x.n === +t[1]);
+    /* «Entera» gana a un trozo de la misma tarea (revisor R1-H8). */
+    const ent = entera && !trozos.length;
+    if (ya){ ya.entera = ya.entera || ent; ya.trozos = ya.entera ? [] : ya.trozos.concat(trozos); } else r.items.push({ n:+t[1], trozos:ent ? [] : trozos, entera:ent });
+  }
+  if (r.nada && r.items.length) r.duda = true;
+  if (r.items.length > 30) r.duda = true;
+  r.items = r.items.slice(0, 30).map(x => ({ n:x.n, trozos:x.trozos }));
+  return r;
+}
+/* El OK de Jota apuntado en el cambio (19-dic): un comentario con `<!-- ok-jota -->` y su línea «commit: <sha>», que lo
+   deja la sesión donde Jota dio el OK. Lo mismo que mira el freno (buscarOK de fusionar.mjs, del centro): vale si alguno
+   es del último commit; si los hay y ninguno lo es, el OK era para otro código. La tarea de las 4:00 lo fusiona atado a
+   ese commit entero, así que aquí también tiene que ser el entero. → { estado:'vale'|'viejo', cuando } o null. Pura. */
+export function leerOkJota(coms, head){
+  const h = String(head || '').toLowerCase();
+  /* Como buscarOK: nunca dentro de un sello del revisor (un informe puede citar la marca), y el commit, con sus 7
+     primeros o más, en mayúsculas o minúsculas (revisor R1-H6). `entero`: si es el commit entero, que es lo que pide
+     la tarea de las 4:00 para fusionarlo atado a él. */
+  const l = (coms || []).filter(c => { const b = String(c && c.body || ''); return /<!--\s*ok-jota\s*-->/u.test(b) && !/<!--\s*revisor:\s*modelo=/iu.test(b); })
+    .map(c => ({ c, commit:((String(c.body).match(/^\s*commit:\s*([0-9a-f]{7,40})\s*$/imu) || [])[1] || '').toLowerCase() }))
+    .sort((a, b) => Date.parse(cuandoCom(a.c)) - Date.parse(cuandoCom(b.c)));
+  if (!l.length) return null;
+  const v = l.filter(x => /^[0-9a-f]{40}$/.test(h) && x.commit && h.startsWith(x.commit)).pop();
+  return v ? { estado:'vale', cuando:cuandoCom(v.c) || null, entero:v.commit === h } : { estado:'viejo', cuando:cuandoCom(l[l.length - 1].c) || null };
+}
+/* La etiqueta de los cambios de MomoTPV que salen solos a las 4:00 (rutinas/publicar-momotpv-4am.md del centro). */
+export const ETQ_LUNA = '🌙 publicar a las 4';
+/* Día y hora de Madrid de un instante (con enMadrid, más abajo): { dia:'AAAA-MM-DD', h }. */
+const diaHoraMadrid = ts => { const m = enMadrid(Date.parse(ts) || +ts); return { dia:m.y + '-' + String(m.mo + 1).padStart(2, '0') + '-' + String(m.d).padStart(2, '0'), h:m.h }; };
+const diaMas = (d, k) => new Date(Date.parse(d + 'T12:00:00Z') + k * 864e5).toISOString().slice(0, 10);
+/* ¿Tenía que haber salido ya a las 4:00? La primera madrugada después del OK: a las 7:00 de ese día (abre La Mina, y la
+   tarea no empieza nada a partir de las 6:00) ya tendría que estar publicado. → el día que tocaba, o null. Pura. */
+export function noSalioALas4(okCuando, ahora){
+  if (!okCuando || isNaN(Date.parse(okCuando))) return null;
+  const o = diaHoraMadrid(okCuando), a = diaHoraMadrid(ahora);
+  const toca = o.h < 4 ? o.dia : diaMas(o.dia, 1);
+  return a.dia > toca || (a.dia === toca && a.h >= 7) ? toca : null;
+}
+const diaEnLetra = d => (+d.slice(8)) + ' de ' + MESES_L[+d.slice(5, 7) - 1];
+/* Lo que se enseña en rojo de un cambio, con la hora de ahora (revisor R1-H2): lo que dejó el vigía y, si es de MomoTPV
+   y tenía tu OK, si ya tenía que haber salido a las 4:00. Si al leerlo el Mac ya había pasado la hora, no salió; si
+   la hora pasó después (el Mac no ha vuelto a mirar, quizá dormía), no se sabe si salió: también en rojo, y por qué.
+   leido: cuándo lo leyó el Mac; ahora: ms. Pura. */
+export function avisoPub(p, prod, leido, ahora){
+  const l = [];
+  if (p.aviso) l.push(p.aviso);
+  if (p.estado === 'programado' && prod === 'momotpv'){
+    const ya = noSalioALas4(p.okCuando, leido), luego = !ya && noSalioALas4(p.okCuando, ahora);
+    if (ya) l.unshift('tenía que salir a las 4:00 del ' + diaEnLetra(ya) + ' y sigue sin publicar');
+    else if (luego) l.unshift('tenía que salir a las 4:00 del ' + diaEnLetra(luego) + ' y no sé si salió: el Mac no lo ha vuelto a mirar desde entonces');
+  }
+  return l.join('. ');
+}
+/* Lo que hace que algo con el OK de Jota no salga, en palabras suyas. El freno sin compilar no cuenta: la tarea de las
+   4:00 lo compila antes (rutinas/publicar-momotpv-4am.md, paso 2b.4). */
+const MONTAR = 'falta comprobar que se monta igual que al publicar';
+function loQueLoPara(pr, o){
+  const ms = [];
+  if (pr.draft) ms.push('está en borrador');
+  if (o.choca === true) ms.push('choca con lo ya publicado: hay que ponerlo al día');
+  const f = o.freno;
+  if (f && f.sabido && !f.verde) f.rojos.map(motivoFreno).filter(x => x !== MONTAR).forEach(x => { if (ms.indexOf(x) < 0) ms.push(x); });
+  return ms.slice(0, 3);
 }
 /* Un cambio abierto → su estado, con lo que se sabe de él. pr: el de la API de GitHub (number, title, body, draft,
    head.ref, created_at, html_url). Pura. */
 export function clasificarPR(pr, o){
   const ref = String(pr.head && pr.head.ref || '');
-  const base = { n:pr.number, url:pr.html_url, titulo:tPub(o.tituloOk || pr.title, 160), creado:pr.created_at, borrador:!!pr.draft, listoDesde:null };
+  /* La marca de las 4:00 solo es de MomoTPV: la tarea de las 4:00 no mira otros productos (revisor R1-H7). */
+  const ok = o.ok || null, luna = o.prod === 'momotpv' && (pr.labels || []).some(l => (l && l.name) === ETQ_LUNA);
+  const res = o.resuelve === undefined ? null : o.resuelve;
+  const base = { n:pr.number, url:pr.html_url, titulo:tPub(o.tituloOk || pr.title, 160), creado:pr.created_at, borrador:!!pr.draft, listoDesde:null,
+    ok:ok ? ok.estado : null, okCuando:ok && ok.cuando || null, luna, choca:o.choca === true ? true : o.choca === false ? false : null, aviso:'',
+    resuelve:res ? res.items : null, resuelveNada:!!(res && res.nada), resuelveDuda:!!(res && res.duda) };
+  /* Con el OK de Jota para el último commit (19-dic): ya no espera nada de él. Va lo primero, aunque su producto esté en
+     pausa: la tarea de las 4:00 y el centro lo publican igual. Lo que hará que no salga, en rojo (aviso). */
+  /* Lo que no salió a las 4:00 lo calcula el panel al pintarlo (avisoPub), con la hora de ahora: si el Mac durmió, la
+     #951 no se escribe y el vigía no lo diría nunca (revisor R1-H2). */
+  if (ok && ok.estado === 'vale'){
+    const para = loQueLoPara(pr, o);
+    if (luna && ok.entero === false) para.push('tu OK está apuntado sin el commit entero, y la tarea de las 4:00 lo necesita');
+    /* Sin saber qué dice el freno, no se afirma que sale (revisor R1-H3): la tarea de las 4:00 no publica sin él. */
+    const f = o.freno, sinFreno = !f || !f.sabido;
+    const motivo = (luna ? 'sale solo a las 4:00' : o.prod === 'momotpv' ? 'tiene tu OK, pero no está programado para las 4:00: así no sale solo' : 'tiene tu OK: lo publica el centro') +
+      (sinFreno && !para.length ? ' si el freno lo deja pasar, y aún no lo sé (' + (f ? f.motivo : o.sinFreno || 'el freno aún no se ha pasado') + ')' : '');
+    return Object.assign(base, { estado:'programado', motivo, aviso:para.length ? (luna ? 'a las 4:00 no saldrá: ' : 'no se puede publicar: ') + para.join('; ') : '' });
+  }
+  /* Un OK apuntado que ya no es del último commit, o la marca de las 4:00 sin OK que valga: no saldrá, y se dice. */
+  if (ok && ok.estado === 'viejo') base.aviso = 'el OK que diste era para otro código: después cambió y hace falta otro' + (luna ? ' (a las 4:00 no saldrá)' : '');
+  else if (luna) base.aviso = 'lleva la marca de las 4:00, pero sin tu OK apuntado: a las 4:00 no saldrá';
   if ((ref.startsWith('claude/noche-') || ref.startsWith('claude/hazla-')) && !o.recogido) return Object.assign(base, { estado:'noche', motivo:'lo dejó el turno de noche o «Hazla ya» y nadie lo ha recogido' });
   if (/\bno (publicar|fusionar)\b/i.test(pr.title + '\n' + (pr.body || '').split('\n').slice(0, 5).join('\n'))) return Object.assign(base, { estado:'parado', motivo:'el propio cambio dice que no se publique' });
   /* «salvo» por palabras enteras: «tpv» no cuadra con «MomoTPV» ni «ión» con «impresión» (R5). */
@@ -1482,26 +1601,46 @@ export function clasificarPR(pr, o){
   if (pr.draft) return Object.assign(base, { estado:'marcha', motivo:'en borrador' });
   const f = o.freno;
   if (!f || !f.sabido) return Object.assign(base, { estado:'nose', motivo:f ? f.motivo : (o.sinFreno || 'el freno aún no se ha pasado') });
+  /* Que no choque con main (19-dic, #956: daba por listo un cambio que GitHub no puede fusionar). Si GitHub aún no lo
+     ha dicho, no se sabe. */
+  if (f.verde && o.choca === true) return Object.assign(base, { estado:'freno', motivo:'choca con lo ya publicado: hay que ponerlo al día' });
+  if (f.verde && o.choca !== false) return Object.assign(base, { estado:'nose', motivo:o.chocaError ? 'no pude preguntar a GitHub si choca con lo ya publicado' : 'GitHub aún no me ha dicho si choca con lo ya publicado' });
   if (f.verde) return Object.assign(base, { estado:'listo', listoDesde:f.okDesde ? f.okDesde + 'T12:00:00Z' : null, frenoCuando:o.frenoCuando || null, motivo:f.soloDocs ? 'solo documentos: no necesita visto bueno' : '' });
   if (f.sinOk) return Object.assign(base, { estado:'marcha', motivo:'' });
   /* Cada cosa que lo para, una vez y en palabras de Jota (como mucho tres). */
-  const ms = f.rojos.map(motivoFreno).filter((x, k, l) => l.indexOf(x) === k).slice(0, 3);
+  const ms = (o.choca === true ? ['choca con lo ya publicado: hay que ponerlo al día'] : []).concat(f.rojos.map(motivoFreno)).filter((x, k, l) => l.indexOf(x) === k).slice(0, 3);
   return Object.assign(base, { estado:'freno', motivo:ms.join('; ') || 'el freno no da verde' });
+}
+/* Un título en llano para Jota (19-dic: «sencillo y no técnico, para entenderlo todo rápido»): sin el commit del ✋
+   («· commit abc1234»), sin números de cambio ni de tarea («(#958)», «momotpv#164», «PR #210», «#887, parte 5») y sin
+   nombres de fichero entre comillas de código. Lo que queda, tal cual; si no queda nada, '—'. Pura. */
+export function tituloLlano(t){
+  let x = String(t || '')
+    .replace(/\s*[·,;-]?\s*commit\s+[0-9a-f]{7,40}\b/gi, '')
+    .replace(/`[^`]*`/g, '')
+    .replace(/\s*\((?:[^()]*?#\d+[^()]*?)\)/g, '')
+    .replace(/\b(?:PR|pull)\s*#\d+\b/gi, '')
+    .replace(/(?:[\w.-]+\/)?[\w.-]*#\d+\b/g, '')
+    .replace(/\s+([,.;:])/g, '$1').replace(/([,;:·])\s*\1+/g, '$1').replace(/\s{2,}/g, ' ')
+    .replace(/^[\s,.;:·-]+|[\s,;:·-]+$/g, '').trim();
+  return x || '—';
 }
 /* Las funciones de MomoCheck por redesplegar, de la salud (#734): su línea, o lo que no se sabe. Pura. */
 /* Cuántos entrarían en la tanda, y si eso es todo lo que hay o hay cosas que no se saben (revisores de la #31: R1-H2 y
    R2-H2). Lo usan la sección y su tarjeta, para que digan lo mismo. Un «nada listo» solo si se leyó todo y el freno
    contestó en todo: si no, cifra null («—») y el motivo, o «al menos N». Pura. */
-export function cuentaPublicar(e){
-  if (!e) return { listos:null, cifra:null, sabido:false, nose:0, mal:[], marcha:0, espera:0, motivo:'' };
-  let listos = 0, nose = 0, marcha = 0, espera = 0;
-  const mal = e.repos.filter(r => r.error).map(r => r.nombre);
-  e.repos.forEach(r => r.prs.forEach(p => { const g = GRUPO_PUB[p.estado]; if (p.estado === 'listo') listos++; else if (g === 'marcha') marcha++; else espera++; if (p.estado === 'nose') nose++; }));
+export function cuentaPublicar(e, ahora){
+  if (!e) return { listos:null, cifra:null, sabido:false, nose:0, mal:[], marcha:0, espera:0, programados:null, rojos:null, motivo:'' };
+  let listos = 0, nose = 0, marcha = 0, espera = 0, programados = 0, rojos = 0;
+  const mal = e.repos.filter(r => r.error).map(r => r.nombre), t = ahora == null ? Date.parse(e.leido) : +ahora;
+  /* Los cambios con algo en rojo (avisoPub): la baldosa y la tarjeta de la portada los cuentan (revisor R1-H1, 🔁 #953). */
+  e.repos.forEach(r => r.prs.forEach(p => { if (avisoPub(p, r.prod, Date.parse(e.leido), t)) rojos++; }));
+  e.repos.forEach(r => r.prs.forEach(p => { const g = GRUPO_PUB[p.estado]; if (p.estado === 'listo') listos++; else if (p.estado === 'programado') programados++; else if (g === 'marcha') marcha++; else espera++; if (p.estado === 'nose') nose++; }));
   const partes = [];
   if (nose) partes.push(nose === 1 ? 'de un cambio no sé si el freno lo deja pasar' : 'de ' + nose + ' cambios no sé si el freno los deja pasar');
   if (mal.length) partes.push((mal.length === 1 ? mal[0] + ' no se pudo leer' : mal.slice(0, -1).join(', ') + ' y ' + mal[mal.length - 1] + ' no se pudieron leer'));
   const sabido = !partes.length;
-  return { listos, cifra:sabido || listos ? listos : null, sabido, nose, mal, marcha, espera, motivo:partes.join('; ') };
+  return { listos, cifra:sabido || listos ? listos : null, sabido, nose, mal, marcha, espera, programados:mal.length && !programados ? null : programados, rojos, motivo:partes.join('; ') };
 }
 /* Lo que espera el OK de Jota (17-dic): cada cambio que el freno da por listo en «Por publicar» (la #951), una vez, con
    las tareas abiertas que se sabe que arregla: las que cita su título («#958») y las que lo enlazan en su «✋ Listo para
@@ -1516,6 +1655,7 @@ export function okDeLoListo(e, o){
     const ts = new Set();
     (String(p.titulo).match(/#\d{2,5}\b/g) || []).forEach(x => { const n = +x.slice(1); if (o.abiertas.has(n)) ts.add(n); });
     (o.okPr || new Map()).forEach((url, n) => { if (url === p.url && o.abiertas.has(n)) ts.add(n); });
+    (p.resuelve || []).forEach(x => { if (o.abiertas.has(x.n)) ts.add(x.n); });
     items.push({ pr:{ repo:r.repo, prod:r.prod, nombre:r.nombre, n:p.n, url:p.url, titulo:p.titulo, listoDesde:p.listoDesde }, tareas:[...ts].sort((a, b) => a - b) });
   }));
   items.sort((a, b) => Date.parse(a.pr.listoDesde || 0) - Date.parse(b.pr.listoDesde || 0));
@@ -1557,20 +1697,17 @@ export const INFORMES_DESDE = Date.parse('2026-12-04T08:23:24Z');
 /* La hora es la de Madrid. `sem`: días de la semana (0 domingo); `dia`: días del mes; `dur`: minutos que
    dura la pasada (la noche corre de 0:07 a 5:07 y deja el rastro en la de las 5; el fin de semana, del
    sábado a las 9:07 al parte del lunes a las 8:07). */
+/* 18-dic (#887): solo quedan la del lunes y la del BOE. La noche, el fin de semana, mejoras, ideas, el resumen, la poda
+   y el marketing se apagaron el 17-dic (#966; PROGRAMAS_Y_RUTINAS.md del centro). Con ellas aquí, la vigilancia de cada
+   mañana daba rojo (las horas no cuadraban con scripts/lib/rutinas.mjs del centro) y el panel las esperaba cada día. */
 export const RUTINAS = [
-  { clave:'limpieza', nombre:'Limpieza del tablero', cuando:'Los lunes a las 8:31', sem:[1], h:8, m:31 },
-  { clave:'boe', nombre:'Vigilar el BOE', cuando:'Los lunes a las 9:05', sem:[1], h:9, m:5, nota:'Solo abre algo si hay novedades.' },
-  /* La noche del sábado, la del domingo y la del lunes las lleva el turno de fin de semana (turno-noche.md:
-     «sábado, domingo, o lunes antes de las 6:00… ni se escribe el parte»): sin rastro de noche esas tres. */
-  { clave:'noche', nombre:'Turno de noche', cuando:'De martes a viernes, de 0:07 a 5:07 (el fin de semana lo lleva su turno)', sem:[2, 3, 4, 5], h:0, m:7, dur:300 },
-  { clave:'finde', nombre:'Turno de fin de semana', cuando:'Sábado y domingo, de 9:07 a 21:07; el parte, el lunes a las 8:07', sem:[6], h:9, m:7, dur:2 * 1440 - 60 },
-  { clave:'mejoras', nombre:'Mejoras de la semana', cuando:'Los domingos a las 0:37', sem:[0], h:0, m:37 },
-  { clave:'ideas', nombre:'Ideas y empuje', cuando:'Los miércoles a las 9:43', sem:[3], h:9, m:43 },
-  { clave:'resumen', nombre:'El resumen de la semana', cuando:'Los viernes a las 17:13', sem:[5], h:17, m:13 },
-  { clave:'poda', nombre:'Poda de reglas', cuando:'El día 1 de cada mes a las 9:13', dia:[1], h:9, m:13 },
-  { clave:'marketing', nombre:'El marketing del mes', cuando:'El día 3 de cada mes a las 9:23', dia:[3], h:9, m:23 }
+  { clave:'limpieza', nombre:'La rutina del lunes', cuando:'Los lunes a las 8:31', sem:[1], h:8, m:31 },
+  { clave:'boe', nombre:'Vigilar el BOE', cuando:'Los lunes a las 9:05', sem:[1], h:9, m:5, nota:'Solo abre algo si hay novedades.' }
 ];
-const CLAVES_RUTINA = new Set(RUTINAS.map(r => r.clave));
+/* Las claves cuyo rastro sigue valiendo: las de ahora y las apagadas el 17-dic, cuyos informes ya escritos (con sus
+   propuestas por contestar) siguen siendo informes. Solo las de RUTINAS se esperan (revisor R1-H5). */
+const RUTINAS_APAGADAS = ['noche', 'finde', 'mejoras', 'ideas', 'resumen', 'poda', 'marketing'];
+const CLAVES_RUTINA = new Set(RUTINAS.map(r => r.clave).concat(RUTINAS_APAGADAS));
 const MARGEN_RASTRO = 2 * 3600e3;   /* sin rastro dos horas después de acabar: en rojo */
 const ANTES_RASTRO = 15 * 60e3;     /* un rastro un poco antes de su hora (reloj, cola) cuenta */
 
